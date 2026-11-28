@@ -2,7 +2,9 @@ package dev.koememo.phone
 
 import dev.koememo.phone.transcription.infrastructure.CaptionJournal
 import dev.koememo.phone.transcription.infrastructure.LiveModel
-import dev.koememo.phone.transcription.infrastructure.PhoneInferenceHardware
+import dev.koememo.phone.bootstrap.PhoneInference
+import dev.koememo.phone.transcription.application.InferenceCapability
+import dev.koememo.phone.transcription.presentation.showCaptionSheet
 
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -34,6 +36,7 @@ class LibraryActivity : AppCompatActivity() {
     private val captureState by lazy { getSharedPreferences(PhoneRecordingService.STATE, MODE_PRIVATE) }
     private lateinit var recordAction: MaterialButton
     private lateinit var recordStatus: TextView
+    private lateinit var openSaved: MaterialButton
     private lateinit var liveSwitch: MaterialSwitch
     private var importingLiveModel = false
     private val captureListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -139,7 +142,7 @@ class LibraryActivity : AppCompatActivity() {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (SyncService.running) pauseSync() else startSync() }
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
             toolbar.action(getString(R.string.experimental)) {
-                PhoneExperiments.show(this, if (PhoneInferenceHardware.isTestedSnapdragon) ::chooseLiveEncoder else null)
+                PhoneExperiments.show(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null)
             }
             val capture = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -172,6 +175,16 @@ class LibraryActivity : AppCompatActivity() {
             capture.addView(liveSwitch)
             recordStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
             capture.addView(recordStatus)
+            openSaved = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.open_saved_session)
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setOnClickListener {
+                    val id = captureState.getString(PhoneRecordingService.PLAYABLE_SESSION, null) ?: return@setOnClickListener
+                    val session = File(File(root, PhoneRecordingService.SOURCE), id)
+                    if (session.isDirectory) enterSession(session) else message(getString(R.string.live_audio_missing))
+                }
+            }
+            capture.addView(openSaved)
             val captions = TextView(this).apply { setPadding(dp(16), 0, dp(16), dp(4)); maxLines = 4 }
             capture.addView(captions)
             LiveTranscription.display.observe(this) { caption ->
@@ -259,10 +272,12 @@ class LibraryActivity : AppCompatActivity() {
         liveSwitch.isEnabled = !active && !importingLiveModel
         liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveModel.installed(this)
         val savedState = captureState.getString("state", null)
+        val playable = !active && captureState.contains(PhoneRecordingService.PLAYABLE_SESSION)
+        openSaved.visibility = if (playable) View.VISIBLE else View.GONE
         recordStatus.text = when {
             active -> getString(R.string.record_source, inputLabel(captureState.getString("headset", null)))
             captureState.getBoolean("active", false) -> getString(R.string.record_interrupted)
-            savedState == "saved" -> getString(R.string.record_saved)
+            savedState == "saved" -> if (playable) "" else getString(R.string.record_saved)
             savedState == "missing" -> getString(R.string.record_missing)
             savedState == "error" -> getString(R.string.record_stopped, captureState.getString("detail", null) ?: getString(R.string.record_error))
             else -> captureState.getString("status", "").orEmpty()
@@ -494,10 +509,7 @@ class LibraryActivity : AppCompatActivity() {
             row.main.contentDescription = "${item.title}，${item.subtitle}"
             row.main.setOnClickListener {
                 search.clearFocus()
-                if (directory == null) {
-                    returningFromSession = true
-                    startActivity(Intent(this@LibraryActivity, LibraryActivity::class.java).putExtra("segments", item.file.path))
-                } else playSegment(item.file)
+                if (directory == null) enterSession(item.file) else playSegment(item.file)
             }
             if (directory != null) {
                 row.more.contentDescription = "${item.title}的更多操作"
@@ -519,6 +531,11 @@ class LibraryActivity : AppCompatActivity() {
             player.play(file)
         } else playVerified(file, 0, span, hash)
     }
+    private fun enterSession(session: File) {
+        returningFromSession = true
+        startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", session.path))
+    }
+
     private fun openTranscript(target: File) {
         if (::search.isInitialized) search.clearFocus()
         playRequest++
@@ -528,21 +545,16 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun showLiveTranscript(dir: File) {
         io.execute {
-            val result = runCatching { CaptionJournal(dir).read() to directoryTimeline(dir).flatMap { it.spans } }
+            val result = runCatching { CaptionJournal(dir).read() to directoryTimeline(dir).singleOrNull() }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
-                val (lines, tracks) = result.getOrElse { message(getString(R.string.live_read_error)); return@runOnUiThread }
-                val labels = lines.map { line ->
-                    val seconds = line.start / LiveTranscription.RATE
-                    getString(R.string.minutes_seconds_line, seconds / 60, seconds % 60, line.label(this))
+                val (lines, run) = result.getOrElse { message(getString(R.string.live_read_error)); return@runOnUiThread }
+                showCaptionSheet(this, lines) { line ->
+                    val position = run?.takeIf { it.rate == LiveTranscription.RATE }?.locateFrame(line.start)
+                    if (position is MarkPosition.Audio)
+                        playVerified(File(dir, position.file), position.offsetMs, null, position.hash)
+                    else message(getString(R.string.live_audio_missing))
                 }
-                MaterialAlertDialogBuilder(this).setTitle(getString(R.string.live_replay))
-                    .setItems(labels.toTypedArray()) { _, i ->
-                        val us = lines[i].start * 1_000_000 / LiveTranscription.RATE
-                        val span = tracks.firstOrNull { us >= it.startUs && us < it.endUs }
-                        if (span == null) message(getString(R.string.live_audio_missing))
-                        else playVerified(File(dir, span.file), ((us - span.startUs) / 1000).toInt(), span, span.hash)
-                    }.setNegativeButton(getString(R.string.close), null).show()
             }
         }
     }

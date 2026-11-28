@@ -20,7 +20,7 @@ class LiveCaptionSessionTest {
             override fun accept(pcm: FloatArray) { if (pcm.size == 1) firstSample = pcm[0] }
             override fun text() = "原文"
             override fun endpoint() = false
-            override fun drain() = Unit
+            override fun drain() = true
             override fun finishInput() = Unit
             override fun nextSentence() = Unit
             override fun restart() = Unit
@@ -46,5 +46,31 @@ class LiveCaptionSessionTest {
         }
         assertEquals("error", lines.single().kind)
         assertEquals(CaptionStatus.FAILED, states.last().notice)
+    }
+
+    @Test fun shortTailUsesOnlyValidSamplesAndIdleDecoderSkipsDraftRead() {
+        val firstConsumed = CountDownLatch(1)
+        val sizes = mutableListOf<Int>()
+        val lines = mutableListOf<LiveLine>()
+        var resultReads = 0
+        val decoder = object : StreamingDecoder {
+            override fun accept(pcm: FloatArray) { sizes.add(pcm.size); firstConsumed.countDown() }
+            override fun text(): String { resultReads++; return "原文" }
+            override fun endpoint() = false
+            override fun drain() = false
+            override fun finishInput() = Unit
+            override fun nextSentence() = Unit
+            override fun restart() = Unit
+            override fun close() = Unit
+        }
+        LiveCaptionSession({ decoder }, { lines.add(it) }, {}, { throw AssertionError(it) }).use { session ->
+            val buffer = ByteArray(256)
+            session.offer(buffer, buffer.size)
+            assertTrue(firstConsumed.await(5, TimeUnit.SECONDS))
+            session.offer(buffer, 6)
+        }
+        assertEquals(listOf(128, 3, LiveCaptionSession.RATE * 6 / 10), sizes)
+        assertEquals(1, resultReads)
+        assertEquals(listOf(LiveLine("sentence", 0, 131, "原文")), lines)
     }
 }

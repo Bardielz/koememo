@@ -102,4 +102,11 @@
     <string name="live_need_base">Enable live transcription and import the original X-ASR model first.</string>
     <string name="live_single_help">Choose the folder containing encoder.single.int8.onnx prepared from the original X-ASR encoder. The change applies to your next recording.</string>
     <string name="live_single_ready">Single-stream encoder ready for the next recording</string>
+    <string name="enable_experiments">Enable experimental features</string>
+    <string name="sync_metrics">Sync performance and battery metrics</string>
+    <string name="inference_metrics">Offline transcription performance and battery log</string>
+    <string name="sync_history">View sync metrics</string>
+    <string name="unavailable_processor">%1$s is unavailable for this task on this device</string>
+    <string name="caption_timestamp">%1$d:%2$02d</string>
+    <string name="open_saved_session">Open saved recording</string>
 </resources>

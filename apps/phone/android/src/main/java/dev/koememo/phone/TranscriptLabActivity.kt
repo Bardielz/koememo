@@ -1,5 +1,8 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.bootstrap.PhoneInference
+import dev.koememo.phone.transcription.application.withPortableFallback
+
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -29,7 +32,9 @@ class TranscriptLabActivity : AppCompatActivity() {
     private var pending: TranscriptModel? = null
     private var busy = false
     private val backendSettings by lazy { getSharedPreferences("transcript-inference", MODE_PRIVATE) }
-    private val preferredBackend get() = if (TranscriptBackend.verifiedSoc() && backendSettings.getBoolean("prefer_htp", true))
+    private val backends by lazy { PhoneInference.capabilities(this) }
+    private val preferNpu get() = backendSettings.getBoolean("prefer_htp", true)
+    private fun preferredBackend(model: TranscriptModel) = if (preferNpu && backends.offers(TranscriptBackend.HTP.capability(model)))
         TranscriptBackend.HTP else TranscriptBackend.CPU
 
     override fun onCreate(state: Bundle?) {
@@ -107,13 +112,16 @@ class TranscriptLabActivity : AppCompatActivity() {
     }
     private fun drawControls() {
         form.removeAllViews()
-        for (model in TranscriptModel.entries.filterNot { it.file(this).isFile }) button("导入 ${model.title}") {
+        val availableModels = TranscriptModel.entries.filter { model ->
+            TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
+        }
+        for (model in availableModels.filterNot { it.file(this).isFile }) button("导入 ${model.title}") {
             pending = model; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
         }
-        if (TranscriptBackend.verifiedSoc()) {
-            button("推理处理器　" + if (preferredBackend == TranscriptBackend.HTP) "优先 Hexagon NPU" else "CPU") {
+        if (TranscriptModel.entries.any { backends.offers(TranscriptBackend.HTP.capability(it)) }) {
+            button("推理处理器　" + if (preferNpu) "优先 NPU" else "CPU") {
                 MaterialAlertDialogBuilder(this).setTitle("纪要和索引处理器")
-                    .setSingleChoiceItems(arrayOf("优先 Hexagon NPU", "CPU"), if (preferredBackend == TranscriptBackend.HTP) 0 else 1) { dialog, i ->
+                    .setSingleChoiceItems(arrayOf("优先 NPU", "CPU"), if (preferNpu) 0 else 1) { dialog, i ->
                         dialog.dismiss()
                         backendSettings.edit().putBoolean("prefer_htp", i == 0).apply()
                         drawControls(); showSaved()
@@ -128,8 +136,8 @@ class TranscriptLabActivity : AppCompatActivity() {
                 }.show()
         }
         val readers = listOf(TranscriptModel.MEETING, TranscriptModel.BASE)
-        button("比较两种纪要", readers.all { it.file(this).isFile }) { compare(readers) }
-        for (model in TranscriptModel.entries.filter { it.embedding }) {
+        if (availableModels.containsAll(readers)) button("比较两种纪要", readers.all { it.file(this).isFile }) { compare(readers) }
+        for (model in availableModels.filter { it.embedding }) {
             button("建立整场 ${model.title} 文字索引", model.file(this).isFile) {
                 work("建立索引中") {
                     val lines = batches.flatten()
@@ -175,15 +183,12 @@ class TranscriptLabActivity : AppCompatActivity() {
             }
             return backend
         }
-        val preferred = preferredBackend
-        return try { execute(preferred) } catch (e: TranscriptInferenceFailure) {
-            if (preferred == TranscriptBackend.CPU || closed) throw e
-            android.util.Log.w("KoeMemoGemma", "${model.name} HTP failed; retrying on CPU", e)
+        return withPortableFallback(preferredBackend(model), TranscriptBackend.CPU, { !closed }, { failure ->
+            android.util.Log.w("KoeMemoGemma", "${model.name} accelerator unavailable; retrying on CPU", failure)
             ui { status.text = "${model.title} · NPU 不可用，正在用 CPU 重试" }
-            execute(TranscriptBackend.CPU)
-        }
+        }, ::execute)
     }
-    private fun noteFile(model: TranscriptModel, lines: List<TranscriptLine>, preference: TranscriptBackend = preferredBackend): AtomicFile {
+    private fun noteFile(model: TranscriptModel, lines: List<TranscriptLine>, preference: TranscriptBackend = preferredBackend(model)): AtomicFile {
         val fingerprint = stableDigest(org.json.JSONArray(listOf("notes-v1", session, engine.key, model.sha,
             lines.first().clip.file.name, lines.first().clip.hash) + lines.map { listOf(it.start, it.end, it.speaker, it.text) }).toString())
         val suffix = if (preference == TranscriptBackend.CPU) "" else "-htp-preferred"

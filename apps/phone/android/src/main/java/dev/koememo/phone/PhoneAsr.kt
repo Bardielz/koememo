@@ -2,6 +2,8 @@ package dev.koememo.phone
 
 import android.content.Context
 import android.net.Uri
+import dev.koememo.phone.bootstrap.PhoneInference
+import dev.koememo.phone.transcription.application.InferenceCapability
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -27,8 +29,9 @@ internal enum class AsrFamily(val label: String, val modelId: String, val encode
     }
 }
 
-internal enum class AsrProcessor(val label: String, val device: String) {
-    CPU("CPU", "CPU"), GPU("GPU · Adreno OpenCL", "GPUOpenCL"), NPU("NPU · Hexagon", "HTP0")
+internal enum class AsrProcessor(val label: String, val capability: InferenceCapability) {
+    CPU("CPU", InferenceCapability.OFFLINE_CPU), GPU("GPU", InferenceCapability.OFFLINE_GPU),
+    NPU("NPU", InferenceCapability.OFFLINE_NPU)
 }
 
 internal data class AsrChoice(val family: AsrFamily, val processor: AsrProcessor) {
@@ -93,15 +96,17 @@ private class NativeAsr(context: Context, private val choice: AsrChoice) : Phone
     @Volatile private var diagnostic = ""
     init {
         val lib = File(context.applicationInfo.nativeLibraryDir)
-        val binary = File(lib, "libkoe_asr.so")
-        check(binary.canExecute()) { "当前设备未安装 ARM64 识别运行库" }
         val family = choice.family
         val model = family.directory(context)
-        val builder = ProcessBuilder(binary.path, workerModel, choice.processor.device,
+        val target = checkNotNull(PhoneInference.backends(context).target(choice.processor.capability)) {
+            context.getString(R.string.unavailable_processor, choice.processor.label)
+        }
+        val binary = File(lib, target.executable ?: "libkoe_asr.so")
+        check(binary.canExecute()) { "当前设备未安装 ARM64 识别运行库" }
+        val builder = ProcessBuilder(binary.path, workerModel, target.device,
             File(model, family.encoder).path, File(model, family.decoder).path)
         builder.directory(context.cacheDir)
-        builder.environment()["LD_LIBRARY_PATH"] = lib.path + ":/vendor/lib64:/vendor/lib64/egl"
-        builder.environment()["ADSP_LIBRARY_PATH"] = lib.path + ";/vendor/lib/rfsa/adsp;/vendor/dsp;/dsp"
+        builder.environment().putAll(target.environment)
         process = builder.start()
         reader = DataInputStream(process.inputStream.buffered())
         writer = DataOutputStream(process.outputStream.buffered())

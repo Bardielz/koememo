@@ -34,6 +34,7 @@ class PhoneRecordingService : Service() {
         const val STOP = "dev.koememo.phone.STOP_MICROPHONE"
         const val STATE = "phone_capture_state"
         const val SOURCE = "phone-local"
+        const val PLAYABLE_SESSION = "playable_session"
         @Volatile var running = false
             private set
     }
@@ -72,7 +73,8 @@ class PhoneRecordingService : Service() {
         running = true
         val transcribe = prefs.getBoolean(LiveModel.ENABLED, false) && LiveModel.installed(this)
         LiveTranscription.display.value = LiveCaption()
-        prefs.edit().putBoolean("active", true).putString("state", "recording").putString("headset", input.headset).remove("status").apply()
+        prefs.edit().putBoolean("active", true).putString("state", "recording").putString("headset", input.headset)
+            .remove("status").remove(PLAYABLE_SESSION).apply()
         Thread({
             val error = try {
                 withPhoneInput(manager, input, { stopping }) { device ->
@@ -136,6 +138,7 @@ class PhoneRecordingService : Service() {
                 event("segment_closed", mapOf("run" to run, "file" to segment.name, "sha256" to segment.sha256,
                     "playback_start_us" to segment.playbackStartUs, "end_pts_us" to segment.endPtsUs))
                 closed++
+                if (closed == 1) prefs.edit().putString(PLAYABLE_SESSION, id).apply()
             }.use { backend.record(request, it) }
             check(closed > 0) { getString(R.string.record_short) }
             event("run_stopped", mapOf("wall_ms" to System.currentTimeMillis()))

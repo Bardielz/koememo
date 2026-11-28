@@ -3,6 +3,10 @@ package dev.koememo.phone.transcription.infrastructure
 import android.content.Context
 import com.k2fsa.sherpa.onnx.*
 import dev.koememo.phone.PhoneExperiments
+import dev.koememo.phone.bootstrap.PhoneInference
+import dev.koememo.phone.transcription.application.InferenceCapability
+import dev.koememo.phone.transcription.application.InferenceUnavailable
+import dev.koememo.phone.transcription.application.withPortableFallback
 import dev.koememo.phone.transcription.application.StreamingDecoder
 import java.io.File
 
@@ -33,21 +37,30 @@ internal object LiveModel {
             tokens = path("tokens.txt"), modelType = "zipformer2", numThreads = 2)))
         val single = singleFile(context)
         val original = path("encoder.int8.onnx")
-        val model = if (PhoneExperiments.enabled(context) && PhoneInferenceHardware.isTestedSnapdragon &&
-            singleEnabled(context) && single.isFile) {
-            try { load(single.path) } catch (e: RuntimeException) {
-                android.util.Log.w("KoeMemoLiveASR", "Single-stream model unavailable, loading original", e)
-                load(original)
-            }
-        } else load(original)
-        val initial = try { model.createStream() } catch (e: Throwable) {
-            model.release()
-            throw e
+        val preferred = if (PhoneExperiments.enabled(context) && singleEnabled(context) && single.isFile &&
+            PhoneInference.backends(context).offers(InferenceCapability.LIVE_SINGLE_CPU)) single.path else original
+        val (model, initial) = withPortableFallback(preferred, original, { true }, {
+            android.util.Log.w("KoeMemoLiveASR", "Single-stream model unavailable, loading original", it)
+        }) { encoder ->
+            try {
+                val recognizer = load(encoder)
+                try { recognizer to recognizer.createStream() } catch (e: Throwable) {
+                    recognizer.release()
+                    throw e
+                }
+            } catch (error: RuntimeException) { throw InferenceUnavailable("Could not create live decoder", error) }
         }
         return object : StreamingDecoder {
             private var stream = initial
             override fun accept(pcm: FloatArray) { stream.acceptWaveform(pcm, 16000) }
-            override fun drain() { while (model.isReady(stream)) model.decode(stream) }
+            override fun drain(): Boolean {
+                var advanced = false
+                while (model.isReady(stream)) {
+                    model.decode(stream)
+                    advanced = true
+                }
+                return advanced
+            }
             override fun finishInput() = stream.inputFinished()
             override fun text() = model.getResult(stream).text.trim()
             override fun endpoint() = model.isEndpoint(stream)

@@ -101,7 +101,13 @@ class RunTimeline(val rate: Int, private val elapsedMs: Long, val wallMs: Long) 
         val after = anchors[next.coerceAtMost(anchors.lastIndex)]
         val a = if (abs(before.ns - bootNs) <= abs(after.ns - bootNs)) before else after
         val frame = a.frame + ((bootNs - a.ns) * (rate / 1e9)).roundToLong()
-        if (frame < 0 || frame >= (captureEnd ?: Long.MAX_VALUE) || frame >= (pendingGap ?: Long.MAX_VALUE))
+        return locateFrame(frame)
+    }
+
+    /** Recorded captions already use the capture clock and need no wall-clock or sensor anchor. */
+    fun locateFrame(frame: Long): MarkPosition {
+        if (frame < 0 || frame > Long.MAX_VALUE / 1_000_000L ||
+            frame >= (captureEnd ?: Long.MAX_VALUE) || frame >= (pendingGap ?: Long.MAX_VALUE))
             return MarkPosition.Unknown
         val gapIndex = gaps.binarySearchBy(frame) { it.start }
         val gap = gaps.getOrNull(if (gapIndex >= 0) gapIndex else -gapIndex - 2)

@@ -1,5 +1,7 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.bootstrap.PhoneInference
+
 import android.animation.ValueAnimator
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -84,7 +86,10 @@ class TranscriptionActivity : AppCompatActivity() {
                         dialog.dismiss()
                     }.show()
             }
-            if (target.isDirectory && PhoneExperiments.enabled(this@TranscriptionActivity)) action("文字稿实验") {
+            if (target.isDirectory && PhoneExperiments.enabled(this@TranscriptionActivity) &&
+                TranscriptModel.entries.any { model ->
+                    TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
+                }) action("文字稿实验") {
                 player.pauseForNavigation()
                 startActivity(Intent(this@TranscriptionActivity, TranscriptLabActivity::class.java)
                     .putExtra("directory", directory.path).putExtra("engine", choice.key))
@@ -274,15 +279,17 @@ class TranscriptionActivity : AppCompatActivity() {
             pages.values.firstNotNullOfOrNull { it.error }?.let { "读取失败 · $it" },
             progress).joinToString("\n")
     }
+    private val backends by lazy { PhoneInference.capabilities(this) }
+
     private fun selectModel() {
-        val families = AsrFamily.entries
+        val processors = AsrProcessor.entries.filter { backends.offers(it.capability) }
+        val families = AsrFamily.entries.filter { it == AsrFamily.SENSE || processors.isNotEmpty() }
         MaterialAlertDialogBuilder(this).setTitle("转写模型")
             .setSingleChoiceItems(families.map { it.label }.toTypedArray(), families.indexOf(choice.family)) { dialog, index ->
                 dialog.dismiss()
                 val family = families[index]
                 if (family == AsrFamily.SENSE) changeModel(AsrChoice.legacy)
                 else {
-                    val processors = AsrProcessor.entries
                     MaterialAlertDialogBuilder(this).setTitle("${family.label} · 推理处理器")
                         .setSingleChoiceItems(processors.map { it.label }.toTypedArray(), processors.indexOf(choice.processor)) { selector, which ->
                             selector.dismiss()

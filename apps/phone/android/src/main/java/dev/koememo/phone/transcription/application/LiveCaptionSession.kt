@@ -12,9 +12,13 @@ internal class LiveCaptionSession(
     private val reportFailure: (Throwable) -> Unit,
 ) : AutoCloseable {
     companion object { const val RATE = 16000 }
-    private data class Block(val start: Long, val bytes: ByteArray)
+    private class Block(var bytes: ByteArray) {
+        var start = 0L
+        var count = 0
+    }
     private val queue = ArrayBlockingQueue<Block>(65) // One slot reserved for the stop signal.
-    private val end = Block(-1, ByteArray(0))
+    private val reusable = ArrayBlockingQueue<Block>(64)
+    private val end = Block(ByteArray(0))
     @Volatile private var ending = false
     @Volatile private var failed = false
     private var produced = 0L // Only the capture thread writes this; ending publishes its final value.
@@ -26,7 +30,13 @@ internal class LiveCaptionSession(
         if (failed || ending || count <= 0) return
         val start = produced
         produced += count / 2
-        if (queue.remainingCapacity() > 1) queue.offer(Block(start, bytes.copyOf(count)))
+        if (queue.remainingCapacity() <= 1) return
+        val block = reusable.poll() ?: Block(ByteArray(count))
+        if (block.bytes.size < count) block.bytes = ByteArray(count)
+        bytes.copyInto(block.bytes, endIndex = count)
+        block.start = start
+        block.count = count
+        queue.offer(block)
     }
 
     private fun save(kind: String, start: Long, end: Long, text: String = "") {
@@ -70,20 +80,23 @@ internal class LiveCaptionSession(
                         decoder.restart()
                         start = block.start
                     }
-                    val frames = block.bytes.size / 2
+                    val frames = block.count / 2
+                    val endFrame = block.start + frames
                     if (scratch.size != frames) scratch = FloatArray(frames)
                     for (i in scratch.indices) {
                         val low = block.bytes[2 * i].toInt() and 255
                         val high = block.bytes[2 * i + 1].toInt() shl 8
                         scratch[i] = (low or high).toShort() / 32768f
                     }
+                    // Only the copied floats are used beyond this point.
+                    reusable.offer(block)
                     decoder.accept(scratch)
-                    consumed = block.start + frames
-                    decoder.drain()
+                    consumed = endFrame
+                    val advanced = decoder.drain()
                     if (decoder.endpoint()) {
                         finalizeText()
                         decoder.nextSentence()
-                    } else {
+                    } else if (advanced) {
                         val text = decoder.text()
                         if (text != draft) {
                             draft = text

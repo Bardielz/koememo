@@ -9,6 +9,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import dev.koememo.phone.transcription.infrastructure.InferenceMetrics
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
@@ -32,6 +33,9 @@ class TranscriptionJob : JobService() {
         executor.execute {
             var recognizer: PhoneRecognizer? = null
             var current: File? = null
+            val metrics = if (PhoneExperiments.inferenceMetrics(this))
+                InferenceMetrics(this, choice.key, java.util.UUID.randomUUID().toString()) else null
+            metrics?.record("start")
             fun publish(message: String?, file: File? = null) {
                 main.post {
                     if (execution === cancelled && prefs(this).getString("request", null) == id) {
@@ -70,7 +74,9 @@ class TranscriptionJob : JobService() {
             } catch (_: CancellationException) { null }
             catch (e: Exception) { "转写中断 · ${current?.name.orEmpty()} ${e.localizedMessage.orEmpty()}" }
             catch (_: LinkageError) { "设备无法加载识别运行库" }
-            finally { recognizer?.close() }
+            finally {
+                try { recognizer?.close() } finally { metrics?.record(if (cancelled.get()) "interrupted" else "end") }
+            }
             main.post {
                 if (execution === cancelled) {
                     execution = null

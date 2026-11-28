@@ -20,6 +20,7 @@ internal object FunVad {
 
 internal class FunSpeakerAnalysis(dir: File) : SpeakerEngine {
     private val vad = File(dir, "fsmn-vad.gguf").path
+    private val speech = FloatArray(24_000)
     private val extractor = SpeakerEmbeddingExtractor(config = SpeakerEmbeddingExtractorConfig(
         model = File(dir, "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx").path,
         numThreads = 2, provider = "cpu"))
@@ -37,8 +38,8 @@ internal class FunSpeakerAnalysis(dir: File) : SpeakerEngine {
                 if (cancelled()) throw CancellationException()
                 val until = minOf(from + 1500, end)
                 val left = maxOf(start, until - 1500)
-                val speech = FloatArray(24000)
                 pcm.copyInto(speech, 0, left * 16, until * 16)
+                speech.fill(0f, (until - left) * 16)
                 val stream = extractor.createStream()
                 try {
                     stream.acceptWaveform(speech, 16000)
