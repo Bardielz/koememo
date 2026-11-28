@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import dev.watchmemory.recording.domain.SensorBatchPolicy
 import org.json.JSONArray
 
 /** Service-main-thread callbacks. Preserve sensor acquisition time even when delivery is batched. */
@@ -31,10 +32,27 @@ internal class RecordingSensors(context: Context, private val write: (String, Ma
     }
 
     fun start(heartUnavailable: String?) {
+        val delivery = mutableMapOf<String, Any>()
         fun register(type: Int): String {
             return try {
-                val sensor = manager.getDefaultSensor(type) ?: return "unavailable"
-                if (!manager.registerListener(this, sensor, 200000, 2000000)) return "rejected"
+                val standard = manager.getDefaultSensor(type) ?: return "unavailable"
+                // Keep standard sensor semantics. Only consider the two public default variants.
+                val variants = listOfNotNull(standard, manager.getDefaultSensor(type, false),
+                    manager.getDefaultSensor(type, true)).distinct()
+                fun latency(sensor: Sensor) = SensorBatchPolicy.latencyUs(sensor.fifoReservedEventCount, sensor.maxDelay)
+                val buffered = variants.filter { latency(it) == SensorBatchPolicy.LONG_BATCH_US }
+                val preferred = buffered.firstOrNull { !it.isWakeUpSensor } ?: buffered.firstOrNull() ?: standard
+                val sensor = listOf(preferred, standard).distinct().firstOrNull { candidate ->
+                    try {
+                        manager.registerListener(this, candidate, SensorBatchPolicy.SAMPLE_US, latency(candidate))
+                    } catch (error: RuntimeException) {
+                        if (candidate == standard) throw error
+                        false
+                    }
+                } ?: return "rejected"
+                delivery["sensor_${type}_wake_up"] = sensor.isWakeUpSensor
+                delivery["sensor_${type}_reserved_events"] = sensor.fifoReservedEventCount
+                delivery["sensor_${type}_requested_latency_us"] = latency(sensor)
                 registered.add(type)
                 "registered"
             } catch (e: RuntimeException) { e.javaClass.simpleName }
@@ -42,7 +60,7 @@ internal class RecordingSensors(context: Context, private val write: (String, Ma
         emit("sensor_status", mapOf("provider" to "android_sensor_manager",
             "accelerometer" to register(Sensor.TYPE_ACCELEROMETER),
             "heart_rate" to (heartUnavailable ?: register(Sensor.TYPE_HEART_RATE)),
-            "timebase" to "boottime_ns"))
+            "timebase" to "boottime_ns") + delivery)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
