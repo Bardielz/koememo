@@ -39,7 +39,7 @@
     <string name="empty_library">点「手机录音」开始，或从手表同步录音。</string>
     <string name="no_matches">没有匹配的录音</string>
     <string name="record_phone">手机录音</string>
-    <string name="stop_save">停止手机录音并保存</string>
+    <string name="stop_save">停止录音</string>
     <string name="stop_notification">停止并保存</string>
     <string name="record_channel">手机录音</string>
     <string name="record_notification">KoeMemo 正在录音</string>

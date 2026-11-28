@@ -1,12 +1,14 @@
 package dev.koememo.phone
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.SystemClock
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ListView
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.koememo.phone.transcription.domain.LiveCaption
@@ -23,6 +25,17 @@ class LiveRecordingDockTest {
             dockIn(view.getChildAt(i))?.let { return it }
         }
         return null
+    }
+
+    private fun swipeUp(dock: LiveRecordingDock) {
+        val start = SystemClock.uptimeMillis()
+        fun touch(action: Int, time: Long, y: Float) {
+            val event = MotionEvent.obtain(start, start + time, action, dock.width / 2f, y, 0)
+            try { dock.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        touch(MotionEvent.ACTION_DOWN, 0, dock.height - 5f)
+        touch(MotionEvent.ACTION_MOVE, 50, dock.height / 2f)
+        touch(MotionEvent.ACTION_UP, 100, 1f)
     }
 
     @Test fun longDraftFollowsInDockAndSheetUntilReaderScrollsAway() {
@@ -49,26 +62,24 @@ class LiveRecordingDockTest {
             inst.waitForIdleSync()
             inst.runOnMainSync {
                 dock = requireNotNull(dockIn(activity.window.decorView))
-                viewport = (dock.controls.parent as ViewGroup).getChildAt(2) as LiveCaptionViewport
+                viewport = (dock.controls.parent as ViewGroup).getChildAt(1) as LiveCaptionViewport
                 dock.recordingState(true, true)
                 dock.update(LiveCaption(lines, draft))
             }
             layoutPass()
             inst.runOnMainSync {
                 latestIsVisible()
+                val siblings = dock.parent as ViewGroup
+                val list = (0 until siblings.childCount).map(siblings::getChildAt).filterIsInstance<ListView>().single()
+                assertFalse(list.clipToPadding)
+                assertTrue(list.paddingBottom > dock.height)
+                assertTrue(Color.alpha(dock.cardBackgroundColor.defaultColor) in 1..254)
                 dock.update(LiveCaption(lines, draft + "\nNew partial"))
             }
             layoutPass()
             inst.runOnMainSync {
                 latestIsVisible()
-                val start = SystemClock.uptimeMillis()
-                fun touch(action: Int, time: Long, y: Float) {
-                    val event = MotionEvent.obtain(start, start + time, action, dock.width / 2f, y, 0)
-                    try { dock.dispatchTouchEvent(event) } finally { event.recycle() }
-                }
-                touch(MotionEvent.ACTION_DOWN, 0, dock.height - 5f)
-                touch(MotionEvent.ACTION_MOVE, 50, dock.height / 2f)
-                touch(MotionEvent.ACTION_UP, 100, 1f)
+                swipeUp(dock)
                 assertTrue("Upward drag failed to expand", dock.expanded)
             }
             layoutPass()
@@ -113,6 +124,15 @@ class LiveRecordingDockTest {
                 assertFalse(dock.expanded)
                 assertTrue(dock.controls.isAttachedToWindow)
                 latestIsVisible()
+                dock.recordingState(false, false)
+                assertEquals(View.GONE, dock.expandButton.visibility)
+                swipeUp(dock)
+                assertFalse("Disabled switch still expanded the dock", dock.expanded)
+                dock.recordingState(true, false)
+                assertEquals(View.VISIBLE, dock.expandButton.visibility)
+                dock.expandButton.performClick()
+                assertTrue(dock.expanded)
+                dock.recordingState(false, false)
             }
         } finally { inst.runOnMainSync { activity.finish() } }
     }

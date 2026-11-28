@@ -2,16 +2,18 @@ package dev.koememo.phone.transcription.presentation
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
-import android.view.Gravity
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -20,7 +22,6 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
-import dev.koememo.phone.presentation.roundedSurface
 import dev.koememo.phone.transcription.domain.LiveCaption
 import kotlin.math.abs
 
@@ -28,22 +29,21 @@ import kotlin.math.abs
 internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     val controls = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(12), dp(4), dp(12), dp(6))
+        setPaddingRelative(dp(10), dp(6), dp(6), dp(6))
     }
     private val captions = LiveCaptionViewport(context)
-    private val handle = FrameLayout(context).apply {
-        isFocusable = true
-        minimumHeight = dp(48)
-        addView(View(context).apply {
-            background = roundedSurface(MaterialR.attr.colorOutline, 2)
-        }, FrameLayout.LayoutParams(dp(32), dp(4), Gravity.CENTER))
+    val expandButton = ImageButton(context).apply {
+        val ripple = TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+        setBackgroundResource(ripple.resourceId)
+        setImageResource(R.drawable.ic_expand_captions)
+        imageTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         contentDescription = context.getString(R.string.live_expand)
         setOnClickListener { if (expanded) collapse() else expand() }
         visibility = GONE
     }
     private val content = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        addView(handle)
         addView(controls)
         addView(captions)
     }
@@ -55,10 +55,17 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     private var downY = 0f
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
-    init { addView(content) }
+    init {
+        radius = dp(28).toFloat()
+        cardElevation = dp(4).toFloat()
+        strokeWidth = dp(1)
+        strokeColor = ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant), 120)
+        setCardBackgroundColor(ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh), 232))
+        addView(content)
+    }
 
     fun recordingState(enabled: Boolean, active: Boolean) {
-        handle.visibility = if (enabled) VISIBLE else GONE
+        expandButton.visibility = if (enabled) VISIBLE else GONE
         val finished = recording && !active
         recording = active
         if (!enabled || finished) collapse()
@@ -72,12 +79,12 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
 
     private fun render() {
         val words = when {
-            recording && handle.visibility == VISIBLE -> caption.label(context, expanded)
+            recording && expandButton.visibility == VISIBLE -> caption.label(context, expanded)
             expanded -> context.getString(R.string.live_ready_hint)
             else -> ""
         }
         val line = caption.last
-        val speaking = expanded && recording && handle.visibility == VISIBLE && caption.notice == null
+        val speaking = expanded && recording && expandButton.visibility == VISIBLE && caption.notice == null
         val draft = caption.draft
         val active = if (speaking) draft.ifEmpty { line?.label(context).orEmpty() } else ""
         val start = if (draft.isEmpty()) line?.start else line?.end ?: 0L
@@ -87,7 +94,7 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
 
     private fun upward(event: MotionEvent): Boolean {
         val distance = downY - event.y
-        return handle.visibility == VISIBLE && distance > slop * 2 && distance > abs(event.x - downX)
+        return expandButton.visibility == VISIBLE && distance > slop * 2 && distance > abs(event.x - downX)
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
@@ -99,23 +106,25 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (handle.visibility != VISIBLE) return super.onTouchEvent(event)
+        if (expandButton.visibility != VISIBLE) return super.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP && upward(event)) expand()
         return true
     }
 
     fun expand() {
-        if (expanded || handle.visibility != VISIBLE || !isAttachedToWindow) return
+        if (expanded || expandButton.visibility != VISIBLE || !isAttachedToWindow) return
         val dialog = BottomSheetDialog(context)
         sheet = dialog
         removeView(content)
         dialog.setContentView(content)
-        handle.contentDescription = context.getString(R.string.live_collapse)
+        expandButton.rotation = 180f
+        expandButton.contentDescription = context.getString(R.string.live_collapse)
         dialog.setOnDismissListener {
             (content.parent as? android.view.ViewGroup)?.removeView(content)
             addView(content)
             sheet = null
-            handle.contentDescription = context.getString(R.string.live_expand)
+            expandButton.rotation = 0f
+            expandButton.contentDescription = context.getString(R.string.live_expand)
             render()
         }
         render()
@@ -176,7 +185,7 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val cap = if (expanded) resources.displayMetrics.heightPixels / 2 else words.lineHeight * 4 + dp(6)
+        val cap = if (expanded) resources.displayMetrics.heightPixels / 2 else words.lineHeight * 2 + dp(6)
         val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) cap
             else minOf(cap, MeasureSpec.getSize(heightMeasureSpec))
         // Keep the current line near the middle of the lyrics-style reading area.

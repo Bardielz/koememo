@@ -38,8 +38,8 @@
     <string name="find_clip">Search by time, clip number or filename</string>
     <string name="empty_library">Record with this phone or sync recordings from your watch.</string>
     <string name="no_matches">No matching recordings</string>
-    <string name="record_phone">Record audio</string>
-    <string name="stop_save">Stop and save</string>
+    <string name="record_phone">Record</string>
+    <string name="stop_save">Stop</string>
     <string name="stop_notification">Stop and save</string>
     <string name="record_channel">Phone recordings</string>
     <string name="record_notification">KoeMemo is recording</string>

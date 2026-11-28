@@ -211,11 +211,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             toolbar.action(getString(R.string.experimental)) {
                 showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null)
             }
-            val dock = LiveRecordingDock(this).apply {
-                radius = dp(20).toFloat()
-                strokeWidth = 0
-                setCardBackgroundColor(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainer))
-            }
+            val dock = LiveRecordingDock(this)
             capturePanel = dock
             val capture = dock.controls
             val actions = LinearLayout(this).apply {
@@ -224,7 +220,11 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             capture.addView(actions)
-            recordAction = MaterialButton(this).apply { setOnClickListener { phoneRecording() } }
+            recordAction = MaterialButton(this).apply {
+                setPaddingRelative(dp(12), 0, dp(12), 0)
+                iconPadding = dp(6)
+                setOnClickListener { phoneRecording() }
+            }
             actions.addView(recordAction, if (actions.orientation == LinearLayout.HORIZONTAL)
                 LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
             liveSwitch = MaterialSwitch(this).apply {
@@ -238,8 +238,16 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                     } else captureState.edit().putBoolean(LiveModel.ENABLED, isChecked).apply()
                 }
             }
-            actions.addView(liveSwitch)
-            recordStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
+            actions.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(liveSwitch)
+                addView(dock.expandButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+            })
+            recordStatus = TextView(this).apply {
+                setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
+                setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                setPaddingRelative(dp(12), 0, dp(12), dp(2))
+            }
             capture.addView(recordStatus)
             WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(LiveModelDownload.WORK)
                 .observe(this) { jobs ->
@@ -255,7 +263,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                     if (session.isDirectory) enterSession(session) else message(getString(R.string.live_audio_missing))
                 }
             }
-            capture.addView(openSaved)
             LiveTranscription.display.observe(this, dock::update)
             if (state?.getBoolean("liveSheet") == true) dock.post { dock.expand() }
         }
@@ -283,6 +290,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, dp(8), 0) }
         heading = TextView(this).apply { text = if (dir == null) getString(R.string.sessions) else getString(R.string.clips); textSize = 16f }
         tools.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        if (dir == null) tools.addView(openSaved)
         if (dir != null) {
             val sort = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 text = orderLabel()
@@ -309,9 +317,12 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         player = RecordingPlayer(this)
         layout.addView(player)
         capturePanel?.let { card ->
-            layout.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(card.dp(12), card.dp(2), card.dp(12), card.dp(6))
+            val inset = card.dp(12)
+            body.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+                setMargins(card.dp(16), 0, card.dp(16), inset)
             })
+            list.clipToPadding = false
+            card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateCaptureDockInset() }
         }
         search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean { search.clearFocus(); return true }
@@ -378,6 +389,14 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
 
     private fun updateCaptureDock() {
         capturePanel?.visibility = if (keyboardShown && !PhoneCaptureService.running) View.GONE else View.VISIBLE
+        updateCaptureDockInset()
+    }
+
+    private fun updateCaptureDockInset() {
+        val dock = capturePanel ?: return
+        if (!::list.isInitialized) return
+        val inset = if (dock.visibility == View.VISIBLE) dock.height + dock.dp(20) else 0
+        if (list.paddingBottom != inset) list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, inset)
     }
 
     private fun phoneRecording() {
