@@ -1,1 +1,12 @@
 plugins { id 'com.android.application' version '8.9.2' apply false; id 'org.jetbrains.kotlin.android' version '2.1.20' apply false; id 'org.jetbrains.kotlin.jvm' version '2.1.20' apply false }
+
+// Keep the release date explicit so rebuilding a tag always produces the same version.
+def releaseDate = java.time.LocalDate.of(2026, 11, 29)
+def dailySequence = 1
+def dateNumber = Long.parseLong(releaseDate.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE))
+def code = dateNumber * 100 + dailySequence
+if (!(dailySequence in 1..99) || code > 2100000000L) {
+    throw new GradleException("Android release code must fit the YYYYMMDDNN format and Google Play limit")
+}
+ext.koeMemoVersionCode = Math.toIntExact(code)
+ext.koeMemoVersionName = '0.0.1'
