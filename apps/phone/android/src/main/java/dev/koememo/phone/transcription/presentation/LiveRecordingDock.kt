@@ -1,0 +1,217 @@
+package dev.koememo.phone.transcription.presentation
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.widget.NestedScrollView
+import com.google.android.material.R as MaterialR
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
+import dev.koememo.phone.R
+import dev.koememo.phone.presentation.dp
+import dev.koememo.phone.presentation.roundedSurface
+import dev.koememo.phone.transcription.domain.LiveCaption
+import kotlin.math.abs
+
+/** The same recording controls travel with the captions when the user expands the dock. */
+internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
+    val controls = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(12), dp(4), dp(12), dp(6))
+    }
+    private val captions = LiveCaptionViewport(context)
+    private val handle = FrameLayout(context).apply {
+        isFocusable = true
+        minimumHeight = dp(48)
+        addView(View(context).apply {
+            background = roundedSurface(MaterialR.attr.colorOutline, 2)
+        }, FrameLayout.LayoutParams(dp(32), dp(4), Gravity.CENTER))
+        contentDescription = context.getString(R.string.live_expand)
+        setOnClickListener { if (expanded) collapse() else expand() }
+        visibility = GONE
+    }
+    private val content = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(handle)
+        addView(controls)
+        addView(captions)
+    }
+    private var sheet: BottomSheetDialog? = null
+    val expanded get() = sheet != null
+    private var recording = false
+    private var caption = LiveCaption()
+    private var downX = 0f
+    private var downY = 0f
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+
+    init { addView(content) }
+
+    fun recordingState(enabled: Boolean, active: Boolean) {
+        handle.visibility = if (enabled) VISIBLE else GONE
+        val finished = recording && !active
+        recording = active
+        if (!enabled || finished) collapse()
+        render()
+    }
+
+    fun update(value: LiveCaption) {
+        caption = value
+        render()
+    }
+
+    private fun render() {
+        val words = when {
+            recording && handle.visibility == VISIBLE -> caption.label(context, expanded)
+            expanded -> context.getString(R.string.live_ready_hint)
+            else -> ""
+        }
+        val line = caption.last
+        val speaking = expanded && recording && handle.visibility == VISIBLE && caption.notice == null
+        val draft = caption.draft
+        val active = if (speaking) draft.ifEmpty { line?.label(context).orEmpty() } else ""
+        val start = if (draft.isEmpty()) line?.start else line?.end ?: 0L
+        captions.display(words, expanded, if (active.isEmpty()) 0 else words.length - active.length,
+            if (speaking) start else null)
+    }
+
+    private fun upward(event: MotionEvent): Boolean {
+        val distance = downY - event.y
+        return handle.visibility == VISIBLE && distance > slop * 2 && distance > abs(event.x - downX)
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            downX = event.x
+            downY = event.y
+        }
+        return (event.actionMasked == MotionEvent.ACTION_MOVE && upward(event)) || super.onInterceptTouchEvent(event)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (handle.visibility != VISIBLE) return super.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP && upward(event)) expand()
+        return true
+    }
+
+    fun expand() {
+        if (expanded || handle.visibility != VISIBLE || !isAttachedToWindow) return
+        val dialog = BottomSheetDialog(context)
+        sheet = dialog
+        removeView(content)
+        dialog.setContentView(content)
+        handle.contentDescription = context.getString(R.string.live_collapse)
+        dialog.setOnDismissListener {
+            (content.parent as? android.view.ViewGroup)?.removeView(content)
+            addView(content)
+            sheet = null
+            handle.contentDescription = context.getString(R.string.live_expand)
+            render()
+        }
+        render()
+        dialog.behavior.skipCollapsed = true
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.show()
+    }
+
+    fun collapse() { sheet?.dismiss() }
+}
+
+/** Measure the whole text, then scroll the viewport after Android has laid out the new lines. */
+internal class LiveCaptionViewport(context: Context) : NestedScrollView(context) {
+    private val words = TextView(context).apply {
+        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
+        setPaddingRelative(dp(16), 0, dp(16), dp(6))
+    }
+    private var expanded = false
+    private var follow = true
+    private data class Passage(val text: String, val activeStart: Int, val sentence: Long?)
+    private var latest = Passage("", 0, null)
+    private var shown: Passage? = null
+    private var slideOnLayout = false
+    private val earlierColor = MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
+
+    init { addView(words) }
+
+    fun display(text: String, showExpanded: Boolean, activeStart: Int, sentence: Long?) {
+        latest = Passage(text, activeStart, sentence)
+        if (expanded != showExpanded) {
+            follow = true
+            expanded = showExpanded
+            shown = null
+            stopSlide()
+            words.setTextAppearance(if (expanded) MaterialR.style.TextAppearance_Material3_TitleLarge
+                else MaterialR.style.TextAppearance_Material3_BodyLarge)
+            words.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+            requestLayout()
+        }
+        visibility = if (text.isEmpty()) GONE else VISIBLE
+        if (!expanded || follow || text.isEmpty()) showLatest()
+    }
+
+    private fun showLatest() {
+        if (shown == latest) return
+        if (expanded && latest.sentence != null && shown?.sentence != null && latest.sentence != shown?.sentence)
+            slideOnLayout = true
+        words.text = if (latest.activeStart == 0) latest.text else SpannableString(latest.text).apply {
+            setSpan(ForegroundColorSpan(earlierColor), 0, latest.activeStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        shown = latest
+    }
+
+    private fun stopSlide() {
+        slideOnLayout = false
+        words.animate().cancel()
+        words.translationY = 0f
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val cap = if (expanded) resources.displayMetrics.heightPixels / 2 else words.lineHeight * 4 + dp(6)
+        val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) cap
+            else minOf(cap, MeasureSpec.getSize(heightMeasureSpec))
+        // Keep the current line near the middle of the lyrics-style reading area.
+        val below = if (expanded) height * 2 / 5 else dp(6)
+        val above = if (expanded) (height - below - words.lineHeight).coerceAtLeast(0) else 0
+        if (words.paddingTop != above || words.paddingBottom != below)
+            words.setPaddingRelative(dp(16), above, dp(16), below)
+        val mode = if (expanded) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, mode))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val pin = !expanded || follow
+        val oldScroll = scrollY
+        super.onLayout(changed, l, t, r, b)
+        if (pin) scrollTo(0, words.height)
+        if (slideOnLayout) {
+            slideOnLayout = false
+            val distance = scrollY - oldScroll
+            if (pin && distance > 0 && ValueAnimator.areAnimatorsEnabled()) {
+                words.translationY = minOf(distance, words.lineHeight).toFloat()
+                words.animate().translationY(0f).setDuration(180).start()
+            }
+        }
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        follow = !canScrollVertically(1)
+        if (expanded && follow && shown != latest) post { if (follow) showLatest() }
+    }
+
+    // In the dock an upward drag belongs to the sheet, including drags starting on text.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) stopSlide()
+        return expanded && super.dispatchTouchEvent(event)
+    }
+}

@@ -22,7 +22,8 @@ internal class LiveCaptionSession(
     @Volatile private var ending = false
     @Volatile private var failed = false
     private var produced = 0L // Only the capture thread writes this; ending publishes its final value.
-    private var lastLine: LiveLine? = null
+    // Bound the live reading window. The journal retains the entire recording.
+    private var recent = emptyList<LiveLine>()
     private val worker = Thread(::recognize, "KoeMemoLiveASR").apply { start() }
 
     /** Called on the capture thread. The recorder reuses its source buffer. */
@@ -42,8 +43,8 @@ internal class LiveCaptionSession(
     private fun save(kind: String, start: Long, end: Long, text: String = "") {
         val line = LiveLine(kind, start, end, text)
         append(line)
-        lastLine = line
-        publish(LiveCaption(last = line))
+        recent = recent.takeLast(39) + line
+        publish(LiveCaption(recent))
     }
 
     private fun recognize() {
@@ -100,13 +101,13 @@ internal class LiveCaptionSession(
                         val text = decoder.text()
                         if (text != draft) {
                             draft = text
-                            publish(LiveCaption(lastLine, draft))
+                            publish(LiveCaption(recent, draft))
                         }
                     }
                 }
                 finishStream()
                 if (produced > consumed) save("gap", consumed, produced)
-                if (lastLine == null) publish(LiveCaption(notice = CaptionStatus.EMPTY))
+                if (recent.isEmpty()) publish(LiveCaption(notice = CaptionStatus.EMPTY))
             }
         } catch (e: Exception) {
             failure(consumed, e)

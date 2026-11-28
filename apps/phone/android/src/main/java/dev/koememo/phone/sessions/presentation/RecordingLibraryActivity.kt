@@ -51,7 +51,7 @@ import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.importModel
 import dev.koememo.phone.transcription.presentation.LiveCaptionPreview
-import dev.koememo.phone.transcription.presentation.label
+import dev.koememo.phone.transcription.presentation.LiveRecordingDock
 import dev.koememo.phone.transcription.presentation.showCaptionSheet
 import dev.koememo.sync.ContextWindow
 import dev.koememo.sync.MarkPosition
@@ -102,10 +102,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var source = SessionSource.ALL
     private val dates by lazy { SessionDates(this) }
     private val recordingNames by lazy { RecordingNames(this) }
-    private var capturePanel: MaterialCardView? = null
+    private var capturePanel: LiveRecordingDock? = null
     private var keyboardShown = false
     private var captionPreview: LiveCaptionPreview? = null
-    private var liveStatus: TextView? = null
     private var loadedDirectoryStamp: Long? = null
     private var exporting: File? = null
     private var anchorPath: String? = null
@@ -212,16 +211,13 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             toolbar.action(getString(R.string.experimental)) {
                 showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null)
             }
-            val capture = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-            }
-            capturePanel = MaterialCardView(this).apply {
+            val dock = LiveRecordingDock(this).apply {
                 radius = dp(20).toFloat()
                 strokeWidth = 0
                 setCardBackgroundColor(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainer))
-                addView(capture)
             }
+            capturePanel = dock
+            val capture = dock.controls
             val actions = LinearLayout(this).apply {
                 orientation = if (resources.configuration.screenWidthDp / resources.configuration.fontScale < 350)
                     LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -260,15 +256,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 }
             }
             capture.addView(openSaved)
-            val captions = TextView(this).apply { setPadding(dp(16), 0, dp(16), dp(4)); maxLines = 4 }
-            liveStatus = captions
-            capture.addView(captions)
-            LiveTranscription.display.observe(this) { caption ->
-                val words = caption.label(this)
-                captions.text = words
-                captions.visibility = if (words.isEmpty() || !PhoneCaptureService.running) View.GONE else View.VISIBLE
-            }
-            captions.visibility = View.GONE
+            LiveTranscription.display.observe(this, dock::update)
+            if (state?.getBoolean("liveSheet") == true) dock.post { dock.expand() }
         }
         search = (if (dir == null) SearchView(this, null, 0, R.style.LibrarySearch) else SearchView(this)).apply {
             isIconifiedByDefault = false
@@ -361,11 +350,11 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private fun renderCapture() {
         val active = PhoneCaptureService.running
         updateCaptureDock()
-        liveStatus?.let { it.visibility = if (active && it.text.isNotEmpty()) View.VISIBLE else View.GONE }
         recordAction.setIconResource(if (active) R.drawable.ic_stop_record else R.drawable.ic_mic)
         recordAction.text = if (active) getString(R.string.stop_save) else getString(R.string.record_phone)
         liveSwitch.isEnabled = !active && !importingLiveModel && download?.state?.isFinished != false
         liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveModel.installed(this)
+        capturePanel?.recordingState(liveSwitch.isChecked, active)
         val savedState = captureState.getString("state", null)
         val playable = !active && captureState.contains(PhoneCaptureService.PLAYABLE_SESSION)
         openSaved.visibility = if (playable) View.VISIBLE else View.GONE
@@ -488,6 +477,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         super.onStop()
     }
     override fun onDestroy() {
+        capturePanel?.collapse()
         io.shutdownNow()
         if (::player.isInitialized) player.release()
         super.onDestroy()
@@ -788,6 +778,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
+        state.putBoolean("liveSheet", capturePanel?.expanded == true)
         if (overview && ::player.isInitialized) {
             state.putString("playingFile", player.currentFile?.path ?: restoreFile?.path)
             state.putInt("playingOffset", if (player.currentFile != null) player.currentOffset else restoreMs)
