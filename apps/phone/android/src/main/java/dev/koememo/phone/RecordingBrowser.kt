@@ -59,7 +59,7 @@ internal data class BrowserRow(val file: File, val title: String, val subtitle: 
 internal fun sessionRow(dir: File, count: Int): BrowserRow {
     val start = startedAt(dir)
     val availability = if (count > 0) "可回听" else "等待音频同步"
-    return BrowserRow(dir, start?.format(displayDate) ?: dir.name, if (start == null) availability else "录音开始 · $availability",
+    return BrowserRow(dir, start?.format(displayDate) ?: dir.name, "${sourceName(dir)} · $availability",
         start?.format(searchDate).orEmpty())
 }
 
@@ -76,7 +76,7 @@ internal fun segmentRow(file: File, storedMs: Long, storedAt: String, recordedAt
 internal fun describeSession(target: File, session: AudioSession): String {
     val runs = session.runs
     val clock = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
-    val sync = session.catalog?.let {
+    val sync = if (target.isPhoneSession()) "本机录制 · ${sourceName(target)}" else session.catalog?.let {
         "手表清单（${clock.format(Date(it.observedMs))}）已同步 ${session.received}/${it.hashes.size} 段"
     } ?: "本机 ${session.clips.size} 段，手表清单总数未知"
     if (runs.isEmpty()) {

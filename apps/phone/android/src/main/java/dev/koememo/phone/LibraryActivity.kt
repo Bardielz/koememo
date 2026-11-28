@@ -25,6 +25,15 @@ import java.util.concurrent.Executors
 
 class LibraryActivity : AppCompatActivity() {
     private val root get() = File(filesDir, "audio")
+    private val captureState by lazy { getSharedPreferences(PhoneRecordingService.STATE, MODE_PRIVATE) }
+    private lateinit var recordAction: MaterialButton
+    private lateinit var recordStatus: TextView
+    private val captureListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (directory == null) {
+            renderCapture()
+            if (key == "active" && !PhoneRecordingService.running) refresh()
+        }
+    }
     private val syncState by lazy { getSharedPreferences("sync_state", MODE_PRIVATE) }
     private val syncListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (directory == null) renderSync()
@@ -105,8 +114,11 @@ class LibraryActivity : AppCompatActivity() {
                 content.addView(this)
             }
             entry("文字稿") { openTranscript(dir) }
-            entry("本次录音的标记") { showMarks(dir) }
-            entry("运动与心率") { showContext(dir) }
+            entry("双端时间线") { showAlignedSources() }
+            if (!dir.isPhoneSession()) {
+                entry("本次录音的标记") { showMarks(dir) }
+                entry("运动与心率") { showContext(dir) }
+            }
             status = TextView(this).apply { visibility = View.GONE }
             content.addView(status)
             setContentView(layout)
@@ -116,6 +128,10 @@ class LibraryActivity : AppCompatActivity() {
             syncAction = toolbar.action("从手表同步", true) { if (SyncService.running) pauseSync() else startSync() }
             pausePending = toolbar.action("暂停待恢复的同步") { pauseSync() }
             toolbar.action("实验功能") { PhoneExperiments.show(this) }
+            recordAction = MaterialButton(this).apply { setOnClickListener { phoneRecording() } }
+            layout.addView(recordAction)
+            recordStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
+            layout.addView(recordStatus)
         }
         search = SearchView(this).apply {
             isIconifiedByDefault = false
@@ -171,6 +187,74 @@ class LibraryActivity : AppCompatActivity() {
         filter(reset = true)
     }
 
+    private fun renderCapture() {
+        val active = PhoneRecordingService.running
+        recordAction.text = if (active) "停止手机录音并保存" else "手机录音"
+        val status = captureState.getString("status", "").orEmpty()
+        recordStatus.text = when {
+            active -> "正在录音 · $status"
+            captureState.getBoolean("active", false) -> "上次手机录音已中断，已关闭的音频可回听"
+            else -> status
+        }
+        recordStatus.visibility = if (recordStatus.text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun phoneRecording() {
+        if (PhoneRecordingService.running) {
+            startService(Intent(this, PhoneRecordingService::class.java).setAction(PhoneRecordingService.STOP))
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            val permissions = mutableListOf(android.Manifest.permission.RECORD_AUDIO)
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
+            requestPermissions(permissions.toTypedArray(), 3)
+            return
+        }
+        val choices = PhoneMicrophone.available(getSystemService(android.media.AudioManager::class.java))
+        if (choices.isEmpty()) { message("系统未提供可录制的麦克风"); return }
+        MaterialAlertDialogBuilder(this).setTitle("选择麦克风并开始录音")
+            .setItems(choices.map { it.label }.toTypedArray()) { _, index ->
+                val item = choices[index]
+                startForegroundService(Intent(this, PhoneRecordingService::class.java).setAction(PhoneRecordingService.START)
+                    .putExtra("input", item.id).putExtra("communication", item.communication))
+            }.setNegativeButton("取消", null).show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 3 && directory == null) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) phoneRecording()
+            else message("需要麦克风权限才能开始手机录音")
+        }
+    }
+
+    private fun showAlignedSources() {
+        val current = player.currentFile ?: return message("本次录音暂无可回听的原音")
+        val offset = player.currentOffset
+        player.pauseForNavigation()
+        io.execute {
+            val result = runCatching { alignedSources(root, current, offset) }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val data = result.getOrElse { message(it.localizedMessage ?: "无法读取时间线"); return@runOnUiThread }
+                if (data.matches.isEmpty()) { message("当前时间未找到重合原音。请确认另一端已录制并同步，且两台设备时间一致。"); return@runOnUiThread }
+                val clock = DateFormat.getTimeInstance(DateFormat.MEDIUM)
+                val labels = data.matches.map { hit ->
+                    val kind = if (hit.wallMs == data.currentMs) "同一时刻" else "稍后重合"
+                    "${sourceName(hit.file.parentFile!!)} · ${clock.format(Date(hit.wallMs))} · $kind"
+                }
+                MaterialAlertDialogBuilder(this).setTitle("选择同一时间线上的原音")
+                    .setItems(labels.toTypedArray()) { _, index ->
+                        val hit = data.matches[index]
+                        startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", hit.file.parent)
+                            .putExtra("alignedFile", hit.file.name).putExtra("alignedHash", hit.hash).putExtra("alignedMs", hit.offsetMs))
+                    }.setNegativeButton("关闭", null).show()
+            }
+        }
+    }
+
     private fun startSync() {
         startForegroundService(Intent(this, SyncService::class.java))
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -199,6 +283,8 @@ class LibraryActivity : AppCompatActivity() {
                 startForegroundService(Intent(this, SyncService::class.java).setAction(SyncService.RESUME))
             returningFromSession = false
             renderSync()
+            captureState.registerOnSharedPreferenceChangeListener(captureListener)
+            renderCapture()
         }
         refresh()
     }
@@ -206,6 +292,7 @@ class LibraryActivity : AppCompatActivity() {
         playRequest++
         if (::player.isInitialized) player.suspendUpdates()
         syncState.unregisterOnSharedPreferenceChangeListener(syncListener)
+        captureState.unregisterOnSharedPreferenceChangeListener(captureListener)
         super.onStop()
     }
     override fun onDestroy() {
@@ -229,6 +316,13 @@ class LibraryActivity : AppCompatActivity() {
                         val resume = player.currentFile ?: restoreFile
                         val ms = if (player.currentFile != null) player.currentOffset else restoreMs
                         player.bind(playlist, resume, ms)
+                        intent.getStringExtra("alignedFile")?.let { name ->
+                            val track = playlist.tracks.firstOrNull { it.file.name == name &&
+                                it.span?.hash == intent.getStringExtra("alignedHash") }
+                            if (track == null) message("对应原音缺失或校验失败")
+                            else player.playFrom(track.file, intent.getIntExtra("alignedMs", 0))
+                            intent.removeExtra("alignedFile")
+                        }
                         restoreFile = null
                         heading.text = listOf(if (playlist.tracks.isEmpty()) "手机上还没有可回听的原音" else "", playlist.note)
                             .filter(String::isNotEmpty).joinToString("\n")
@@ -285,7 +379,7 @@ class LibraryActivity : AppCompatActivity() {
         empty.text = when {
             term.isNotEmpty() -> "没有匹配的录音"
             directory != null -> "这次会话还没有已同步的片段"
-            else -> "手机上还没有录音，点「从手表同步」获取。"
+            else -> "点「手机录音」开始，或从手表同步录音。"
         }
         adapter.notifyDataSetChanged()
         val index = shown.indexOfFirst { it.file.path == pos }

@@ -8,12 +8,16 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.*
 
+interface VoiceScorer : AutoCloseable {
+    fun score(pcm: ByteArray, size: Int): Float
+}
+
 class AndroidCaptureBackend(
-    private val assets: android.content.res.AssetManager,
+    private val openVoice: ((Int) -> VoiceScorer)? = null,
     override val id: String = "android.media",
     private val matchesDevice: (WatchDevice) -> Boolean = { true },
     private val acceptsConfiguration: (RecordingConfiguration) -> Boolean = { true },
-    private val openInput: (RecordingSource, Int) -> PcmInput = ::androidPcmInput,
+    private val openInput: (RecordingSource, Int) -> PcmInput = { source, rate -> androidPcmInput(source, rate) },
     private val findEncoder: (MediaFormat) -> String? = { format ->
         MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format)
     }
@@ -26,7 +30,7 @@ class AndroidCaptureBackend(
         val observer = request.observer
         val diagnostics = request.diagnostics
         val suppression = SessionNoiseSuppression()
-        var voice: VoiceProbability? = null
+        var voice: VoiceScorer? = null
         var mic: PcmInput? = null
         var codec: MediaCodec? = null
         var codecStarted = false
@@ -56,7 +60,7 @@ class AndroidCaptureBackend(
             observer.configured(ns)
             if (request.configuration.voiceProbability) {
                 voice = try {
-                    VoiceProbability.open(assets, sampleRate)
+                    checkNotNull(openVoice)(sampleRate)
                 } catch (e: Exception) {
                     observer.configured(mapOf("vad_unavailable" to e.javaClass.simpleName))
                     null
@@ -232,6 +236,9 @@ class AndroidCaptureBackend(
                 if (now - lastDiagnostics >= 60000) { request.reportDiagnostics(); lastDiagnostics = now }
                 if (dirty && now - lastSync >= 30000) { writer.sync(); dirty = false; lastSync = now }
             }
+            val finalAnchor = try { mic.captureTimestamp() } catch (_: RuntimeException) { null }
+            if (finalAnchor != null) observer.configured(mapOf("audio_boottime_ns" to finalAnchor.nanoTime,
+                "audio_frame_position" to finalAnchor.framePosition, "sample_rate" to sampleRate))
             observer.configured(mapOf("capture_end_samples" to (gate?.capturedSamples ?: samples)))
             if (gate?.paused == true) observer.quietTransition("stop", gate.capturedSamples, gate.heldSamples, 0)
         } catch (error: Throwable) {

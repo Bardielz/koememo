@@ -16,7 +16,9 @@ class AppGraph private constructor(context: Context) {
     fun processExitEvidence() = exitEvidence.snapshot()
     val captureBackends = CaptureBackends(
         WatchDevice(android.os.Build.MANUFACTURER, android.os.Build.MODEL, android.os.Build.VERSION.SDK_INT),
-        listOf(dev.watchmemory.recording.infrastructure.audio.AndroidCaptureBackend(context.assets))
+        listOf(dev.watchmemory.recording.infrastructure.audio.AndroidCaptureBackend(openVoice = { rate ->
+            dev.watchmemory.recording.infrastructure.audio.VoiceProbability.open(context.assets, rate)
+        }))
     )
     val telemetry = dev.koememo.telemetry.DeviceTelemetry.android(context)
     val runtime = RecordingRuntime()

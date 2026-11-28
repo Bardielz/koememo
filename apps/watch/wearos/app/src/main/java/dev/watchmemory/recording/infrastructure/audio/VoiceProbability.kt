@@ -10,7 +10,7 @@ import java.nio.LongBuffer
 /** Silero v5.1 streaming CPU inference. All supported capture rates divide exactly to 8 kHz. */
 internal class VoiceProbability private constructor(
     private val session: OrtSession, rate: Int, private val env: OrtEnvironment
-) : AutoCloseable {
+) : VoiceScorer {
     private val ratio = rate / 8000
     private val input = FloatArray(32 + 256)
     private val state = FloatArray(256)
@@ -20,7 +20,7 @@ internal class VoiceProbability private constructor(
     private var group = 0
     private var last = 1f
 
-    fun score(pcm: ByteArray, size: Int): Float {
+    override fun score(pcm: ByteArray, size: Int): Float {
         var peak = -1f
         for (i in 0 until size step 2) {
             sum += (pcm[i].toInt() and 255) or (pcm[i + 1].toInt() shl 8)
