@@ -2,7 +2,7 @@
 
 KoeMemo 用于在手表上记录一天的对话，随后在安卓手机上按会话查找文字、回听原音。手表和手机均可独立录音，手机负责同步、离线转写和校订。两端使用 Kotlin，Galaxy Watch5 是目前的主要验证手表。
 
-当前开发版本 **0.1.7-dev**，处于设备验证阶段。KoeMemo 是原「随声记 / WatchMemory」项目的新名称；保留应用 ID `dev.watchmemory`，以兼容原有应用数据和更新路径。
+首个正式里程碑版本为 **0.0.1**（Android 版本代码 9）。手机和手表 APK 均使用 KoeMemo 专用正式签名。[下载正式版](https://github.com/Bardielz/koememo/releases/tag/v0.0.1)。KoeMemo 是原「随声记 / WatchMemory」项目的新名称；保留应用 ID `dev.watchmemory`，以兼容原有应用数据和更新路径。
 
 [项目目录](#项目目录) · [构建](#构建) · [手机端使用说明](apps/phone/README.md)
 
@@ -198,7 +198,7 @@ docs/                       # 设计、验证方案和变更记录
 - 异常退出可能损失最近同步周期内的尾部音频；发生调度阻塞时窗口可能更长。未正常结束的 Ogg 会被校验标记。
 - 编码可能包含少量尾部填充，文件时长不等于精确采集时长。
 - 电量和空间保护存在约 30 秒检查延迟；低音量提示不保证识别所有丢音。
-- 当前是侧载测试应用，未作为商店版本发布；无自动清理录音功能。
+- 正式版通过 GitHub Releases 侧载安装，应用保留本机录音。
 
 建议先做 12 分钟切段与暂停测试，再做熄屏长录及同条件电量对比。请仅在具备录音授权的场景使用。
 
@@ -206,7 +206,9 @@ docs/                       # 设计、验证方案和变更记录
 
 [GitHub Actions](https://github.com/Bardielz/koememo/actions) 在推送 master、提交 PR、推送 `v*` 标签或手动触发时执行：Python 测试 → APK 构建 → Kotlin 单元测试 → Android Lint。需要同时安装手表端与手机端时，下载同一次构建的 `koememo-paired-debug`。单独的手表测试包和校验文件在 `koememo-ci-debug` 中，测试报告在 `verification-reports` 中。
 
-推送与 `versionName` 一致的标签（例如 `v0.1.4`）会在检查通过后创建预发布 Release 并附上 CI APK 与校验信息；已有同名附件不会覆盖。普通分支构建不会发布 Release。工作流不上传 GitHub Packages，因为此项目交付的是手表安装包，而非 Maven 依赖库。
+带预发布后缀且与 `versionName` 一致的标签（例如 `v0.0.2-beta.1`）会在检查通过后创建测试版 Release。正式版本标签仅运行构建检查，维护者核验正式签名后发布手机、手表 APK 和 SHA-256 校验文件。普通分支构建不会发布 Release。工作流不上传 GitHub Packages，因为此项目交付的是手表安装包，而非 Maven 依赖库。
+
+手机和手表使用同一签名才能通过 Wear Data Layer 配对通信。正式签名证书 SHA-256 为 `96beac733ff40b11c16ebfe131992d420f01b53e9017786ba8071b5d09b8ab2e`。从开发签名切到正式签名前，请先备份录音、文字稿和设置。
 
 **签名区别：** `ci-debug.apk` 使用本次运行生成的临时 debug 密钥，可能无法覆盖本机安装的版本，也不保证不同 CI 构建之间能直接更新。标为 `local-debug.apk` 的附件使用原开发机 debug 签名。遇到签名冲突先导出录音，不要直接卸载。密钥不进入仓库或工作流附件。
 

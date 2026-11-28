@@ -2,7 +2,7 @@ plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
 android {
     namespace 'dev.koememo.phone'
     compileSdk 35
-    defaultConfig { applicationId 'dev.watchmemory'; minSdk 30; targetSdk 35; versionCode 8; versionName '0.1.7-dev' }
+    defaultConfig { applicationId 'dev.watchmemory'; minSdk 30; targetSdk 35; versionCode 9; versionName '0.0.1' }
     ndkVersion "27.2.12479018"
     defaultConfig.testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
