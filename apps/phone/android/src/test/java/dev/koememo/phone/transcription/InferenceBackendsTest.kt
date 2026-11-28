@@ -1,9 +1,9 @@
 package dev.koememo.phone.transcription
 
 import dev.koememo.phone.transcription.application.*
-import dev.koememo.phone.transcription.infrastructure.InferenceBackends
-import dev.koememo.phone.transcription.infrastructure.InferenceProvider
-import dev.koememo.phone.transcription.infrastructure.InferenceTarget
+import dev.koememo.phone.transcription.application.InferenceBackends
+import dev.koememo.phone.transcription.application.InferenceProvider
+import dev.koememo.phone.transcription.application.InferenceTarget
 import dev.koememo.phone.transcription.infrastructure.PortableInference
 import dev.koememo.phone.transcription.infrastructure.qualcomm.SnapdragonInference
 import org.junit.Assert.*

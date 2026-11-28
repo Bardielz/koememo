@@ -14,6 +14,9 @@ rootProject.name = 'KoeMemo'
 include ':app'
 
 include ':recording:domain', ':recording:application'
+project(':recording').projectDir = file('../../../packages/recording')
+project(':recording:domain').projectDir = file('../../../packages/recording/domain')
+project(':recording:application').projectDir = file('../../../packages/recording/application')
 
 include ':phone'
 project(':phone').projectDir = file('../../phone/android')

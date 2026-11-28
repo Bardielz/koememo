@@ -11,22 +11,21 @@ import android.widget.EditText
 import android.widget.ListView
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.koememo.phone.sessions.AudioSession
-import dev.koememo.phone.sessions.SessionClip
-import dev.koememo.phone.speakers.SpeakerProfiles
-import dev.koememo.phone.speakers.SpeakerStore
-import dev.koememo.phone.speakers.SpeakerTurn
-import dev.koememo.phone.transcription.lab.TranscriptBackend
-import dev.koememo.phone.transcription.lab.TranscriptIndex
-import dev.koememo.phone.transcription.lab.TranscriptModel
-import dev.koememo.phone.transcription.lab.TranscriptWorker
-import dev.koememo.phone.transcription.lab.embeddingVector
-import dev.koememo.phone.transcription.lab.stableDigest
-import dev.koememo.phone.transcription.offline.AsrChoice
-import dev.koememo.phone.transcription.offline.writeJson
-import dev.koememo.phone.transcription.reading.ParagraphRail
-import dev.koememo.phone.transcription.reading.TranscriptLine
-import dev.koememo.sync.sha256
+import dev.koememo.phone.sessions.domain.SessionClip
+import dev.koememo.phone.sessions.infrastructure.loadAudioSession
+import dev.koememo.phone.speakers.domain.SpeakerProfiles
+import dev.koememo.phone.speakers.domain.SpeakerTurn
+import dev.koememo.phone.speakers.infrastructure.SpeakerStore
+import dev.koememo.phone.transcription.domain.TranscriptLine
+import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
+import dev.koememo.phone.transcription.infrastructure.lab.TranscriptIndex
+import dev.koememo.phone.transcription.infrastructure.lab.TranscriptModel
+import dev.koememo.phone.transcription.infrastructure.lab.TranscriptWorker
+import dev.koememo.phone.transcription.infrastructure.lab.embeddingVector
+import dev.koememo.phone.transcription.infrastructure.lab.stableDigest
+import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.writeJson
+import dev.koememo.phone.transcription.presentation.reading.ParagraphRail
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -48,7 +47,7 @@ class TranscriptReadingTest {
         val audio = File(ctx.filesDir, "audio").apply { mkdirs() }
         val dir = Files.createTempDirectory(audio.toPath(), "rail").toFile()
         val file = File(dir, "fixture.aac").apply { writeText(dir.name) }
-        val clip = AudioSession.load(dir).clips.single()
+        val clip = loadAudioSession(dir).clips.single()
         val choice = AsrChoice.legacy
         val windows = JSONArray()
         val turns = ArrayList<SpeakerTurn>()
@@ -143,7 +142,7 @@ class TranscriptReadingTest {
     @Test fun indexSeparatesModelsAndRollsBackFailedRefresh() {
         val scope = java.util.UUID.randomUUID().toString()
         val clip = SessionClip(File("source.ogg"), "sourcehash", null, null, false)
-        val line = TranscriptLine(clip, 0, 15000, "原话", null, listOf(1), "甲", null, null, "")
+        val line = TranscriptLine(clip, 0, 15000, "原话", null, listOf(1), "甲", null, null, null)
         val unit = ByteBuffer.allocate(3072).order(ByteOrder.LITTLE_ENDIAN).putFloat(1f).array()
         TranscriptIndex(ctx).use { store ->
             val db = store.writableDatabase

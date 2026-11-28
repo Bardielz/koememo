@@ -3,11 +3,12 @@ package dev.koememo.phone
 import android.content.Intent
 import android.view.WindowManager
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.koememo.phone.sessions.SessionClip
-import dev.koememo.phone.speakers.SpeakerMethod
-import dev.koememo.phone.speakers.SpeakerProfiles
-import dev.koememo.phone.speakers.SpeakerTurn
-import dev.koememo.phone.transcription.offline.AsrFamily
+import dev.koememo.phone.speakers.infrastructure.readSpeakerAudio
+import dev.koememo.phone.sessions.domain.SessionClip
+import dev.koememo.phone.speakers.domain.SpeakerProfiles
+import dev.koememo.phone.speakers.domain.SpeakerTurn
+import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
+import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import dev.koememo.sync.sha256
 import java.io.File
 import org.junit.After
@@ -38,7 +39,11 @@ class FunSpeakerTest {
         SpeakerMethod.forFamily(AsrFamily.FUN).open(context).use { engine ->
             fun analyze(name: String, profiles: SpeakerProfiles): List<SpeakerTurn> {
                 val file = File(examples, "$name.aac")
-                val turns = engine.analyze(SessionClip(file, file.sha256(), null, null, false), profiles) { false }
+                val turns = buildList {
+                    readSpeakerAudio(SessionClip(file, file.sha256(), null, null, false), { false }) { pcm, offset ->
+                        addAll(engine.window(pcm, offset, profiles) { false })
+                    }
+                }
                 android.util.Log.i("KoeMemoSpeakers", "$name: $turns")
                 assertTrue(turns.all { it.start >= 0 && it.end > it.start })
                 return turns

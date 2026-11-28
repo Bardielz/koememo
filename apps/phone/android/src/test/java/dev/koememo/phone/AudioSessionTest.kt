@@ -1,7 +1,7 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.sessions.AudioSession
-import dev.koememo.phone.sync.SyncCatalog
+import dev.koememo.phone.sessions.infrastructure.loadAudioSession
+import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
 import dev.koememo.sync.Segment
 import dev.koememo.sync.TimelineJournal
 import dev.koememo.sync.sha256
@@ -19,9 +19,9 @@ class AudioSessionTest {
     @Test fun manifestCanArriveAheadOfAudioAndOutliveInterruptedTransfer() {
         val a = audio("old.aac")
         File(dir, "new.ogg.part").writeText("partial")
-        SyncCatalog.save(dir, listOf(Segment("s", a.name, a.length(), a.sha256()),
+        SyncCatalogFile.save(dir, listOf(Segment("s", a.name, a.length(), a.sha256()),
             Segment("s", "new.ogg", 30, "a".repeat(64))), 1234)
-        val session = AudioSession.load(dir)
+        val session = loadAudioSession(dir)
         assertEquals(2, session.catalog!!.hashes.size)
         assertEquals(1, session.received)
         assertEquals(listOf(a), session.clips.map { it.file })
@@ -41,26 +41,26 @@ class AudioSessionTest {
             {"event":"audio_configuration","capture_end_samples":160000}
             {"event":"run_stopped","wall_ms":11000}
         """.trimIndent())
-        val session = AudioSession.load(dir)
+        val session = loadAudioSession(dir)
         assertEquals(listOf(early, late), session.clips.map { it.file })
         assertEquals(3_000_000L, session.omittedUs)
         assertEquals(1_000_000L, session.uncoveredUs)
         assertEquals(11000L, session.runs.single().endWallMs)
         late.writeText("different")
-        val mismatch = AudioSession.load(dir)
+        val mismatch = loadAudioSession(dir)
         assertTrue(mismatch.clips.last().hashMismatch)
         assertNull(mismatch.clips.last().span)
-        SyncCatalog.save(dir, listOf(Segment("s", late.name, late.length(), late.sha256())), 5678)
-        val replaced = AudioSession.load(dir)
+        SyncCatalogFile.save(dir, listOf(Segment("s", late.name, late.length(), late.sha256())), 5678)
+        val replaced = loadAudioSession(dir)
         assertFalse(replaced.clips.last().hashMismatch)
         assertNull(replaced.clips.last().span)
     }
 
     @Test fun legacyAndInvalidTimelinesLeaveUnknownsAndKeepAudio() {
         val old = audio("old.aac")
-        assertNull(AudioSession.load(dir).catalog)
+        assertNull(loadAudioSession(dir).catalog)
         File(dir, TimelineJournal.FILE).writeText("broken")
-        val session = AudioSession.load(dir)
+        val session = loadAudioSession(dir)
         assertTrue(session.timelineError)
         assertEquals(old, session.clips.single().file)
         assertNull(session.uncoveredUs)

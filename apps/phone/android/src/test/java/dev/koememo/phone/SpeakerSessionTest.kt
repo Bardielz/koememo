@@ -1,14 +1,14 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.speakers.SpeakerMethod
-import dev.koememo.phone.speakers.SpeakerProfiles
-import dev.koememo.phone.speakers.SpeakerStore
-import dev.koememo.phone.speakers.SpeakerTurn
-import dev.koememo.phone.speakers.funSpeakerClusters
-import dev.koememo.phone.speakers.longestSolo
-import dev.koememo.phone.transcription.offline.AsrChoice
-import dev.koememo.phone.transcription.offline.AsrFamily
-import dev.koememo.phone.transcription.offline.AsrProcessor
+import dev.koememo.phone.speakers.domain.SpeakerProfiles
+import dev.koememo.phone.speakers.domain.SpeakerTurn
+import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
+import dev.koememo.phone.speakers.infrastructure.SpeakerStore
+import dev.koememo.phone.speakers.infrastructure.funSpeakerClusters
+import dev.koememo.phone.speakers.infrastructure.longestSolo
+import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
+import dev.koememo.phone.transcription.infrastructure.offline.AsrProcessor
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test

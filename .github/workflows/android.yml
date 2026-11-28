@@ -67,6 +67,10 @@ jobs:
           path: |
             apps/watch/wearos/**/build/reports/
             apps/watch/wearos/**/build/test-results/
+            packages/recording/*/build/reports/
+            packages/recording/*/build/test-results/
+            apps/phone/android/build/reports/
+            apps/phone/android/build/test-results/
           if-no-files-found: ignore
           retention-days: 14
 

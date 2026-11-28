@@ -135,6 +135,8 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 手机停止并保存后，首页可直接打开刚保存的会话。「实时文字稿」按时间列出原话，点句子回听对应录音。手机按任务选择推理后端，通用 ARM64 CPU 路径可运行 Fun-ASR 和 Qwen，已适配的芯片可提供加速选项。新机型的接入位置和失败处理见[架构说明](docs/architecture.md)。
 
+录音库按日期分组，默认名称取自开始时间。打开一条录音，在右上菜单点「重命名录音」，可改成「周一项目讨论」等容易记住的名称。名称或日期可配合手机、手表来源一起搜索。手机录音有实时文字时，打开即可点前两句原话回听。返回后保留原先的筛选和浏览位置。
+
 在手机文字稿中点模型名，可选 SenseVoice、Fun-ASR-Nano、Qwen3-ASR-0.6B 或 Qwen3-ASR-1.7B。Fun-ASR 与两个 Qwen 模型均可在兼容的骁龙手机上选择 CPU、Adreno GPU 或 Hexagon NPU。每种模型与处理器组合分别保存转写进度和校订。[手机模型与处理器](apps/phone/README.md#选择端侧转写模型)
 
 整场文字稿右上角的「发言人」可在手机离线区分本次录音中的不同声音。选择 Fun-ASR 时使用 FSMN-VAD 与 CAM++，选择 SenseVoice 或 Qwen 时使用 pyannote 与 ERes2Net。可以回听并手动命名，一个转写窗口里有多种声音时会一并标出。[模型导入与使用](apps/phone/README.md#区分发言人)
@@ -162,13 +164,13 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 apps/
   watch/wearos/             # 手机与手表共用的 Gradle 构建入口
     app/                    # 手表界面、服务、设备装配与平台适配
-    recording/domain/       # 会话状态、录音配置和停止规则
-    recording/application/  # 录音用例与采集、存储、诊断等接口
     transfer/               # 手表传输接口和可选的 Wear Data Layer 实现
     vendor/                 # 可选厂商 SDK，目前为三星性能 SDK
   phone/android/            # 手机录音、会话回听、同步、转写和发言人分析
   desktop/                  # 桌面客户端预留
 packages/
+  recording/domain/         # 双端录音领域模型和停止规则，纯 Kotlin/JVM
+  recording/application/    # 录音用例以及采集、存储、诊断接口
   contracts/audio/          # 两端交换的音频元数据、校验和时间映射
   android/capture/          # 两端共用的 Android 采集、编码与分段
   android/telemetry/        # 两端共用的电池与同步统计
@@ -182,9 +184,9 @@ docs/                       # 设计、验证方案和变更记录
 .github/workflows/          # CI 与发布工作流
 ```
 
-同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 映射到 `apps/phone/android`。两端通过 Gradle 源码目录引入 `packages/` 下的共享代码。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
+同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 构建手机 APK。两端依赖共享 JVM 模块 `:recording:application`，该模块依赖 `:recording:domain`。共享音频协议、Android 采集与遥测通过两端的源码目录引入。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
 
-开发时可按业务查找手机源码、手表用例和设备适配器。[各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
+手机源码按业务和层次组织。例如 `sessions/domain` 定义录音时长与缺口，`sessions/infrastructure` 读取手机文件，`sessions/presentation` 展示录音库。[源码分层](docs/architecture.md#源码分层) · [各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
 
 ## 验证状态与限制
 

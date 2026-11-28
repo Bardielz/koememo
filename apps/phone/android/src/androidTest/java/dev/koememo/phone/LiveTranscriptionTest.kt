@@ -4,10 +4,10 @@ import android.content.res.Configuration
 import android.os.LocaleList
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.koememo.phone.transcription.LiveTranscription
 import dev.koememo.phone.transcription.domain.*
 import dev.koememo.phone.transcription.infrastructure.*
-import dev.koememo.phone.transcription.label
+import dev.koememo.phone.transcription.infrastructure.LiveTranscription
+import dev.koememo.phone.transcription.presentation.label
 import dev.watchmemory.recording.application.*
 import dev.watchmemory.recording.domain.*
 import dev.watchmemory.recording.infrastructure.android.AndroidDiagnosticClock

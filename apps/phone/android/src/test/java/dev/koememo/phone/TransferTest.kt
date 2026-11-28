@@ -1,6 +1,6 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.sync.PendingSegment
+import dev.koememo.phone.sync.infrastructure.PendingSegment
 import dev.koememo.sync.*
 import java.io.*
 import org.junit.Assert.*

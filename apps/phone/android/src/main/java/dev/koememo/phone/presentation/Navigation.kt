@@ -1,6 +1,8 @@
 package dev.koememo.phone.presentation
 
 import android.app.Activity
+import android.graphics.drawable.GradientDrawable
+import com.google.android.material.color.MaterialColors
 import android.view.MenuItem
 import android.view.View
 import com.google.android.material.appbar.MaterialToolbar
@@ -22,3 +24,8 @@ internal fun MaterialToolbar.action(label: String, visibleOnBar: Boolean = false
     }
 
 internal fun View.dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+internal fun View.roundedSurface(colorAttr: Int, radiusDp: Int) = GradientDrawable().apply {
+    cornerRadius = dp(radiusDp).toFloat()
+    setColor(MaterialColors.getColor(this@roundedSurface, colorAttr))
+}

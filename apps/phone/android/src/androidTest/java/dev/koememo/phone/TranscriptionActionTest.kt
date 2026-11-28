@@ -8,7 +8,8 @@ import android.os.SystemClock
 import android.view.View
 import android.widget.Button
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.koememo.phone.transcription.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.OfflineTranscriptionJob
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
@@ -20,7 +21,7 @@ class TranscriptionActionTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val choice = AsrChoice.from(context.getSharedPreferences("asr-model", 0).getString("selected", null))
-        assumeTrue("Exercise first-run model import", !choice.family.directory(context).exists() && TranscriptionJob.active(context) == null)
+        assumeTrue("Exercise first-run model import", !choice.family.directory(context).exists() && OfflineTranscriptionJob.active(context) == null)
         val audio = File(context.filesDir, "audio").apply { mkdirs() }
         val session = Files.createTempDirectory(audio.toPath(), "action-test-").toFile()
         File(session, "fixture.aac").writeBytes(byteArrayOf(1))

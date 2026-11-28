@@ -3,7 +3,7 @@ package dev.koememo.phone.transcription.infrastructure
 import android.content.Context
 import com.k2fsa.sherpa.onnx.*
 import dev.koememo.phone.bootstrap.PhoneInference
-import dev.koememo.phone.settings.PhoneExperiments
+import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.phone.transcription.application.InferenceCapability
 import dev.koememo.phone.transcription.application.InferenceUnavailable
 import dev.koememo.phone.transcription.application.StreamingDecoder

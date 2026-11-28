@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="source_all">All</string>
+    <string name="date_unknown">Date unavailable</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="source_no_matches">No recordings from this source</string>
+    <string name="session_row_description">%1$s, %2$s</string>
+    <string name="session_marks">Recording markers</string>
+    <string name="session_motion">Motion and heart rate</string>
     <string name="library">Recordings</string>
     <string name="recording">Recording</string>
     <string name="audio_files">Audio files</string>
@@ -13,11 +21,20 @@
     <string name="experimental">Experiments</string>
     <string name="minutes_seconds_line">%1$d:%2$02d　%3$s</string>
     <string name="go_back">Back</string>
-    <string name="sessions">Recording sessions</string>
+    <string name="sessions">Recordings</string>
     <string name="clips">Audio clips</string>
     <string name="num_rows">%1$s  ·  %2$d</string>
     <string name="loading">Loading recording…</string>
     <string name="find_session">Search by date or name</string>
+    <string name="recording_at">Recording at %1$s</string>
+    <string name="phone_recording_title">Phone recording</string>
+    <string name="watch_recording_title">Watch recording</string>
+    <string name="rename_recording">Rename recording</string>
+    <string name="recording_name">Recording name</string>
+    <string name="name_reset_hint">Leave blank to restore the default name</string>
+    <string name="save_name">Save</string>
+    <string name="no_received_files">No audio files have been received for this recording yet</string>
+    <string name="no_motion_samples">This recording has no motion or heart rate data</string>
     <string name="find_clip">Search by time, clip number or filename</string>
     <string name="empty_library">Record with this phone or sync recordings from your watch.</string>
     <string name="no_matches">No matching recordings</string>
