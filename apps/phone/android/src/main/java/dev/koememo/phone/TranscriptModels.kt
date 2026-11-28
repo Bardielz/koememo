@@ -2,7 +2,7 @@ package dev.koememo.phone
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
+import dev.koememo.phone.transcription.infrastructure.PhoneInferenceHardware
 import android.util.Log
 import java.io.IOException
 import java.io.Closeable
@@ -31,7 +31,7 @@ internal enum class TranscriptModel(val title: String, val filename: String, val
 internal enum class TranscriptBackend(val label: String) {
     CPU("CPU"), HTP("Hexagon NPU");
     companion object {
-        fun verifiedSoc() = Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL.equals("SM8650", ignoreCase = true)
+        fun verifiedSoc() = PhoneInferenceHardware.isTestedSnapdragon
     }
 }
 

@@ -1,5 +1,8 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.transcription.infrastructure.LiveModel
+import dev.koememo.phone.transcription.domain.LiveCaption
+
 import android.Manifest
 import android.app.*
 import android.content.Intent

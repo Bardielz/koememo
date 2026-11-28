@@ -15,7 +15,7 @@ internal object PhoneExperiments {
         it.getBoolean("enabled", false) && it.getBoolean("sync_metrics", false)
     }
 
-    fun show(activity: Activity) {
+    fun show(activity: Activity, chooseLiveEncoder: (() -> Unit)? = null) {
         val settings = prefs(activity)
         val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0) }
         val master = MaterialSwitch(activity).apply {
@@ -30,12 +30,21 @@ internal object PhoneExperiments {
             isEnabled = master.isChecked
             setOnCheckedChangeListener { _, checked -> settings.edit().putBoolean("sync_metrics", checked).apply() }
         }
+        val encoder = chooseLiveEncoder?.let { choose ->
+            MaterialButton(activity).apply {
+                setText(R.string.live_encoder)
+                isEnabled = master.isChecked
+                setOnClickListener { choose() }
+            }
+        }
         master.setOnCheckedChangeListener { _, checked ->
             settings.edit().putBoolean("enabled", checked).apply()
             metrics.isEnabled = checked
+            encoder?.isEnabled = checked
         }
         column.addView(master)
         column.addView(metrics)
+        if (encoder != null) column.addView(encoder)
         column.addView(MaterialButton(activity).apply {
             text = "查看同步统计"
             setOnClickListener { showSyncHistory(activity) }

@@ -1,5 +1,8 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.transcription.infrastructure.*
+import dev.koememo.phone.transcription.domain.*
+
 import android.content.res.Configuration
 import android.os.LocaleList
 import android.os.SystemClock
@@ -31,8 +34,8 @@ class LiveTranscriptionTest {
         val en = locale("en-US")
         assertEquals("边录边转写", zh.getString(R.string.live_switch))
         assertEquals("Live transcription", en.getString(R.string.live_switch))
-        assertNotEquals(LiveCaption(notice = R.string.live_listening).label(zh),
-            LiveCaption(notice = R.string.live_listening).label(en))
+        assertNotEquals(LiveCaption(notice = CaptionStatus.LISTENING).label(zh),
+            LiveCaption(notice = CaptionStatus.LISTENING).label(en))
         assertEquals(line.text, line.label(en))
         assertEquals(caption.label(zh), caption.label(en))
         val gap = LiveLine("gap", 32000, 64000, "")
@@ -85,7 +88,7 @@ class LiveTranscriptionTest {
                 assertTrue("No draft while recording", updates.any { it.draft.isNotBlank() })
                 assertTrue("No endpoint during the pause", updates.any { it.last?.kind == "sentence" })
             }
-            val lines = LiveLine.read(dir)
+            val lines = CaptionJournal(dir).read()
             assertTrue("Unexpected sentence count or decode gap", lines.size >= 2 && lines.all { it.kind == "sentence" && it.text.isNotBlank() })
             assertTrue(lines.zipWithNext().all { (a,b) -> a.end <= b.start })
             assertTrue(lines.last().end <= pcm.size / 2)

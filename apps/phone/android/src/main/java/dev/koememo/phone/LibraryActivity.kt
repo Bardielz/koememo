@@ -1,5 +1,9 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.transcription.infrastructure.CaptionJournal
+import dev.koememo.phone.transcription.infrastructure.LiveModel
+import dev.koememo.phone.transcription.infrastructure.PhoneInferenceHardware
+
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.Intent
@@ -11,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import dev.koememo.sync.ContextWindow
 import dev.koememo.sync.MarkPosition
@@ -116,10 +121,10 @@ class LibraryActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
                 content.addView(this)
             }
-            entry(getString(R.string.transcript)) { openTranscript(dir) }
-            if (dir.isPhoneSession() && File(dir, LiveLine.FILE).isFile) {
+            if (dir.isPhoneSession() && File(dir, CaptionJournal.FILE).isFile) {
                 entry(getString(R.string.live_title)) { showLiveTranscript(dir) }
-            }
+                entry(getString(R.string.offline_transcript)) { openTranscript(dir) }
+            } else entry(getString(R.string.transcript)) { openTranscript(dir) }
             entry(getString(R.string.dual_timeline)) { showAlignedSources() }
             if (!dir.isPhoneSession()) {
                 entry("本次录音的标记") { showMarks(dir) }
@@ -133,9 +138,19 @@ class LibraryActivity : AppCompatActivity() {
         if (dir == null) {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (SyncService.running) pauseSync() else startSync() }
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
-            toolbar.action(getString(R.string.experimental)) { PhoneExperiments.show(this) }
+            toolbar.action(getString(R.string.experimental)) {
+                PhoneExperiments.show(this, if (PhoneInferenceHardware.isTestedSnapdragon) ::chooseLiveEncoder else null)
+            }
+            val capture = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+            }
+            val card = MaterialCardView(this).apply { addView(capture) }
+            layout.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(card.dp(16), card.dp(4), card.dp(16), card.dp(4))
+            })
             recordAction = MaterialButton(this).apply { setOnClickListener { phoneRecording() } }
-            layout.addView(recordAction)
+            capture.addView(recordAction)
             liveSwitch = MaterialSwitch(this).apply {
                 text = getString(R.string.live_switch)
                 setPadding(dp(16), 0, dp(16), 0)
@@ -154,11 +169,11 @@ class LibraryActivity : AppCompatActivity() {
                     } else captureState.edit().putBoolean(LiveModel.ENABLED, isChecked).apply()
                 }
             }
-            layout.addView(liveSwitch)
+            capture.addView(liveSwitch)
             recordStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
-            layout.addView(recordStatus)
+            capture.addView(recordStatus)
             val captions = TextView(this).apply { setPadding(dp(16), 0, dp(16), dp(4)); maxLines = 4 }
-            layout.addView(captions)
+            capture.addView(captions)
             LiveTranscription.display.observe(this) { caption ->
                 val words = caption.label(this)
                 captions.text = words
@@ -213,6 +228,24 @@ class LibraryActivity : AppCompatActivity() {
     }
 
     private fun orderLabel() = if (orderByGroup) "按录制轮次 ▾" else "最近存入 ▾"
+    private fun chooseLiveEncoder() {
+        if (importingLiveModel) return
+        if (!LiveModel.installed(this)) {
+            message(getString(R.string.live_need_base))
+            return
+        }
+        val choices = arrayOf(getString(R.string.live_original), getString(R.string.live_single))
+        MaterialAlertDialogBuilder(this).setTitle(R.string.live_encoder)
+            .setSingleChoiceItems(choices, if (LiveModel.singleEnabled(this)) 1 else 0) { dialog, index ->
+                dialog.dismiss()
+                if (index == 1 && !LiveModel.singleFile(this).isFile) {
+                    MaterialAlertDialogBuilder(this).setMessage(R.string.live_single_help)
+                        .setPositiveButton(R.string.choose_folder) { _, _ ->
+                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 5)
+                        }.setNegativeButton(android.R.string.cancel, null).show()
+                } else LiveModel.useSingle(this, index == 1)
+            }.show()
+    }
     private fun changeOrder(group: Boolean, button: Button) {
         if (group == orderByGroup) return
         orderByGroup = group
@@ -495,7 +528,7 @@ class LibraryActivity : AppCompatActivity() {
 
     private fun showLiveTranscript(dir: File) {
         io.execute {
-            val result = runCatching { LiveLine.read(dir) to directoryTimeline(dir).flatMap { it.spans } }
+            val result = runCatching { CaptionJournal(dir).read() to directoryTimeline(dir).flatMap { it.spans } }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 val (lines, tracks) = result.getOrElse { message(getString(R.string.live_read_error)); return@runOnUiThread }
@@ -636,20 +669,28 @@ class LibraryActivity : AppCompatActivity() {
     @Deprecated("Uses platform document picker")
     override fun onActivityResult(request: Int, result: Int, data: android.content.Intent?) {
         super.onActivityResult(request,result,data)
-        if (request == 4) {
+        if (request == 4 || request == 5) {
             val tree = data?.data ?: return
             if (result != RESULT_OK || directory != null) return
             importingLiveModel = true
             renderCapture()
             message(getString(R.string.live_importing))
             io.execute {
-                val imported = runCatching { importModel(applicationContext, tree, LiveModel.ID, LiveModel.weights) }
-                if (imported.isSuccess) captureState.edit().putBoolean(LiveModel.ENABLED, true).apply()
+                val imported = runCatching {
+                    if (request == 5) {
+                        importModel(applicationContext, tree, LiveModel.SINGLE_ID, mapOf(LiveModel.SINGLE_FILE to LiveModel.SINGLE_SHA))
+                        LiveModel.useSingle(this, true)
+                    } else {
+                        importModel(applicationContext, tree, LiveModel.ID, LiveModel.weights)
+                        captureState.edit().putBoolean(LiveModel.ENABLED, true).apply()
+                    }
+                }
                 runOnUiThread {
                     if (isDestroyed || isFinishing) return@runOnUiThread
                     importingLiveModel = false
                     renderCapture()
-                    message(imported.fold({ getString(R.string.live_enabled) }, { getString(R.string.live_import_failed, it.localizedMessage.orEmpty()) }))
+                    message(imported.fold({ getString(if (request == 5) R.string.live_single_ready else R.string.live_enabled) },
+                        { getString(R.string.live_import_failed, it.localizedMessage.orEmpty()) }))
                 }
             }
             return

@@ -91,4 +91,15 @@
     <string name="playback_error">Could not play audio at this position. Try again.</string>
     <string name="no_sensor_sample">No sensor samples at this time</string>
     <string name="current_clip_time">Current clip · %1$s</string>
+    <string name="offline_transcript">Offline transcript and speakers</string>
+    <string name="batch_schedule">Schedule new transcription jobs</string>
+    <string name="batch_anytime">Run when available</string>
+    <string name="batch_charging">Only while charging</string>
+    <string name="batch_charge_queued">Queued for transcription while charging</string>
+    <string name="live_encoder">Encoder for new live recordings</string>
+    <string name="live_original">Original CPU encoder</string>
+    <string name="live_single">Single-stream CPU encoder</string>
+    <string name="live_need_base">Enable live transcription and import the original X-ASR model first.</string>
+    <string name="live_single_help">Choose the folder containing encoder.single.int8.onnx prepared from the original X-ASR encoder. The change applies to your next recording.</string>
+    <string name="live_single_ready">Single-stream encoder ready for the next recording</string>
 </resources>

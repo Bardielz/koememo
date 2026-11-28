@@ -6,6 +6,7 @@ import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -62,6 +63,23 @@ internal fun openRecognizer(context: Context, choice: AsrChoice): PhoneRecognize
     }
 }
 
+/** The worker protocol uses little-endian floats with a big-endian count header. */
+internal class WorkerPcmWriter {
+    private val pcm = ByteBuffer.allocate(32 * 1024).order(ByteOrder.LITTLE_ENDIAN)
+    private val floats = pcm.asFloatBuffer()
+
+    fun write(output: OutputStream, samples: FloatArray) {
+        var offset = 0
+        while (offset < samples.size) {
+            val count = minOf(floats.capacity(), samples.size - offset)
+            floats.clear()
+            floats.put(samples, offset, count)
+            output.write(pcm.array(), 0, count * Float.SIZE_BYTES)
+            offset += count
+        }
+    }
+}
+
 private class NativeAsr(context: Context, private val choice: AsrChoice) : PhoneRecognizer {
     private val workerModel = when (choice.family) {
         AsrFamily.FUN -> "fun"
@@ -71,6 +89,7 @@ private class NativeAsr(context: Context, private val choice: AsrChoice) : Phone
     private val process: Process
     private val reader: DataInputStream
     private val writer: DataOutputStream
+    private val pcm = WorkerPcmWriter()
     @Volatile private var diagnostic = ""
     init {
         val lib = File(context.applicationInfo.nativeLibraryDir)
@@ -104,11 +123,9 @@ private class NativeAsr(context: Context, private val choice: AsrChoice) : Phone
         throw IllegalStateException("${choice.label} 推理进程已退出 ${diagnostic}", e)
     }
     override fun transcribe(samples: FloatArray, rate: Int): String {
-        val pcm = ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-        pcm.asFloatBuffer().put(samples)
         writer.writeInt(rate)
         writer.writeInt(samples.size)
-        writer.write(pcm.array())
+        pcm.write(writer, samples)
         writer.flush()
         val text = receive()
         return (if (workerModel == "qwen") text.substringAfter("<asr_text>") else text).trim()

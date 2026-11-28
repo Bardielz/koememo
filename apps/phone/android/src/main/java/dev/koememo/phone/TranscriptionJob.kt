@@ -109,6 +109,9 @@ class TranscriptionJob : JobService() {
         private fun notifyChange(file: File?) = listeners.toList().forEach { it(file) }
         private fun prefs(context: Context) = context.getSharedPreferences("transcription-job", Context.MODE_PRIVATE)
         private fun scheduler(context: Context) = context.getSystemService(JobScheduler::class.java)
+        fun chargingOnly(context: Context) = prefs(context).getBoolean("charging_only", false)
+        fun setChargingOnly(context: Context, value: Boolean) =
+            prefs(context).edit().putBoolean("charging_only", value).apply()
         fun active(context: Context): String? {
             val id = prefs(context).getString("request", null) ?: return null
             val extras = scheduler(context).getPendingJob(ID)?.extras ?: return null
@@ -121,7 +124,9 @@ class TranscriptionJob : JobService() {
         private fun messageKey(scope: String, choice: AsrChoice) =
             if (choice == AsrChoice.legacy) "message:$scope" else "message:${choice.key}:$scope"
         internal fun status(context: Context, scope: String, choice: AsrChoice) =
-            prefs(context).getString(messageKey(scope, choice), "").orEmpty()
+            prefs(context).getString(messageKey(scope, choice), "").orEmpty().let {
+                if (it == "queued_charging") context.getString(R.string.batch_charge_queued) else it
+            }
         private fun record(context: Context, scope: String, message: String, choice: AsrChoice) {
             prefs(context).edit().putString(messageKey(scope, choice), message).apply()
         }
@@ -130,14 +135,15 @@ class TranscriptionJob : JobService() {
             check(active(context) == null) { "已有转写任务，请等待完成或先暂停" }
             val id = java.util.UUID.randomUUID().toString()
             val extras = PersistableBundle().apply { putString(SCOPE, target.path); putString("id", id); putString("engine", choice.key) }
+            val onCharger = chargingOnly(context)
             val job = JobInfo.Builder(ID, ComponentName(context, TranscriptionJob::class.java))
-                .setExtras(extras).setPersisted(true).setMinimumLatency(0).build()
+                .setExtras(extras).setPersisted(true).setRequiresCharging(onCharger).setMinimumLatency(0).build()
             check(prefs(context).edit().putString("request", id).commit()) { "无法保存任务" }
             if (scheduler(context).schedule(job) != JobScheduler.RESULT_SUCCESS) {
                 prefs(context).edit().remove("request").apply()
                 error("系统未接受转写任务")
             }
-            record(context, target.path, "等待系统调度", choice)
+            record(context, target.path, if (onCharger) "queued_charging" else "等待系统调度", choice)
             notifyChange(null)
         }
 

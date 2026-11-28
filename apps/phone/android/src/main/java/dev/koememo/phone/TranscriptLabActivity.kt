@@ -133,12 +133,12 @@ class TranscriptLabActivity : AppCompatActivity() {
             button("建立整场 ${model.title} 文字索引", model.file(this).isFile) {
                 work("建立索引中") {
                     val lines = batches.flatten()
-                    val backend = withWorker(model) { w ->
+                    val backend = withWorker(model) { selected, infer ->
                         TranscriptIndex(this).use { index ->
-                            index.build(session, engine.key, model, lines, w::run, { done ->
+                            index.build(session, engine.key, model, lines, infer, { done ->
                                 check(!closed)
-                                if (done % 10 == 0) ui { status.text = "${w.backend.label} 索引 $done / ${lines.size}" }
-                            }, w.backend)
+                                if (done % 10 == 0) ui { status.text = "${selected.label} 索引 $done / ${lines.size}" }
+                            }, selected)
                         }
                     }
                     "${model.title} 索引已保存 · ${backend.label} · ${lines.size} 个原音位置"
@@ -156,11 +156,22 @@ class TranscriptLabActivity : AppCompatActivity() {
             model.install(this, tree); "${model.title} 已就绪"
         }
     }
-    private fun withWorker(model: TranscriptModel, call: (TranscriptWorker) -> Unit): TranscriptBackend {
+    private fun withWorker(model: TranscriptModel, call: (TranscriptBackend, (String) -> ByteArray) -> Unit): TranscriptBackend {
         fun execute(backend: TranscriptBackend): TranscriptBackend {
-            TranscriptWorker(this, model, backend).use {
-                worker = it
-                try { check(!closed); it.initialize(); call(it) } finally { worker = null }
+            var instance: TranscriptWorker? = null
+            try {
+                check(!closed)
+                call(backend) { prompt ->
+                    val current = instance ?: TranscriptWorker(this, model, backend).also {
+                        instance = it
+                        worker = it
+                    }
+                    check(!closed)
+                    current.run(prompt)
+                }
+            } finally {
+                worker = null
+                instance?.close()
             }
             return backend
         }
@@ -187,10 +198,10 @@ class TranscriptLabActivity : AppCompatActivity() {
                 check(!closed)
                 ui { status.text = "正在生成 · ${model.title}" }
                 val start = SystemClock.elapsedRealtime()
-                withWorker(model) { w ->
-                    val output = w.run(prompt).decodeToString()
+                withWorker(model) { backend, infer ->
+                    val output = infer(prompt).decodeToString()
                     writeJson(noteFile(model, lines), JSONObject().put("output",output)
-                        .put("backend", w.backend.name).put("elapsed_ms",SystemClock.elapsedRealtime() - start))
+                        .put("backend", backend.name).put("elapsed_ms",SystemClock.elapsedRealtime() - start))
                 }
                 ui { showSaved() }
             }

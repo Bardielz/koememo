@@ -91,4 +91,15 @@
     <string name="playback_error">当前位置无法播放，可重试</string>
     <string name="no_sensor_sample">当前位置暂无传感器样本</string>
     <string name="current_clip_time">当前音频　%1$s</string>
+    <string name="offline_transcript">离线转写与发言人</string>
+    <string name="batch_schedule">新转写任务的运行条件</string>
+    <string name="batch_anytime">系统可用时运行</string>
+    <string name="batch_charging">仅充电时运行</string>
+    <string name="batch_charge_queued">已排队，充电时转写</string>
+    <string name="live_encoder">下次实时转写的编码器</string>
+    <string name="live_original">原版 CPU 编码器</string>
+    <string name="live_single">单路 CPU 编码器</string>
+    <string name="live_need_base">请先开启边录边转写并导入原版 X-ASR 模型。</string>
+    <string name="live_single_help">请选择包含 encoder.single.int8.onnx 的文件夹。该文件由原版 X-ASR 编码器生成，下次录音时生效。</string>
+    <string name="live_single_ready">单路编码器已就绪，下次录音时生效</string>
 </resources>

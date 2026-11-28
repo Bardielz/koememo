@@ -75,6 +75,15 @@ class TranscriptionActivity : AppCompatActivity() {
         layout.addView(navigationBar(if (target.isDirectory) "整场文字稿" else "本段文字稿", back = true).apply {
             subtitle = if (target.isDirectory) sessionTitle(target) else target.name
             action("段落导航位置") { chooseRailSide() }
+            action(getString(R.string.batch_schedule)) {
+                MaterialAlertDialogBuilder(this@TranscriptionActivity)
+                    .setTitle(R.string.batch_schedule)
+                    .setSingleChoiceItems(arrayOf(getString(R.string.batch_anytime), getString(R.string.batch_charging)),
+                        if (TranscriptionJob.chargingOnly(this@TranscriptionActivity)) 1 else 0) { dialog, which ->
+                        TranscriptionJob.setChargingOnly(this@TranscriptionActivity, which == 1)
+                        dialog.dismiss()
+                    }.show()
+            }
             if (target.isDirectory && PhoneExperiments.enabled(this@TranscriptionActivity)) action("文字稿实验") {
                 player.pauseForNavigation()
                 startActivity(Intent(this@TranscriptionActivity, TranscriptLabActivity::class.java)
