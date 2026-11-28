@@ -8,7 +8,7 @@
 
 会话允许暂停后继续；结束会清除当前会话引用，不删除文件。Android 服务负责线程、唤醒锁和前台通知，用例负责会话及持久化状态。原组件类保留为兼容入口。录音日志格式、应用 ID 与偏好键保持兼容。
 
-手机伴侣位于 `apps/phone/android`，音频传输协议位于 `packages/contracts/audio`，双端 Android 统计实现在 `packages/android/telemetry`。桌面端保留扩展位置。
+手机伴侣位于 `apps/phone/android`，音频传输协议位于 `foundation/contracts/audio`，双端 Android 统计实现在 `foundation/android/telemetry`。桌面端保留扩展位置。
 
 ## 源码分层
 
@@ -16,8 +16,8 @@
 
 | 层 | 代码入口 | 放在这里的内容 |
 | --- | --- | --- |
-| 领域 `domain` | [共享录音规则](../packages/recording/domain) · [手机录音事实](../apps/phone/android/src/main/java/dev/koememo/phone/sessions/domain) · [文字段落](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/domain) | 录音状态、音频覆盖区间和分段规则。只使用 Kotlin/JVM 与项目数据类型。 |
-| 用例 `application` | [录音用例与端口](../packages/recording/application) · [字幕与推理能力选择](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/application) | 编排录音与实时字幕，定义可替换的服务接口。 |
+| 领域 `domain` | [共享录音规则](https://github.com/Bardielz/FieldSignalKit/tree/master/recording/domain) · [手机录音事实](../apps/phone/android/src/main/java/dev/koememo/phone/sessions/domain) · [文字段落](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/domain) | 录音状态、音频覆盖区间和分段规则。只使用 Kotlin/JVM 与项目数据类型。 |
+| 用例 `application` | [录音用例与端口](https://github.com/Bardielz/FieldSignalKit/tree/master/recording/application) · [字幕与推理能力选择](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/application) | 编排录音与实时字幕，定义可替换的服务接口。 |
 | 基础设施 `infrastructure` | [手机文件读取](../apps/phone/android/src/main/java/dev/koememo/phone/sessions/infrastructure) · [手机推理实现](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure) · [手表平台实现](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/infrastructure) | Android 系统服务、音频解码、模型、文件读写和厂商 SDK 适配。 |
 | 界面 `presentation` | [手机录音库](../apps/phone/android/src/main/java/dev/koememo/phone/sessions/presentation) · [手机文字稿](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/presentation) · [手表录音界面](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/presentation) | 页面、控件、输入手势，以及面向用户的显示格式。 |
 | 装配 `bootstrap` | [手机装配](../apps/phone/android/src/main/java/dev/koememo/phone/bootstrap) · [手表装配](../apps/watch/wearos/app/src/main/java/dev/watchmemory/bootstrap) | 按运行设备注册可用实现。 |
@@ -28,10 +28,10 @@
 
 | 要修改的功能 | 从哪里进入 |
 | --- | --- |
-| 手表录音启停、恢复或停止保护 | [录音用例](../packages/recording/application)和[领域规则](../packages/recording/domain) 位于双端共享 JVM 模块。[AppGraph](../apps/watch/wearos/app/src/main/java/dev/watchmemory/bootstrap/AppGraph.kt) 装配手表的 Android 实现。 |
-| 手机和手表共同的 PCM 采集与编码 | [共享采集代码](../packages/android/capture)。手机麦克风及通话耳机的输入路由单独在[手机 recording](../apps/phone/android/src/main/java/dev/koememo/phone/recording)。 |
+| 手表录音启停、恢复或停止保护 | [录音用例](https://github.com/Bardielz/FieldSignalKit/tree/master/recording/application)和[领域规则](https://github.com/Bardielz/FieldSignalKit/tree/master/recording/domain) 位于双端共享 JVM 模块。[AppGraph](../apps/watch/wearos/app/src/main/java/dev/watchmemory/bootstrap/AppGraph.kt) 装配手表的 Android 实现。 |
+| 手机和手表共同的 PCM 采集与编码 | [共享采集代码](https://github.com/Bardielz/FieldSignalKit/tree/master/android/capture)。手机麦克风及通话耳机的输入路由单独在[手机 recording](../apps/phone/android/src/main/java/dev/koememo/phone/recording)。 |
 | 手机找录音、跨端对齐和回听 | [sessions](../apps/phone/android/src/main/java/dev/koememo/phone/sessions) 读取会话、构建录音列表并匹配两端时间。[playback](../apps/phone/android/src/main/java/dev/koememo/phone/playback) 处理播放队列、解码和进度。 |
-| 手表到手机的同步 | [共享协议](../packages/contracts/README.md) 定义字段、校验和回执。[手表 transfer](../apps/watch/wearos/transfer) 管理通道；[手机 sync](../apps/phone/android/src/main/java/dev/koememo/phone/sync) 管理已知清单和待接收文件。 |
+| 手表到手机的同步 | [共享协议](https://github.com/Bardielz/FieldSignalKit/blob/master/contracts/README.md) 定义字段、校验和回执。[手表 transfer](../apps/watch/wearos/transfer) 管理通道；[手机 sync](../apps/phone/android/src/main/java/dev/koememo/phone/sync) 管理已知清单和待接收文件。 |
 | 实时字幕、离线转写和发言人 | 转写的 [infrastructure/offline](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/offline) 管理离线模型和进度，[infrastructure/lab](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/lab) 提供纪要和检索后端。自然分段规则在领域层，段落导航在 [presentation/reading](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/presentation/reading)。[speakers](../apps/phone/android/src/main/java/dev/koememo/phone/speakers) 下的领域层匹配发言人身份，基础设施层对接引擎并保存结果，界面层支持回听与命名。 |
 | 新设备能力 | [手机推理装配](../apps/phone/android/src/main/java/dev/koememo/phone/bootstrap/PhoneInference.kt) 注册任务后端，[高通适配器](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/qualcomm) 管理专用配置。手表的[三星适配器](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/infrastructure/samsung) 通过应用层接口提供探测与传感器能力，[SDK 模块](../apps/watch/wearos/vendor/samsung-performance) 隔离可选分发依赖。 |
 

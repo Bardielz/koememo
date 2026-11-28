@@ -7,7 +7,13 @@ android {
     kotlinOptions { jvmTarget = '17' }
     lint { abortOnError true }
 }
-dependencies { implementation project(':recording:application'); testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    implementation 'io.github.bardielz.fieldsignalkit:capture'
+    implementation 'io.github.bardielz.fieldsignalkit:audio'
+    implementation 'io.github.bardielz.fieldsignalkit:telemetry'
+}
+
+dependencies { testImplementation 'junit:junit:4.13.2' }
 
 dependencies {
     implementation 'androidx.wear:wear-ongoing:1.0.0'
@@ -18,8 +24,5 @@ dependencies {
     implementation project(':vendor:samsung-performance')
     if (findProject(':transfer:data-layer') != null) implementation project(':transfer:data-layer')
 }
-android.sourceSets.main.java.srcDir rootProject.file('../../../packages/contracts/audio/src')
-android.sourceSets.main.java.srcDir rootProject.file('../../../packages/android/telemetry/src')
-android.sourceSets.main.java.srcDir rootProject.file('../../../packages/android/capture/src')
 
 dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0' }
