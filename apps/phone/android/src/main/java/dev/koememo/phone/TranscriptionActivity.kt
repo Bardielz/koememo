@@ -23,6 +23,7 @@ import dev.koememo.phone.sessions.AudioSession
 import dev.koememo.phone.sessions.SessionClip
 import dev.koememo.phone.sessions.isAudioSegment
 import dev.koememo.phone.sessions.sessionTitle
+import dev.koememo.phone.sessions.RecordingNames
 import dev.koememo.phone.settings.PhoneExperiments
 import dev.koememo.phone.speakers.SpeakerMethod
 import dev.koememo.phone.speakers.SpeakerStore
@@ -97,7 +98,8 @@ class TranscriptionActivity : AppCompatActivity() {
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom); insets
         }
         layout.addView(navigationBar(if (target.isDirectory) "整场文字稿" else "本段文字稿", back = true).apply {
-            subtitle = if (target.isDirectory) sessionTitle(target) else target.name
+            subtitle = if (target.isDirectory) RecordingNames(this@TranscriptionActivity).get(target)
+                ?: sessionTitle(target, resources.configuration.locales[0]) else target.name
             action("段落导航位置") { chooseRailSide() }
             action(getString(R.string.batch_schedule)) {
                 MaterialAlertDialogBuilder(this@TranscriptionActivity)

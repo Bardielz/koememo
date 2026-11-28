@@ -11,7 +11,7 @@ import java.io.File
 internal fun File.isAudioSegment() = isFile && extension in setOf("aac", "ogg")
 
 internal fun localSegments(directory: File): List<File> =
-    checkNotNull(directory.listFiles()) { "无法读取会话目录" }.filter { it.isAudioSegment() }.sortedBy { it.name }
+    checkNotNull(directory.listFiles()) { "无法读取录音目录" }.filter { it.isAudioSegment() }.sortedBy { it.name }
 
 internal data class SessionClip(val file: File, val hash: String, val run: RunTimeline?, val span: PlaybackSpan?, val hashMismatch: Boolean)
 

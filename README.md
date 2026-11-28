@@ -135,6 +135,8 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 手机停止并保存后，首页可直接打开刚保存的会话。「实时文字稿」按时间列出原话，点句子回听对应录音。手机按任务选择推理后端，通用 ARM64 CPU 路径可运行 Fun-ASR 和 Qwen，已适配的芯片可提供加速选项。新机型的接入位置和失败处理见[架构说明](docs/architecture.md)。
 
+录音库按日期分组，默认名称取自开始时间。打开一条录音，在右上菜单点「重命名录音」，可改成「周一项目讨论」等容易记住的名称。名称或日期可配合手机、手表来源一起搜索。手机录音有实时文字时，打开即可点前两句原话回听。返回后保留原先的筛选和浏览位置。
+
 在手机文字稿中点模型名，可选 SenseVoice、Fun-ASR-Nano、Qwen3-ASR-0.6B 或 Qwen3-ASR-1.7B。Fun-ASR 与两个 Qwen 模型均可在兼容的骁龙手机上选择 CPU、Adreno GPU 或 Hexagon NPU。每种模型与处理器组合分别保存转写进度和校订。[手机模型与处理器](apps/phone/README.md#选择端侧转写模型)
 
 整场文字稿右上角的「发言人」可在手机离线区分本次录音中的不同声音。选择 Fun-ASR 时使用 FSMN-VAD 与 CAM++，选择 SenseVoice 或 Qwen 时使用 pyannote 与 ERes2Net。可以回听并手动命名，一个转写窗口里有多种声音时会一并标出。[模型导入与使用](apps/phone/README.md#区分发言人)

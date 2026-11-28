@@ -1,4 +1,7 @@
 <resources>
+    <style name="LibrarySearch" parent="@android:style/Widget.Material.SearchView">
+        <item name="android:queryBackground">@android:color/transparent</item>
+    </style>
     <style name="PhoneTheme" parent="Theme.Material3Expressive.DynamicColors.DayNight.NoActionBar">
         <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:windowLightStatusBar">?attr/isLightTheme</item>

@@ -10,7 +10,7 @@ import com.google.android.material.button.MaterialButton
 import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.sessions.description
-import dev.koememo.phone.sessions.duration
+import android.text.format.DateUtils
 import dev.koememo.sync.ContextWindow
 import dev.koememo.sync.PlaybackSpan
 import dev.koememo.sync.sessionTimeline
@@ -50,8 +50,10 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL
-        setPadding(dp(16), dp(8), dp(16), dp(4))
+        setPadding(dp(16), dp(12), dp(16), dp(8))
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+        time.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+        time.fontFeatureSettings = "tnum"
         visibility = View.GONE
         addView(title); addView(contextLabel); addView(seek)
         addView(LinearLayout(context).apply {
@@ -93,7 +95,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         index = queue.tracks.indexOfFirst { it.file == resumeFile }.coerceAtLeast(0)
         offset = if (currentFile == resumeFile) resumeMs.coerceAtLeast(0) else 0
         title.text = context.getString(R.string.this_recording)
-        toggle.text = if (offset > 0 || index > 0) context.getString(R.string.resume_playback) else context.getString(R.string.play_audio)
+        transportLabel(if (offset > 0 || index > 0) R.string.resume_playback else R.string.play_audio)
         toggle.isEnabled = true
         visibility = View.VISIBLE
         configureSeek()
@@ -160,7 +162,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
                     ended = true
                     removeCallbacks(update)
                     render(localDuration)
-                    toggle.text = context.getString(R.string.replay)
+                    transportLabel(R.string.replay)
                 }
             }
         }
@@ -192,9 +194,13 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     }
 
     private fun refreshControls(current: MediaPlayer) {
-        toggle.text = if (current.isPlaying) context.getString(R.string.pause_playback) else context.getString(R.string.resume_playback)
+        transportLabel(if (current.isPlaying) R.string.pause_playback else R.string.resume_playback)
         removeCallbacks(update)
         update.run()
+    }
+    private fun transportLabel(label: Int) {
+        toggle.setText(label)
+        toggle.setIconResource(if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play)
     }
 
     fun resumeUpdates() {
@@ -227,14 +233,14 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         contextLabel.text = shownWindow?.description() ?: context.getString(R.string.no_sensor_sample)
     }
     private fun timestamp(ms: Long): String {
-        val progress = duration(ms / 1000) + " / " + if (total > 0) duration(total / 1000) else "--:--"
+        val progress = DateUtils.formatElapsedTime(ms / 1000) + " / " + if (total > 0) DateUtils.formatElapsedTime(total / 1000) else "--:--"
         return if (session && queue.totalMs == null) context.getString(R.string.current_clip_time, progress) else progress
     }
 
     private fun showError() {
         closeDecoder()
         time.text = context.getString(R.string.playback_error)
-        toggle.text = context.getString(R.string.retry_playback)
+        transportLabel(R.string.retry_playback)
         toggle.isEnabled = true
         configureSeek()
     }

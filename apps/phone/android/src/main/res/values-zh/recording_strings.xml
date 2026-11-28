@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="source_all">全部</string>
+    <string name="date_unknown">日期未知</string>
+    <string name="today">今天</string>
+    <string name="yesterday">昨天</string>
+    <string name="source_no_matches">此来源下还没有录音</string>
+    <string name="session_row_description">%1$s，%2$s</string>
+    <string name="session_marks">本次录音的标记</string>
+    <string name="session_motion">运动与心率</string>
     <string name="library">录音库</string>
     <string name="recording">录音</string>
     <string name="audio_files">音频文件</string>
@@ -13,11 +21,20 @@
     <string name="experimental">实验功能</string>
     <string name="minutes_seconds_line">%1$d:%2$02d　%3$s</string>
     <string name="go_back">返回</string>
-    <string name="sessions">录音会话</string>
+    <string name="sessions">录音列表</string>
     <string name="clips">录音片段</string>
     <string name="num_rows">%1$s  ·  %2$d</string>
     <string name="loading">正在读取录音…</string>
-    <string name="find_session">按会话日期或名称查找</string>
+    <string name="find_session">搜索录音名称或日期</string>
+    <string name="recording_at">%1$s 的录音</string>
+    <string name="phone_recording_title">手机录音</string>
+    <string name="watch_recording_title">手表录音</string>
+    <string name="rename_recording">重命名录音</string>
+    <string name="recording_name">录音名称</string>
+    <string name="name_reset_hint">留空可恢复默认名称</string>
+    <string name="save_name">保存</string>
+    <string name="no_received_files">这条录音还没有已同步的音频文件</string>
+    <string name="no_motion_samples">这条录音暂无运动或心率数据</string>
     <string name="find_clip">按时间、片段号或文件名查找</string>
     <string name="empty_library">点「手机录音」开始，或从手表同步录音。</string>
     <string name="no_matches">没有匹配的录音</string>

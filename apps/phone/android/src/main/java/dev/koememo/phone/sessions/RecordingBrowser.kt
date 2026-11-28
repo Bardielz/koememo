@@ -30,8 +30,9 @@ internal fun directoryTimeline(dir: File) = File(dir, TimelineJournal.FILE).let 
 }
 
 internal data class BrowserRow(val file: File, val title: String, val subtitle: String, val keywords: String,
-    val number: Int? = null, val storedMs: Long = 0) {
-    private val searchable = "$title $subtitle $keywords ${file.name}".lowercase(Locale.ROOT)
+    val number: Int? = null, val storedMs: Long = 0, val recordedAt: LocalDateTime? = null,
+    val customName: String? = null) {
+    private val searchable = "${customName.orEmpty()} $title $subtitle $keywords ${file.name}".lowercase(Locale.ROOT)
     fun matches(query: String): Boolean {
         val term = query.trim().lowercase(Locale.ROOT).replace('/', '-')
         if (number != null && term.length in 1..4 && term.all { it in '0'..'9' }) return number == term.toInt()
@@ -39,10 +40,10 @@ internal data class BrowserRow(val file: File, val title: String, val subtitle: 
     }
 }
 
-internal fun sessionRow(dir: File, subtitle: String, locale: Locale): BrowserRow {
+internal fun sessionRow(dir: File, subtitle: String, locale: Locale, customName: String? = null): BrowserRow {
     val start = startedAt(dir)
     return BrowserRow(dir, sessionTitle(dir, locale), subtitle,
-        start?.format(searchDate).orEmpty())
+        start?.format(searchDate).orEmpty(), recordedAt = start, customName = customName)
 }
 
 internal fun segmentRow(file: File, storedMs: Long, storedAt: String, recordedAt: String?): BrowserRow {

@@ -12,6 +12,7 @@ import dev.koememo.phone.presentation.navigationBar
 import dev.koememo.phone.sessions.AudioSession
 import dev.koememo.phone.sessions.SessionClip
 import dev.koememo.phone.sessions.sessionTitle
+import dev.koememo.phone.sessions.RecordingNames
 import dev.koememo.phone.speakers.SpeakerMethod
 import dev.koememo.phone.speakers.SpeakerStore
 import dev.koememo.phone.speakers.readSpeakerAudio
@@ -48,7 +49,8 @@ class SpeakerActivity : AppCompatActivity() {
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom); insets
         }
         layout.addView(navigationBar("本次录音的发言人", true).apply {
-            subtitle = if (method == SpeakerMethod.FUN) "Fun-ASR · ${sessionTitle(directory)}" else sessionTitle(directory)
+            val name = RecordingNames(this@SpeakerActivity).get(directory) ?: sessionTitle(directory, resources.configuration.locales[0])
+            subtitle = if (method == SpeakerMethod.FUN) "Fun-ASR · $name" else name
         })
         action = MaterialButton(this).apply { isEnabled = false; setOnClickListener {
             when {

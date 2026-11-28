@@ -11,14 +11,18 @@ internal class CaptionJournal(directory: File) {
             .put("end_frame", line.end).put("text", line.text)
         file.appendText("$row\n")
     }
-    fun read(): List<LiveLine> = file.useLines { lines ->
-        lines.mapNotNull { row ->
+    fun read(): List<LiveLine> = readLines { it.toList() }
+    fun preview(): List<LiveLine> = readLines { lines ->
+        lines.filter { it.kind == "sentence" && it.text.isNotBlank() }.take(2).toList()
+    }
+    private fun readLines(select: (Sequence<LiveLine>) -> List<LiveLine>): List<LiveLine> = file.useLines { lines ->
+        select(lines.mapNotNull { row ->
             // A process exit may truncate a final row. Earlier sentences remain readable.
             runCatching {
                 val entry = JSONObject(row)
                 LiveLine(entry.getString("kind"), entry.getLong("start_frame"), entry.getLong("end_frame"), entry.getString("text"))
             }.getOrNull()
-        }.toList()
+        })
     }
     companion object { const val FILE = "live-transcript-v1.jsonl" }
 }

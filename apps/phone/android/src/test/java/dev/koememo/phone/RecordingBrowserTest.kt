@@ -3,11 +3,31 @@ package dev.koememo.phone
 import dev.koememo.phone.sessions.segmentRow
 import dev.koememo.phone.sessions.sessionRow
 import dev.koememo.phone.sessions.sessionTitle
+import dev.koememo.phone.sessions.SessionSource
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
 class RecordingBrowserTest {
+    @Test fun customNameKeepsTheOriginalDateAndSourceSearchable() {
+        val folder = File("phone-local/20261120-005346-49f298d3")
+        val row = sessionRow(folder, "手机麦克风", java.util.Locale.CHINA, "周一项目讨论")
+        for (query in listOf("项目", "11/20", "00:53 手机", "49f298d3")) assertTrue(query, row.matches(query))
+        assertFalse(row.matches("周二"))
+    }
+
+    @Test fun sourceFilteringUsesTheRecordingOriginAndKeepsLegacySessions() {
+        val phone = sessionRow(File("phone-local/20261120-005346-49f298d3"), "Headset", java.util.Locale.US)
+        val watch = sessionRow(File("watch-id/old-session"), "Watch", java.util.Locale.US)
+        assertTrue(SessionSource.PHONE.includes(phone))
+        assertFalse(SessionSource.PHONE.includes(watch))
+        assertTrue(SessionSource.WATCH.includes(watch))
+        assertFalse(SessionSource.WATCH.includes(phone))
+        assertTrue(listOf(phone, watch).all(SessionSource.ALL::includes))
+        assertEquals("2026-11-20", phone.recordedAt?.toLocalDate().toString())
+        assertNull(watch.recordedAt)
+    }
+
     @Test fun sessionDateIsTakenFromWatchAndSearchableInCommonFormats() {
         val folder = File("20261120-005346-49f298d3")
         val row = sessionRow(folder, "可回听", java.util.Locale.CHINA)
