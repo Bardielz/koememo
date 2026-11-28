@@ -12,6 +12,9 @@ import dev.watchmemory.recording.infrastructure.audio.AndroidRecordingPlayback
 
 /** Explicit composition root; Android dependencies never enter domain/application modules. */
 class AppGraph private constructor(context: Context) {
+    val performanceProbes: List<PerformanceProbe> =
+        if (android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true))
+            listOf(dev.watchmemory.recording.infrastructure.samsung.SamsungPerformanceProbe(context)) else emptyList()
     private val exitEvidence = dev.watchmemory.recording.infrastructure.android.ProcessExitEvidence(context)
     fun processExitEvidence() = exitEvidence.snapshot()
     val captureBackends = CaptureBackends(

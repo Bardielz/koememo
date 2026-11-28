@@ -1,5 +1,7 @@
 package dev.watchmemory.recording.presentation.settings
 
+import dev.watchmemory.recording.application.ProbeResult
+
 import dev.watchmemory.recording.presentation.RotaryScrollView
 import dev.watchmemory.bootstrap.AppGraph
 import dev.watchmemory.recording.application.RecordingSettings
@@ -125,23 +127,30 @@ open class SettingsActivity : Activity() {
             label("与手机同步已保存的录音时，同时分享每 15 秒的活动和心率摘要。原始样本保存在手表。")
             optimization("reuse_ogg", "复用 Ogg 缓冲（Opus）", settings.selectedReuseOgg,
                 settings.selectedEncoding == RecordingEncoding.OPUS, settings::setReuseOgg)
-            column.addView(Button(this).apply {
-                text = "探测三星性能 SDK"
-                isEnabled = !probing && PerformanceProbe.result == null && !graph.state.busy
-                setOnClickListener {
-                    probing = true
-                    isEnabled = false
-                    text = "正在探测…"
-                    Thread({
-                        PerformanceProbe.run(applicationContext)
-                        runOnUiThread {
-                            probing = false
-                            if (!isDestroyed && !isFinishing) render()
-                        }
-                    }, "samsung-performance-probe").start()
-                }
-            })
-            PerformanceProbe.result?.let { label(it) }
+            for (probe in graph.performanceProbes) {
+                column.addView(Button(this).apply {
+                    text = probe.title
+                    isEnabled = !probing && probe.result == null && !graph.state.busy
+                    setOnClickListener {
+                        probing = true
+                        isEnabled = false
+                        text = "正在探测…"
+                        Thread({
+                            probe.run()
+                            runOnUiThread {
+                                probing = false
+                                if (!isDestroyed && !isFinishing) render()
+                            }
+                        }, "performance-probe").start()
+                    }
+                })
+                probe.result?.let { result -> label(when (result) {
+                    is ProbeResult.Ready -> listOfNotNull("初始化成功", result.version).joinToString(" · ")
+                    ProbeResult.Unavailable -> "当前构建未包含此 SDK"
+                    ProbeResult.Rejected -> "初始化返回 false"
+                    is ProbeResult.Failed -> "初始化异常 · ${result.reason}"
+                }) }
+            }
             label("录音后端")
             val backends = RadioGroup(this).apply { column.addView(this) }
             val selected = settings.requiredBackend
