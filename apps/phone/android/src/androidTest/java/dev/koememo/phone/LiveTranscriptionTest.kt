@@ -30,7 +30,7 @@ class LiveTranscriptionTest {
             setLocales(LocaleList(Locale.forLanguageTag(tag)))
         })
         val line = LiveLine("sentence", 0, 32000, "周五 review the prototype。")
-        val caption = LiveCaption(last = line, draft = "OK，好。")
+        val caption = LiveCaption(recent = listOf(line), draft = "OK，好。")
         val zh = locale("zh-Hans")
         val en = locale("en-US")
         assertEquals("边录边转写", zh.getString(R.string.live_switch))
