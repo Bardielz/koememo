@@ -43,6 +43,8 @@
 
 模型和处理器在任务开始时固定。各组合各自保存文字、校订与进度，切回 SenseVoice 可继续使用原有结果。同一会话中，使用相同分人模型的处理器组合共用发言人编号和名称。
 
+离线 GGUF 的 CPU 进程启动前会读取 Android 的当前可用内存和低内存阈值。若预留该阈值后容不下编码器和解码器的权重文件，会提示选择小模型或稍后继续。模型运行还需要工作内存，已经通过预检的任务仍可能被系统中断。已提交的转写进度可以继续使用。
+
 构建手机 APK 需要 Python 3、Git 和 Android NDK r27c（`sdkmanager 'ndk;27.2.12479018'`）。首次构建会获取固定版本的 [Fun-ASR 源码](https://github.com/QwenAudio/Fun-ASR/tree/5df2b86c73d19fb9afca24411e4a052d9113e619/runtime/llama.cpp) 和 [llama.cpp Snapdragon 运行库](https://github.com/ggml-org/llama.cpp/releases/tag/b12830)，校验后缓存在 Gradle 用户目录。模型权重另行导入。
 
 ## 区分发言人

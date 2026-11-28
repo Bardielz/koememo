@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.transcription.application.InferenceCapability
+import dev.koememo.phone.transcription.infrastructure.requireWeightMemory
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -103,8 +104,10 @@ private class NativeAsr(context: Context, private val choice: AsrChoice) : Phone
         }
         val binary = File(lib, target.executable ?: "libkoe_asr.so")
         check(binary.canExecute()) { "当前设备未安装 ARM64 识别运行库" }
-        val builder = ProcessBuilder(binary.path, workerModel, target.device,
-            File(model, family.encoder).path, File(model, family.decoder).path)
+        val encoder = File(model, family.encoder)
+        val decoder = File(model, family.decoder)
+        if (target.checkWeightMemory) requireWeightMemory(context, family.label, encoder.length() + decoder.length())
+        val builder = ProcessBuilder(binary.path, workerModel, target.device, encoder.path, decoder.path)
         builder.directory(context.cacheDir)
         builder.environment().putAll(target.environment)
         process = builder.start()

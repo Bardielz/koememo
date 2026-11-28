@@ -6,8 +6,10 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.koememo.phone.transcription.infrastructure.InsufficientModelMemory
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -55,6 +57,10 @@ class ProcessorTranscriptionTest(private val engineKey: String) {
         val choice = AsrChoice.from(engineKey)
         val model = args.getString("model")
         assumeTrue(model == null || model == choice.family.modelId)
+        if (args.getString("expectInsufficientMemory") == "true") {
+            assertThrows(InsufficientModelMemory::class.java) { openRecognizer(context, choice).close() }
+            return
+        }
         val fixture = File(context.cacheDir, "asr-smoke.pcm")
         require(fixture.length() in 2..480000 && fixture.length() % 2 == 0L)
         val input = ByteBuffer.wrap(fixture.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()

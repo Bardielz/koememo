@@ -107,6 +107,7 @@
     <string name="inference_metrics">Offline transcription performance and battery log</string>
     <string name="sync_history">View sync metrics</string>
     <string name="unavailable_processor">%1$s is unavailable for this task on this device</string>
+    <string name="model_memory_low">Available memory is too low to load %1$s. Choose a smaller model or free memory and resume.</string>
     <string name="caption_timestamp">%1$d:%2$02d</string>
     <string name="open_saved_session">Open saved recording</string>
 </resources>

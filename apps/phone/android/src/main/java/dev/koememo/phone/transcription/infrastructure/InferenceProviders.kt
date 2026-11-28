@@ -4,7 +4,7 @@ import dev.koememo.phone.transcription.application.InferenceCapability
 import dev.koememo.phone.transcription.application.InferenceCapabilities
 
 internal data class InferenceTarget(val device: String, val environment: Map<String, String> = emptyMap(),
-    val readyToken: String = "ready", val executable: String? = null)
+    val readyToken: String = "ready", val executable: String? = null, val checkWeightMemory: Boolean = false)
 
 internal fun interface InferenceProvider {
     fun target(capability: InferenceCapability, libraryPath: String): InferenceTarget?
@@ -23,7 +23,8 @@ internal object PortableInference : InferenceProvider {
             InferenceTarget("CPU", mapOf("LD_LIBRARY_PATH" to libraryPath,
                 "LD_PRELOAD" to libraries.joinToString(":") { "$libraryPath/libkoe_portable_$it.so" },
                 "KOE_CPU_BACKEND" to "$libraryPath/libkoe_portable_ggml-cpu-android_armv8.0_1.so"),
-                executable = if (offline) "libkoe_asr_cpu.so" else "libkoe_transcript.so")
+                executable = if (offline) "libkoe_asr_cpu.so" else "libkoe_transcript.so",
+                checkWeightMemory = offline)
         }
         else -> null
     }
@@ -36,7 +37,7 @@ internal class SnapdragonInference(private val soc: String) : InferenceProvider 
         val environment = mapOf("LD_LIBRARY_PATH" to "$libraryPath:/vendor/lib64:/vendor/lib64/egl",
             "ADSP_LIBRARY_PATH" to "$libraryPath;/vendor/lib/rfsa/adsp;/vendor/dsp;/dsp")
         return when (capability) {
-            InferenceCapability.OFFLINE_CPU -> if (verified) InferenceTarget("CPU", environment) else null
+            InferenceCapability.OFFLINE_CPU -> if (verified) InferenceTarget("CPU", environment, checkWeightMemory = true) else null
             InferenceCapability.LIVE_SINGLE_CPU -> if (verified) InferenceTarget("CPU") else null
             InferenceCapability.OFFLINE_GPU -> InferenceTarget("GPUOpenCL", environment)
             InferenceCapability.OFFLINE_NPU -> InferenceTarget("HTP0", environment)
