@@ -33,11 +33,11 @@ internal object AsrModel {
                 val digest = MessageDigest.getInstance("SHA-256")
                 val source = requireNotNull(context.contentResolver.openInputStream(uri))
                 DigestInputStream(source, digest).use { input -> File(stage, name).outputStream().use { input.copyTo(it) } }
-                check(digest.digest().hex() == hash) { "$name 校验失败" }
+                check(digest.digest().hex() == hash) { context.getString(R.string.model_bad_hash, name) }
             }
         }
-        check(files.keys.all { File(stage, it).isFile }) { "请选择含 ${files.keys.joinToString("、")} 的目录" }
-        check(stage.renameTo(destination)) { "无法保存模型" }
+        check(files.keys.all { File(stage, it).isFile }) { context.getString(R.string.model_missing, files.keys.joinToString(", ")) }
+        check(stage.renameTo(destination)) { context.getString(R.string.model_save_failed) }
     } finally { stage.deleteRecursively() }
 }
 internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }

@@ -1,5 +1,6 @@
 package dev.koememo.phone
 
+import android.content.Context
 import dev.koememo.sync.MarkPosition
 import dev.koememo.sync.TimelineJournal
 import dev.koememo.sync.sha256
@@ -8,13 +9,25 @@ import java.io.File
 
 internal fun File.isPhoneSession() = parentFile?.name == PhoneRecordingService.SOURCE
 
-internal fun sourceName(dir: File): String {
-    if (!dir.isPhoneSession()) return "手表"
+internal fun Context.sourceName(dir: File): String {
+    if (!dir.isPhoneSession()) return getString(R.string.watch_source)
     return runCatching {
         File(dir, TimelineJournal.FILE).bufferedReader().use {
-            JSONObject(it.readLine()).optString("input_label").ifBlank { "手机" }
+            val event = JSONObject(it.readLine())
+            when (event.optString("input_type")) {
+                "builtin" -> inputLabel(null)
+                "bluetooth" -> inputLabel(event.optString("input_device"))
+                else -> {
+                    val legacy = event.optString("input_label")
+                    when {
+                        legacy == "手机麦克风" -> inputLabel(null)
+                        legacy.startsWith("蓝牙耳机 · ") -> inputLabel(legacy.substringAfter(" · "))
+                        else -> legacy.ifBlank { getString(R.string.phone_source) }
+                    }
+                }
+            }
         }
-    }.getOrDefault("手机")
+    }.getOrDefault(getString(R.string.phone_source))
 }
 
 internal data class AlignedRecording(val file: File, val offsetMs: Int, val hash: String, val wallMs: Long)

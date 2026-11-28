@@ -50,37 +50,39 @@ class PhoneRecordingService : Service() {
             it.id == intent.getIntExtra("input", -1) && it.communication == intent.getBooleanExtra("communication", false)
         }
         if (input == null) {
-            prefs.edit().putString("status", "所选麦克风已不可用").apply()
+            prefs.edit().putString("state", "missing").apply()
             stopSelf()
             return START_NOT_STICKY
         }
         val channel = "phone_microphone"
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, "手机录音", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(channel, getString(R.string.record_channel), NotificationManager.IMPORTANCE_LOW))
         val immutable = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(STOP), immutable)
         val open = PendingIntent.getActivity(this, 0, Intent(this, LibraryActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), immutable)
         val notification = Notification.Builder(this, channel).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("KoeMemo 正在录音").setContentText(input.label).setOngoing(true).setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "停止并保存", stop).build()).build()
+            .setContentTitle(getString(R.string.record_notification)).setContentText(input.label(this)).setOngoing(true).setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, getString(R.string.stop_notification), stop).build()).build()
         startForeground(3, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         stopping = false
         running = true
-        prefs.edit().putBoolean("active", true).putString("status", input.label).apply()
+        val transcribe = prefs.getBoolean(LiveModel.ENABLED, false) && LiveModel.installed(this)
+        LiveTranscription.display.value = LiveCaption()
+        prefs.edit().putBoolean("active", true).putString("state", "recording").putString("headset", input.headset).remove("status").apply()
         Thread({
-            val status = try {
+            val error = try {
                 withPhoneInput(manager, input, { stopping }) { device ->
                     val source = if (PhoneMicrophone.bluetooth(device.type)) MediaRecorder.AudioSource.VOICE_COMMUNICATION
                         else MediaRecorder.AudioSource.MIC
-                    val backend = AndroidCaptureBackend(openInput = { kind, hz -> androidPcmInput(kind, hz, device, source) })
-                    capture(input.label, backend)
+                    capture(input, device, source, transcribe)
                 }
-                "手机录音已保存"
-            } catch (e: Exception) { "手机录音停止 · ${e.localizedMessage ?: "采集失败"}" }
+                null
+            } catch (e: Exception) { e.localizedMessage ?: getString(R.string.record_error) }
             main.post {
                 running = false
-                prefs.edit().putBoolean("active", false).putString("status", status).apply()
+                prefs.edit().putBoolean("active", false).putString("state", if (error == null) "saved" else "error")
+                    .putString("detail", error).apply()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -88,22 +90,23 @@ class PhoneRecordingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun capture(label: String, backend: CaptureBackend) {
+    private fun capture(input: PhoneMicrophone, device: android.media.AudioDeviceInfo, source: Int, transcribe: Boolean) {
         val wall = System.currentTimeMillis()
         val boot = SystemClock.elapsedRealtime()
         val run = UUID.randomUUID().toString().take(8)
         val id = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(wall)) + "-" + run
         val dir = File(filesDir, "audio/$SOURCE/$id")
         val staging = File(filesDir, "phone-capture-pending/$id")
-        check(dir.mkdirs() && staging.mkdirs()) { "无法创建录音目录" }
-        fun checkSpace() = check(dir.usableSpace >= RecordingSafety.MIN_FREE_BYTES) { "手机存储空间不足" }
+        check(dir.mkdirs() && staging.mkdirs()) { getString(R.string.record_no_dir) }
+        fun checkSpace() = check(dir.usableSpace >= RecordingSafety.MIN_FREE_BYTES) { getString(R.string.record_no_space) }
         checkSpace()
         val journal = File(dir, TimelineJournal.FILE)
         fun event(type: String, fields: Map<String, Any>) {
             journal.appendText(JSONObject(fields).put("event", type).toString() + "\n")
         }
         event("run_started", mapOf("run" to run, "sample_rate" to 16000, "wall_ms" to wall,
-            "elapsed_ms" to boot, "input_label" to label))
+            "elapsed_ms" to boot, "input_type" to if (input.headset == null) "builtin" else "bluetooth",
+            "input_device" to input.headset.orEmpty()))
         val describeBackend = PhoneExperiments.enabled(this)
         val observer = object : CaptureObserver {
             override fun configured(fields: Map<String, Any>) {
@@ -112,26 +115,34 @@ class PhoneRecordingService : Service() {
             }
             override fun level(db: Double) {}
             override fun frames(count: Int) {}
-            override fun silenced(value: Boolean) { check(!value) { "系统已将麦克风静音" } }
+            override fun silenced(value: Boolean) { check(!value) { getString(R.string.record_muted) } }
         }
         val config = RecordingConfiguration(RecordingSource.MIC, 16000, RecordingEncoding.AAC, 48000, false)
         val request = CaptureRequest(config, observer, RecordingDiagnostics(false, AndroidDiagnosticClock, AndroidDiagnosticTrace),
             ::checkSpace, { stopping })
         var closed = 0
+        val live = if (transcribe) LiveTranscription(this, dir) else null
         try {
+            val backend = AndroidCaptureBackend(openInput = { kind, hz ->
+                val mic = androidPcmInput(kind, hz, device, source)
+                if (live == null) mic else live.tap(mic)
+            })
             SegmentWriter(staging, "run-$run") { segment ->
                 val target = File(dir, segment.name)
-                check(File(staging, segment.name).renameTo(target)) { "无法保存已录音频" }
+                check(File(staging, segment.name).renameTo(target)) { getString(R.string.record_write_error) }
                 event("segment_closed", mapOf("run" to run, "file" to segment.name, "sha256" to segment.sha256,
                     "playback_start_us" to segment.playbackStartUs, "end_pts_us" to segment.endPtsUs))
                 closed++
             }.use { backend.record(request, it) }
-            check(closed > 0) { "录制时间太短，没有可保存的音频" }
+            check(closed > 0) { getString(R.string.record_short) }
             event("run_stopped", mapOf("wall_ms" to System.currentTimeMillis()))
         } catch (e: Exception) {
             event("error", mapOf("wall_ms" to System.currentTimeMillis()))
             throw e
-        } finally { staging.delete() } // Only remove an empty staging directory.
+        } finally {
+            staging.delete() // Only remove an empty staging directory.
+            live?.close()
+        }
     }
     override fun onDestroy() { stopping = true; super.onDestroy() }
 }

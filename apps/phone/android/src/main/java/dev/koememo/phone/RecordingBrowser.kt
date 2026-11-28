@@ -1,6 +1,7 @@
 package dev.koememo.phone
 
 import android.app.Activity
+import android.content.Context
 import android.view.MenuItem
 import android.view.View
 import com.google.android.material.appbar.MaterialToolbar
@@ -11,6 +12,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.format.ResolverStyle
 import java.util.Locale
 
@@ -18,7 +20,7 @@ internal fun Activity.navigationBar(heading: String, back: Boolean): MaterialToo
     title = heading
     if (back) {
         setNavigationIcon(R.drawable.ic_back)
-        navigationContentDescription = "返回"
+        navigationContentDescription = context.getString(R.string.go_back)
         setNavigationOnClickListener { finish() }
     }
 }
@@ -33,7 +35,6 @@ internal fun View.dp(value: Int) = (value * resources.displayMetrics.density + 0
 
 private val sessionId = Regex("""(\d{8}-\d{6})-[0-9a-fA-F]{8}""")
 private val dateInName = DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
-private val displayDate = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm", Locale.CHINA)
 private val searchDate = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
 private val segmentName = Regex("""run-([a-zA-Z0-9-]+)-(\d+)\.(aac|ogg)""")
 
@@ -41,7 +42,10 @@ private fun startedAt(dir: File): LocalDateTime? = sessionId.matchEntire(dir.nam
     runCatching { LocalDateTime.parse(it.groupValues[1], dateInName) }.getOrNull()
 }
 
-internal fun sessionTitle(dir: File): String = startedAt(dir)?.format(displayDate) ?: dir.name
+internal fun sessionTitle(dir: File, locale: Locale = Locale.getDefault()): String {
+    val date = startedAt(dir) ?: return dir.name
+    return date.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(locale))
+}
 internal fun directoryTimeline(dir: File) = File(dir, TimelineJournal.FILE).let { file ->
     if (file.isFile) file.useLines { readTimeline(it) } else emptyList()
 }
@@ -56,10 +60,9 @@ internal data class BrowserRow(val file: File, val title: String, val subtitle: 
     }
 }
 
-internal fun sessionRow(dir: File, count: Int): BrowserRow {
+internal fun sessionRow(dir: File, subtitle: String, locale: Locale): BrowserRow {
     val start = startedAt(dir)
-    val availability = if (count > 0) "可回听" else "等待音频同步"
-    return BrowserRow(dir, start?.format(displayDate) ?: dir.name, "${sourceName(dir)} · $availability",
+    return BrowserRow(dir, sessionTitle(dir, locale), subtitle,
         start?.format(searchDate).orEmpty())
 }
 
@@ -73,7 +76,7 @@ internal fun segmentRow(file: File, storedMs: Long, storedAt: String, recordedAt
     return BrowserRow(file, title, detail, storedAt, number, storedMs)
 }
 
-internal fun describeSession(target: File, session: AudioSession): String {
+internal fun Context.describeSession(target: File, session: AudioSession): String {
     val runs = session.runs
     val clock = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
     val sync = if (target.isPhoneSession()) "本机录制 · ${sourceName(target)}" else session.catalog?.let {

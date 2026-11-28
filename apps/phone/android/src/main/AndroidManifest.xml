@@ -10,7 +10,7 @@
     <queries>
         <package android:name="com.google.android.wearable.app.cn" />
     </queries>
-    <application android:label="KoeMemo" android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:theme="@style/PhoneTheme">
+    <application android:localeConfig="@xml/app_locales" android:label="KoeMemo" android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:theme="@style/PhoneTheme">
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <service android:name=".PhoneRecordingService" android:exported="false" android:foregroundServiceType="microphone" />

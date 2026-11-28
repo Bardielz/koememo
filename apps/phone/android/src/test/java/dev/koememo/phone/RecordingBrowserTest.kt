@@ -6,8 +6,10 @@ import java.io.File
 
 class RecordingBrowserTest {
     @Test fun sessionDateIsTakenFromWatchAndSearchableInCommonFormats() {
-        val row = sessionRow(File("20261120-005346-49f298d3"), 143)
-        assertEquals("2026年11月20日 00:53", row.title)
+        val folder = File("20261120-005346-49f298d3")
+        val row = sessionRow(folder, "可回听", java.util.Locale.CHINA)
+        assertTrue(row.title.contains("11月20日"))
+        assertTrue(sessionTitle(folder, java.util.Locale.US).contains("November"))
         for (query in listOf("11/20", "11月20日", "20261120", "00:53", "49F298D3")) assertTrue(query, row.matches(query))
         assertFalse(row.matches("11-21"))
         assertEquals("old-session", sessionTitle(File("old-session")))

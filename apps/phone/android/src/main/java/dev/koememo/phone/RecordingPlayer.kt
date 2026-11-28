@@ -18,7 +18,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     private val title = TextView(context)
     private val time = TextView(context)
     private val contextLabel = TextView(context)
-    private val seek = SeekBar(context).apply { contentDescription = "播放进度" }
+    private val seek = SeekBar(context).apply { contentDescription = context.getString(R.string.playback_position) }
     private val toggle = MaterialButton(context)
     private var queue = SessionPlayback(emptyList())
     private var index = 0
@@ -88,8 +88,8 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         session = true
         index = queue.tracks.indexOfFirst { it.file == resumeFile }.coerceAtLeast(0)
         offset = if (currentFile == resumeFile) resumeMs.coerceAtLeast(0) else 0
-        title.text = "本次录音"
-        toggle.text = if (offset > 0 || index > 0) "继续播放" else "播放这次录音"
+        title.text = context.getString(R.string.this_recording)
+        toggle.text = if (offset > 0 || index > 0) context.getString(R.string.resume_playback) else context.getString(R.string.play_audio)
         toggle.isEnabled = true
         visibility = View.VISIBLE
         configureSeek()
@@ -120,7 +120,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         offset = startMs
         toggle.isEnabled = false
         seek.isEnabled = false
-        time.text = "正在读取录音…"
+        time.text = context.getString(R.string.loading)
         val current = MediaPlayer()
         player = current
         track.span?.let { setContext(it, offset) }
@@ -156,7 +156,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
                     ended = true
                     removeCallbacks(update)
                     render(localDuration)
-                    toggle.text = "重播"
+                    toggle.text = context.getString(R.string.replay)
                 }
             }
         }
@@ -188,7 +188,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     }
 
     private fun refreshControls(current: MediaPlayer) {
-        toggle.text = if (current.isPlaying) "暂停播放" else "继续播放"
+        toggle.text = if (current.isPlaying) context.getString(R.string.pause_playback) else context.getString(R.string.resume_playback)
         removeCallbacks(update)
         update.run()
     }
@@ -212,7 +212,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         val window = span.contextAt(ms)
         if (shownWindow != window) {
             shownWindow = window
-            contextLabel.text = window?.description() ?: "当前位置暂无传感器样本"
+            contextLabel.text = window?.description() ?: context.getString(R.string.no_sensor_sample)
         }
     }
     private fun setContext(span: PlaybackSpan, ms: Int) {
@@ -220,17 +220,17 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         contextSpan = span
         contextLabel.visibility = View.VISIBLE
         shownWindow = span.contextAt(ms)
-        contextLabel.text = shownWindow?.description() ?: "当前位置暂无传感器样本"
+        contextLabel.text = shownWindow?.description() ?: context.getString(R.string.no_sensor_sample)
     }
     private fun timestamp(ms: Long): String {
-        val scope = if (session && queue.totalMs == null) "当前音频　" else ""
-        return scope + duration(ms / 1000) + " / " + if (total > 0) duration(total / 1000) else "--:--"
+        val progress = duration(ms / 1000) + " / " + if (total > 0) duration(total / 1000) else "--:--"
+        return if (session && queue.totalMs == null) context.getString(R.string.current_clip_time, progress) else progress
     }
 
     private fun showError() {
         closeDecoder()
-        time.text = "当前位置无法播放，可重试"
-        toggle.text = "重试播放"
+        time.text = context.getString(R.string.playback_error)
+        toggle.text = context.getString(R.string.retry_playback)
         toggle.isEnabled = true
         configureSeek()
     }
