@@ -1,11 +1,11 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.sessions.SessionClip
-import dev.koememo.phone.transcription.lab.meetingNotes
-import dev.koememo.phone.transcription.lab.meetingPrompt
-import dev.koememo.phone.transcription.reading.TranscriptLine
-import dev.koememo.phone.transcription.reading.paragraphSeparator
-import dev.koememo.phone.transcription.reading.transcriptParagraphs
+import dev.koememo.phone.sessions.domain.SessionClip
+import dev.koememo.phone.transcription.domain.TranscriptLine
+import dev.koememo.phone.transcription.domain.paragraphSeparator
+import dev.koememo.phone.transcription.domain.transcriptParagraphs
+import dev.koememo.phone.transcription.infrastructure.lab.meetingNotes
+import dev.koememo.phone.transcription.infrastructure.lab.meetingPrompt
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,7 +13,7 @@ import org.junit.Test
 class TranscriptParagraphTest {
     private val clip = SessionClip(File("x.aac"), "hash", null, null, false)
     private fun line(t: Int, vararg ids: Int, text: String = "短句。") = TranscriptLine(clip, t, t + 15000, text,
-        null, ids.toList(), ids.joinToString(), null, null, "")
+        null, ids.toList(), ids.joinToString(), null, null, null)
     @Test fun paragraphsKeepSourceWindowsAndSplitTurnsGapsAndAmbiguity() {
         val rows = listOf(line(0, 1), line(15000, 1), line(30000, 2), line(48000, 2),
             line(63000, 1, 2), line(78000, 1, 2), line(93000, 1))

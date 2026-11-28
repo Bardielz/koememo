@@ -186,7 +186,7 @@ docs/                       # 设计、验证方案和变更记录
 
 同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 构建手机 APK。两端依赖共享 JVM 模块 `:recording:application`，该模块依赖 `:recording:domain`。共享音频协议、Android 采集与遥测通过两端的源码目录引入。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
 
-开发时可按业务查找手机源码、手表用例和设备适配器。[各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
+手机源码按业务和层次组织。例如 `sessions/domain` 定义录音时长与缺口，`sessions/infrastructure` 读取手机文件，`sessions/presentation` 展示录音库。[源码分层](docs/architecture.md#源码分层) · [各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
 
 ## 验证状态与限制
 

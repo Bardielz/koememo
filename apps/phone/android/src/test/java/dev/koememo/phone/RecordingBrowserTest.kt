@@ -1,9 +1,9 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.sessions.segmentRow
-import dev.koememo.phone.sessions.sessionRow
-import dev.koememo.phone.sessions.sessionTitle
-import dev.koememo.phone.sessions.SessionSource
+import dev.koememo.phone.sessions.presentation.SessionSource
+import dev.koememo.phone.sessions.presentation.segmentRow
+import dev.koememo.phone.sessions.presentation.sessionRow
+import dev.koememo.phone.sessions.presentation.sessionTitle
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test

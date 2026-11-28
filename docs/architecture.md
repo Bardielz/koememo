@@ -10,6 +10,20 @@
 
 手机伴侣位于 `apps/phone/android`，音频传输协议位于 `packages/contracts/audio`，双端 Android 统计实现在 `packages/android/telemetry`。桌面端保留扩展位置。
 
+## 源码分层
+
+先按业务找目录，再按职责找实现。以手机录音库为例，`sessions/domain/AudioSession.kt` 计算可回听时长及缺口，`sessions/infrastructure/AudioSessionFiles.kt` 读取时间轴并校验文件，`sessions/presentation/RecordingLibraryActivity.kt` 展示结果。回听进度换算也可以独立验证，Android 解码器与播放器控件分别放在回听功能的基础设施层和界面层。
+
+| 层 | 代码入口 | 放在这里的内容 |
+| --- | --- | --- |
+| 领域 `domain` | [共享录音规则](../packages/recording/domain) · [手机录音事实](../apps/phone/android/src/main/java/dev/koememo/phone/sessions/domain) · [文字段落](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/domain) | 录音状态、音频覆盖区间和分段规则。只使用 Kotlin/JVM 与项目数据类型。 |
+| 用例 `application` | [录音用例与端口](../packages/recording/application) · [字幕与推理能力选择](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/application) | 编排录音与实时字幕，定义可替换的服务接口。 |
+| 基础设施 `infrastructure` | [手机文件读取](../apps/phone/android/src/main/java/dev/koememo/phone/sessions/infrastructure) · [手机推理实现](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure) · [手表平台实现](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/infrastructure) | Android 系统服务、音频解码、模型、文件读写和厂商 SDK 适配。 |
+| 界面 `presentation` | [手机录音库](../apps/phone/android/src/main/java/dev/koememo/phone/sessions/presentation) · [手机文字稿](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/presentation) · [手表录音界面](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/presentation) | 页面、控件、输入手势，以及面向用户的显示格式。 |
+| 装配 `bootstrap` | [手机装配](../apps/phone/android/src/main/java/dev/koememo/phone/bootstrap) · [手表装配](../apps/watch/wearos/app/src/main/java/dev/watchmemory/bootstrap) | 按运行设备注册可用实现。 |
+
+共享的两层录音代码各有独立 Gradle 模块及 `src/test`。手机各业务层是同一 `:phone` 模块内的 Kotlin 包，纯逻辑回归放在 [src/test](../apps/phone/android/src/test)，需要 Android 框架的回归放在 [src/androidTest](../apps/phone/android/src/androidTest)。独立的硬件实验位于 [tools/probes](../tools/probes)。
+
 ## 各功能代码入口
 
 | 要修改的功能 | 从哪里进入 |
@@ -18,10 +32,12 @@
 | 手机和手表共同的 PCM 采集与编码 | [共享采集代码](../packages/android/capture)。手机麦克风及通话耳机的输入路由单独在[手机 recording](../apps/phone/android/src/main/java/dev/koememo/phone/recording)。 |
 | 手机找录音、跨端对齐和回听 | [sessions](../apps/phone/android/src/main/java/dev/koememo/phone/sessions) 读取会话、构建录音列表并匹配两端时间。[playback](../apps/phone/android/src/main/java/dev/koememo/phone/playback) 处理播放队列、解码和进度。 |
 | 手表到手机的同步 | [共享协议](../packages/contracts/README.md) 定义字段、校验和回执。[手表 transfer](../apps/watch/wearos/transfer) 管理通道；[手机 sync](../apps/phone/android/src/main/java/dev/koememo/phone/sync) 管理已知清单和待接收文件。 |
-| 实时字幕、离线转写和发言人 | [transcription](../apps/phone/android/src/main/java/dev/koememo/phone/transcription) 下的 `domain`、`application`、`infrastructure`、`presentation` 分别承载字幕状态、流式用例、模型与日志适配、实时回听界面。`offline` 管理离线模型和转写进度，`reading` 组织段落和阅读导航，`lab` 实现纪要与文字索引。[speakers](../apps/phone/android/src/main/java/dev/koememo/phone/speakers) 完成分人和会话内命名。 |
+| 实时字幕、离线转写和发言人 | 转写的 [infrastructure/offline](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/offline) 管理离线模型和进度，[infrastructure/lab](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/lab) 提供纪要和检索后端。自然分段规则在领域层，段落导航在 [presentation/reading](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/presentation/reading)。[speakers](../apps/phone/android/src/main/java/dev/koememo/phone/speakers) 下的领域层匹配发言人身份，基础设施层对接引擎并保存结果，界面层支持回听与命名。 |
 | 新设备能力 | [手机推理装配](../apps/phone/android/src/main/java/dev/koememo/phone/bootstrap/PhoneInference.kt) 注册任务后端，[高通适配器](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/qualcomm) 管理专用配置。手表的[三星适配器](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/infrastructure/samsung) 通过应用层接口提供探测与传感器能力，[SDK 模块](../apps/watch/wearos/vendor/samsung-performance) 隔离可选分发依赖。 |
 
-手机 [AndroidManifest.xml](../apps/phone/android/src/main/AndroidManifest.xml) 列出的 Activity、Service 和转写 Job 继续使用 `dev.koememo.phone` 包名。[FunVad](../apps/phone/android/src/main/java/dev/koememo/phone/FunVad.kt) 是同一包下的 JNI 入口，其原生实现与 ASR 工作进程位于 [src/main/cpp](../apps/phone/android/src/main/cpp)。
+手机 [AndroidComponents.kt](../apps/phone/android/src/main/java/dev/koememo/phone/AndroidComponents.kt) 保留 [AndroidManifest.xml](../apps/phone/android/src/main/AndroidManifest.xml) 登记的类名。系统通过这些类打开页面、派发通知和恢复已调度的转写任务，具体实现位于各功能的界面层或基础设施层。[FunVad](../apps/phone/android/src/main/java/dev/koememo/phone/FunVad.kt) 保留 JNI 使用的包名，原生实现与 ASR 工作进程位于 [src/main/cpp](../apps/phone/android/src/main/cpp)。
+
+手表 Tile 和表盘复杂功能的界面在 [recording/presentation/surfaces](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/presentation/surfaces)。Wear OS 通过 [SurfaceComponents.kt](../apps/watch/wearos/app/src/main/java/dev/watchmemory/surfaces/SurfaceComponents.kt) 中已有的组件名找到用户固定的入口。传输接口定义在 [transfer/contract](../apps/watch/wearos/transfer/contract)，实际读取并发送手表文件的代码位于 [transfer/infrastructure](../apps/watch/wearos/app/src/main/java/dev/watchmemory/transfer/infrastructure)。
 
 ## 会话与派生结果
 

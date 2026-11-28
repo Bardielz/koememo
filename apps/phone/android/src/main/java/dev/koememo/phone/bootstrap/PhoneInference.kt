@@ -3,9 +3,9 @@ package dev.koememo.phone.bootstrap
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import dev.koememo.phone.transcription.application.InferenceBackends
 import dev.koememo.phone.transcription.application.InferenceCapabilities
-import dev.koememo.phone.transcription.infrastructure.InferenceBackends
-import dev.koememo.phone.transcription.infrastructure.InferenceProvider
+import dev.koememo.phone.transcription.application.InferenceProvider
 import dev.koememo.phone.transcription.infrastructure.PortableInference
 import dev.koememo.phone.transcription.infrastructure.qualcomm.SnapdragonInference
 

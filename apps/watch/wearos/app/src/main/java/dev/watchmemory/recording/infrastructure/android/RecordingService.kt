@@ -2,7 +2,6 @@ package dev.watchmemory.recording.infrastructure.android
 
 import androidx.core.app.NotificationCompat
 import androidx.wear.ongoing.OngoingActivity
-import dev.watchmemory.surfaces.openRecorder
 import android.Manifest
 import android.app.*
 import android.content.Intent

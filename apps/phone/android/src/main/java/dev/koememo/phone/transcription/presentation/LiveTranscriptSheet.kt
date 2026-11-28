@@ -11,7 +11,6 @@ import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.transcription.application.LiveCaptionSession
 import dev.koememo.phone.transcription.domain.LiveLine
-import dev.koememo.phone.transcription.label
 
 internal fun showCaptionSheet(context: Context, lines: List<LiveLine>, play: (LiveLine) -> Unit) {
     val dialog = BottomSheetDialog(context)

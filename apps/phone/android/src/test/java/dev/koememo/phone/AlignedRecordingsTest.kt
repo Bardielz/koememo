@@ -1,6 +1,6 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.sessions.alignedSources
+import dev.koememo.phone.sessions.infrastructure.alignedSources
 import dev.koememo.sync.TimelineJournal
 import dev.koememo.sync.sha256
 import java.io.File

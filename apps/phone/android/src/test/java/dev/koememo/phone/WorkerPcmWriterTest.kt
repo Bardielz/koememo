@@ -1,6 +1,6 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.transcription.offline.WorkerPcmWriter
+import dev.koememo.phone.transcription.infrastructure.offline.WorkerPcmWriter
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

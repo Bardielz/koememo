@@ -1,8 +1,8 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.playback.AudioPosition
-import dev.koememo.phone.playback.AudioTrack
-import dev.koememo.phone.playback.SessionPlayback
+import dev.koememo.phone.playback.domain.AudioPosition
+import dev.koememo.phone.playback.domain.AudioTrack
+import dev.koememo.phone.playback.domain.SessionPlayback
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test

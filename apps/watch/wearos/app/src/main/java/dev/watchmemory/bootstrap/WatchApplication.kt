@@ -1,7 +1,7 @@
 package dev.watchmemory.bootstrap
 
 import android.app.Application
-import dev.watchmemory.transfer.AudioTransferSession
+import dev.watchmemory.transfer.infrastructure.AudioTransferSession
 import dev.watchmemory.transfer.IncomingTransferHandler
 import dev.watchmemory.transfer.TransferChannel
 
