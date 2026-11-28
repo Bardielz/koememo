@@ -1,22 +1,18 @@
-package dev.koememo.phone
+package dev.koememo.phone.speakers
 
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
+import dev.koememo.phone.FunVad
 import java.io.File
 import java.util.concurrent.CancellationException
+import kotlin.math.abs
+import kotlin.math.sqrt
 import org.apache.commons.math3.linear.Array2DRowRealMatrix
 import org.apache.commons.math3.linear.EigenDecomposition
 import org.apache.commons.math3.ml.clustering.Clusterable
 import org.apache.commons.math3.ml.clustering.KMeansPlusPlusClusterer
 import org.apache.commons.math3.ml.distance.EuclideanDistance
 import org.apache.commons.math3.random.JDKRandomGenerator
-import kotlin.math.abs
-import kotlin.math.sqrt
-
-internal object FunVad {
-    init { System.loadLibrary("koe_fun_vad") }
-    external fun detect(model: String, samples: FloatArray): IntArray
-}
 
 internal class FunSpeakerAnalysis(dir: File) : SpeakerEngine {
     private val vad = File(dir, "fsmn-vad.gguf").path

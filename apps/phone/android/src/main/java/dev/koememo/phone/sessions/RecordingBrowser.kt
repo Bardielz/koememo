@@ -1,37 +1,16 @@
-package dev.koememo.phone
+package dev.koememo.phone.sessions
 
-import android.app.Activity
 import android.content.Context
-import android.view.MenuItem
-import android.view.View
-import com.google.android.material.appbar.MaterialToolbar
 import dev.koememo.sync.TimelineJournal
 import dev.koememo.sync.readTimeline
 import java.io.File
 import java.text.DateFormat
-import java.util.Date
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.ResolverStyle
+import java.util.Date
 import java.util.Locale
-
-internal fun Activity.navigationBar(heading: String, back: Boolean): MaterialToolbar = MaterialToolbar(this).apply {
-    title = heading
-    if (back) {
-        setNavigationIcon(R.drawable.ic_back)
-        navigationContentDescription = context.getString(R.string.go_back)
-        setNavigationOnClickListener { finish() }
-    }
-}
-
-internal fun MaterialToolbar.action(label: String, visibleOnBar: Boolean = false, run: () -> Unit): MenuItem =
-    menu.add(label).apply {
-        if (visibleOnBar) setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        setOnMenuItemClickListener { run(); true }
-    }
-
-internal fun View.dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
 
 private val sessionId = Regex("""(\d{8}-\d{6})-[0-9a-fA-F]{8}""")
 private val dateInName = DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)

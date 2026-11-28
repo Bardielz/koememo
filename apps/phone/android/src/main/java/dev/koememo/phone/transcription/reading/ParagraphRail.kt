@@ -1,4 +1,4 @@
-package dev.koememo.phone
+package dev.koememo.phone.transcription.reading
 
 import android.content.Context
 import android.graphics.Canvas
@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import com.google.android.material.color.MaterialColors
+import dev.koememo.phone.presentation.dp
 import kotlin.math.roundToInt
 
 /** A touch target wider than the visible marks. Every filtered paragraph remains reachable. */

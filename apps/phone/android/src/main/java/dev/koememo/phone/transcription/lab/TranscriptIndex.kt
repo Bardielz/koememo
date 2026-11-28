@@ -1,9 +1,10 @@
-package dev.koememo.phone
+package dev.koememo.phone.transcription.lab
 
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import dev.koememo.phone.transcription.reading.TranscriptLine
 
 /** Clip-relative offsets remain directly playable even when the watch omitted silence. */
 internal class TranscriptIndex(context: Context) : SQLiteOpenHelper(context, "transcript-search-v1.db", null, 1) {

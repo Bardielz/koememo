@@ -1,9 +1,10 @@
-package dev.koememo.phone
+package dev.koememo.phone.transcription
 
 import android.content.Context
 import androidx.lifecycle.MutableLiveData
-import dev.koememo.phone.transcription.domain.*
+import dev.koememo.phone.R
 import dev.koememo.phone.transcription.application.LiveCaptionSession
+import dev.koememo.phone.transcription.domain.*
 import dev.koememo.phone.transcription.infrastructure.*
 import dev.watchmemory.recording.infrastructure.audio.PcmInput
 import java.io.File

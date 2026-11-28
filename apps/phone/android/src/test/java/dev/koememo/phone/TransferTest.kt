@@ -1,9 +1,10 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.sync.PendingSegment
 import dev.koememo.sync.*
-import org.junit.Test
-import org.junit.Assert.*
 import java.io.*
+import org.junit.Assert.*
+import org.junit.Test
 
 class TransferTest {
     @Test fun partialTransferCanResumeWithoutConsumingControlBytes() {

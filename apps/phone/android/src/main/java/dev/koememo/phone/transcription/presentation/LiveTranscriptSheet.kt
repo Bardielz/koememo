@@ -8,10 +8,10 @@ import android.widget.*
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import dev.koememo.phone.R
-import dev.koememo.phone.dp
-import dev.koememo.phone.label
+import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.transcription.application.LiveCaptionSession
 import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.phone.transcription.label
 
 internal fun showCaptionSheet(context: Context, lines: List<LiveLine>, play: (LiveLine) -> Unit) {
     val dialog = BottomSheetDialog(context)

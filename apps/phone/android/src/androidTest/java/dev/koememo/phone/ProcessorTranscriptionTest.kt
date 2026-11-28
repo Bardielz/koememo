@@ -7,6 +7,13 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.koememo.phone.transcription.infrastructure.InsufficientModelMemory
+import dev.koememo.phone.transcription.offline.AsrChoice
+import dev.koememo.phone.transcription.offline.AsrFamily
+import dev.koememo.phone.transcription.offline.openRecognizer
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -15,10 +22,6 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.file.Files
 
 /** Opt-in foreground device acceptance with a public 16 kHz PCM fixture and its reference text. */
 @RunWith(Parameterized::class)

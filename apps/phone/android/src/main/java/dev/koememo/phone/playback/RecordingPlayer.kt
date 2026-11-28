@@ -1,12 +1,16 @@
-package dev.koememo.phone
+package dev.koememo.phone.playback
 
 import android.content.Context
 import android.media.MediaPlayer
 import android.view.View
-import com.google.android.material.button.MaterialButton
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import com.google.android.material.button.MaterialButton
+import dev.koememo.phone.R
+import dev.koememo.phone.presentation.dp
+import dev.koememo.phone.sessions.description
+import dev.koememo.phone.sessions.duration
 import dev.koememo.sync.ContextWindow
 import dev.koememo.sync.PlaybackSpan
 import dev.koememo.sync.sessionTimeline

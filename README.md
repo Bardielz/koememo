@@ -4,6 +4,8 @@ KoeMemo 用于在手表上记录一天的对话，随后在安卓手机上按会
 
 当前开发版本 **0.1.7-dev**，处于设备验证阶段。KoeMemo 是原「随声记 / WatchMemory」项目的新名称；保留应用 ID `dev.watchmemory`，以兼容原有应用数据和更新路径。
 
+[项目目录](#项目目录) · [构建](#构建) · [手机端使用说明](apps/phone/README.md)
+
 ## 功能
 
 - 手动启动麦克风前台服务，支持暂停、继续、结束、时间点标记和最新片段试听。
@@ -154,23 +156,35 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 - Opus 试听使用连续包时间戳，避免提取器重复时间戳导致重复跳过预热音频；AAC 试听使用 MediaPlayer。
 - 音量每约 500 ms 抽查一批 PCM；静音与无帧监测每 5 秒，电量与空间每 30 秒，遥测日志每 60 秒。
 
-项目按客户端和平台组织：
+## 项目目录
 
 ```text
 apps/
-  watch/wearos/       # Wear OS Gradle 工程
-    app/             # UI、Android 服务、音频与存储适配器
-    recording/
-      domain/        # 纯 Kotlin：会话、录音配置、安全规则
-      application/   # 纯 Kotlin：用例及存储、控制、播放端口
-  phone/             # 安卓手机接收、播放与导出
-  desktop/           # PC 端预留，尚未实现
-packages/contracts/  # 分段元数据与流式传输契约
-tools/              # 构建、音频校验与设备探针
-docs/               # 架构与变更记录
+  watch/wearos/             # 手机与手表共用的 Gradle 构建入口
+    app/                    # 手表界面、服务、设备装配与平台适配
+    recording/domain/       # 会话状态、录音配置和停止规则
+    recording/application/  # 录音用例与采集、存储、诊断等接口
+    transfer/               # 手表传输接口和可选的 Wear Data Layer 实现
+    vendor/                 # 可选厂商 SDK，目前为三星性能 SDK
+  phone/android/            # 手机录音、会话回听、同步、转写和发言人分析
+  desktop/                  # 桌面客户端预留
+packages/
+  contracts/audio/          # 两端交换的音频元数据、校验和时间映射
+  android/capture/          # 两端共用的 Android 采集、编码与分段
+  android/telemetry/        # 两端共用的电池与同步统计
+tools/
+  asr/                      # 手机 ASR 的原生构建和模型准备
+  audio/                    # 录音导出、完整性检查和传感器对齐
+  build/                    # 构建与打包辅助脚本
+  probes/                   # 独立设备实验
+  sync/                     # 同步回归与性能分析
+docs/                       # 设计、验证方案和变更记录
+.github/workflows/          # CI 与发布工作流
 ```
 
-依赖方向为 `app → application → domain`。Android SDK、MediaCodec、文件和 SharedPreferences 留在 app 适配层；`bootstrap/AppGraph` 负责组装。保留原应用 ID 和 Android 组件入口。详见 [架构说明](docs/architecture.md) 和 [手表能力适配与无 Google 模块构建](docs/watch-backends.md)。
+同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 映射到 `apps/phone/android`。两端通过 Gradle 源码目录引入 `packages/` 下的共享代码。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
+
+开发时可按业务查找手机源码、手表用例和设备适配器。[各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
 
 ## 验证状态与限制
 

@@ -1,6 +1,11 @@
-package dev.koememo.phone
+package dev.koememo.phone.transcription.reading
 
 import android.content.Context
+import dev.koememo.phone.sessions.SessionClip
+import dev.koememo.phone.sessions.description
+import dev.koememo.phone.speakers.SpeakerStore
+import dev.koememo.phone.transcription.offline.AsrChoice
+import dev.koememo.phone.transcription.offline.LocalTranscription
 import org.json.JSONObject
 
 internal data class TranscriptLine(val clip: SessionClip, val start: Int, val end: Int, val original: String,

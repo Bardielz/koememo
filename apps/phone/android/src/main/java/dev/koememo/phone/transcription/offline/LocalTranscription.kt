@@ -1,12 +1,14 @@
-package dev.koememo.phone
+package dev.koememo.phone.transcription.offline
 
 import android.content.Context
 import android.util.AtomicFile
 import com.k2fsa.sherpa.onnx.*
-import org.json.JSONArray
-import org.json.JSONObject
+import dev.koememo.phone.playback.RecordingDecoder
+import dev.koememo.phone.sessions.SessionClip
 import java.io.File
 import java.util.concurrent.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
 
 // Readers and writers share the lock because AtomicFile.openRead may recover an interrupted write.
 private val transcriptFiles = Any()

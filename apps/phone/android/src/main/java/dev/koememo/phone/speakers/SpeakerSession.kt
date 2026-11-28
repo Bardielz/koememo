@@ -1,11 +1,14 @@
-package dev.koememo.phone
+package dev.koememo.phone.speakers
 
 import android.content.Context
 import android.util.AtomicFile
-import org.json.JSONArray
-import org.json.JSONObject
+import dev.koememo.phone.sessions.SessionClip
+import dev.koememo.phone.transcription.offline.readJson
+import dev.koememo.phone.transcription.offline.writeJson
 import java.io.File
 import kotlin.math.sqrt
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal data class SpeakerTurn(val start: Int, val end: Int, val id: Int)
 

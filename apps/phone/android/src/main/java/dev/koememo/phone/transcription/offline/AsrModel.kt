@@ -1,8 +1,9 @@
-package dev.koememo.phone
+package dev.koememo.phone.transcription.offline
 
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import dev.koememo.phone.R
 import java.io.File
 import java.security.DigestInputStream
 import java.security.MessageDigest

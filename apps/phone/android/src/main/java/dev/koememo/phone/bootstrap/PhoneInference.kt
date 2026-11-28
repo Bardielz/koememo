@@ -7,7 +7,7 @@ import dev.koememo.phone.transcription.application.InferenceCapabilities
 import dev.koememo.phone.transcription.infrastructure.InferenceBackends
 import dev.koememo.phone.transcription.infrastructure.InferenceProvider
 import dev.koememo.phone.transcription.infrastructure.PortableInference
-import dev.koememo.phone.transcription.infrastructure.SnapdragonInference
+import dev.koememo.phone.transcription.infrastructure.qualcomm.SnapdragonInference
 
 internal object PhoneInference {
     private val providers by lazy {

@@ -1,5 +1,6 @@
-package dev.koememo.phone
+package dev.koememo.phone.sessions
 
+import dev.koememo.phone.sync.SyncCatalog
 import dev.koememo.sync.PlaybackSpan
 import dev.koememo.sync.RunTimeline
 import dev.koememo.sync.TimelineJournal

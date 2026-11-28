@@ -1,4 +1,4 @@
-package dev.koememo.phone
+package dev.koememo.phone.sessions
 
 import dev.koememo.sync.ContextWindow
 import java.util.Locale

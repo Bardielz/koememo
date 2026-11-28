@@ -1,7 +1,10 @@
-package dev.koememo.phone
+package dev.koememo.phone.speakers
 
 import android.content.Context
 import com.k2fsa.sherpa.onnx.*
+import dev.koememo.phone.playback.RecordingDecoder
+import dev.koememo.phone.sessions.SessionClip
+import dev.koememo.phone.transcription.offline.AsrFamily
 import java.io.File
 import java.util.concurrent.CancellationException
 import kotlin.math.roundToInt

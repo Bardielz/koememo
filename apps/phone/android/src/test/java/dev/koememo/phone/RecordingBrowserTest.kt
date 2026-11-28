@@ -1,8 +1,11 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.sessions.segmentRow
+import dev.koememo.phone.sessions.sessionRow
+import dev.koememo.phone.sessions.sessionTitle
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.File
 
 class RecordingBrowserTest {
     @Test fun sessionDateIsTakenFromWatchAndSearchableInCommonFormats() {

@@ -1,16 +1,21 @@
-package dev.koememo.phone
+package dev.koememo.phone.transcription.lab
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
+import dev.koememo.phone.R
 import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.transcription.application.InferenceCapability
 import dev.koememo.phone.transcription.application.InferenceUnavailable
-import android.util.Log
-import java.io.IOException
+import dev.koememo.phone.transcription.offline.hex
+import dev.koememo.phone.transcription.offline.importModel
+import dev.koememo.phone.transcription.reading.TranscriptLine
+import dev.koememo.phone.transcription.reading.sourceTime
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest

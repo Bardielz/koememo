@@ -1,10 +1,11 @@
-package dev.koememo.phone
+package dev.koememo.phone.recording
 
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
+import dev.koememo.phone.R
 
 /** Input IDs and communication endpoint IDs are separate Android namespaces. */
 internal data class PhoneMicrophone(val id: Int, val communication: Boolean, val headset: String? = null) {

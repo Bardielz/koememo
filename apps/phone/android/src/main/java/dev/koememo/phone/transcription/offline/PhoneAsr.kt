@@ -1,7 +1,8 @@
-package dev.koememo.phone
+package dev.koememo.phone.transcription.offline
 
 import android.content.Context
 import android.net.Uri
+import dev.koememo.phone.R
 import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.transcription.application.InferenceCapability
 import dev.koememo.phone.transcription.infrastructure.requireWeightMemory

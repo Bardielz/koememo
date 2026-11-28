@@ -3,12 +3,17 @@ package dev.koememo.phone
 import android.content.Intent
 import android.view.WindowManager
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.koememo.phone.sessions.SessionClip
+import dev.koememo.phone.speakers.SpeakerMethod
+import dev.koememo.phone.speakers.SpeakerProfiles
+import dev.koememo.phone.speakers.SpeakerTurn
+import dev.koememo.phone.transcription.offline.AsrFamily
 import dev.koememo.sync.sha256
 import java.io.File
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
-import org.junit.After
 import org.junit.Before
 import org.junit.Test
 

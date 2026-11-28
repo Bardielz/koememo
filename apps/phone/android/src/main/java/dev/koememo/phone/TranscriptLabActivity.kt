@@ -1,8 +1,5 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.bootstrap.PhoneInference
-import dev.koememo.phone.transcription.application.withPortableFallback
-
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -11,10 +8,33 @@ import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import dev.koememo.phone.bootstrap.PhoneInference
+import dev.koememo.phone.playback.RecordingPlayer
+import dev.koememo.phone.presentation.dp
+import dev.koememo.phone.presentation.navigationBar
+import dev.koememo.phone.sessions.AudioSession
+import dev.koememo.phone.settings.PhoneExperiments
+import dev.koememo.phone.speakers.SpeakerMethod
+import dev.koememo.phone.speakers.SpeakerStore
+import dev.koememo.phone.transcription.application.withPortableFallback
+import dev.koememo.phone.transcription.lab.TranscriptBackend
+import dev.koememo.phone.transcription.lab.TranscriptIndex
+import dev.koememo.phone.transcription.lab.TranscriptModel
+import dev.koememo.phone.transcription.lab.TranscriptWorker
+import dev.koememo.phone.transcription.lab.meetingNotes
+import dev.koememo.phone.transcription.lab.meetingPrompt
+import dev.koememo.phone.transcription.lab.stableDigest
+import dev.koememo.phone.transcription.offline.AsrChoice
+import dev.koememo.phone.transcription.offline.LocalTranscription
+import dev.koememo.phone.transcription.offline.readJson
+import dev.koememo.phone.transcription.offline.writeJson
+import dev.koememo.phone.transcription.reading.TranscriptLine
+import dev.koememo.phone.transcription.reading.sourceTime
+import dev.koememo.phone.transcription.reading.transcriptLines
 import dev.koememo.sync.sha256
-import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 class TranscriptLabActivity : AppCompatActivity() {
     private lateinit var directory: File

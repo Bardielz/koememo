@@ -1,11 +1,14 @@
-package dev.koememo.phone
+package dev.koememo.phone.sessions
 
 import android.content.Context
+import dev.koememo.phone.PhoneRecordingService
+import dev.koememo.phone.R
+import dev.koememo.phone.recording.inputLabel
 import dev.koememo.sync.MarkPosition
 import dev.koememo.sync.TimelineJournal
 import dev.koememo.sync.sha256
-import org.json.JSONObject
 import java.io.File
+import org.json.JSONObject
 
 internal fun File.isPhoneSession() = parentFile?.name == PhoneRecordingService.SOURCE
 

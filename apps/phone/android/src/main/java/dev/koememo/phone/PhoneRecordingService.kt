@@ -1,8 +1,5 @@
 package dev.koememo.phone
 
-import dev.koememo.phone.transcription.infrastructure.LiveModel
-import dev.koememo.phone.transcription.domain.LiveCaption
-
 import android.Manifest
 import android.app.*
 import android.content.Intent
@@ -14,6 +11,12 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import dev.koememo.phone.recording.PhoneMicrophone
+import dev.koememo.phone.recording.withPhoneInput
+import dev.koememo.phone.settings.PhoneExperiments
+import dev.koememo.phone.transcription.LiveTranscription
+import dev.koememo.phone.transcription.domain.LiveCaption
+import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.sync.TimelineJournal
 import dev.watchmemory.recording.application.*
 import dev.watchmemory.recording.domain.*
@@ -21,12 +24,12 @@ import dev.watchmemory.recording.infrastructure.android.AndroidDiagnosticClock
 import dev.watchmemory.recording.infrastructure.android.AndroidDiagnosticTrace
 import dev.watchmemory.recording.infrastructure.audio.*
 import dev.watchmemory.recording.infrastructure.storage.SegmentWriter
-import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import org.json.JSONObject
 
 class PhoneRecordingService : Service() {
     companion object {

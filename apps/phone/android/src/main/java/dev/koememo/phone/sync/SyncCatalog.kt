@@ -1,10 +1,10 @@
-package dev.koememo.phone
+package dev.koememo.phone.sync
 
 import dev.koememo.sync.Segment
-import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import org.json.JSONObject
 
 /** Last fully received watch manifest, published before any segment downloads begin. */
 internal data class SyncCatalog(val observedMs: Long, val hashes: Map<String, String>) {

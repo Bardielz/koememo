@@ -1,4 +1,4 @@
-package dev.koememo.phone
+package dev.koememo.phone.sync
 
 import dev.koememo.sync.Segment
 import dev.koememo.sync.sha256

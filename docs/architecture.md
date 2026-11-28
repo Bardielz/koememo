@@ -10,6 +10,19 @@
 
 手机伴侣位于 `apps/phone/android`，音频传输协议位于 `packages/contracts/audio`，双端 Android 统计实现在 `packages/android/telemetry`。桌面端保留扩展位置。
 
+## 各功能代码入口
+
+| 要修改的功能 | 从哪里进入 |
+| --- | --- |
+| 手表录音启停、恢复或停止保护 | [录音用例](../apps/watch/wearos/recording/application)和[领域规则](../apps/watch/wearos/recording/domain)。[AppGraph](../apps/watch/wearos/app/src/main/java/dev/watchmemory/bootstrap/AppGraph.kt) 装配 Android 实现。 |
+| 手机和手表共同的 PCM 采集与编码 | [共享采集代码](../packages/android/capture)。手机麦克风及通话耳机的输入路由单独在[手机 recording](../apps/phone/android/src/main/java/dev/koememo/phone/recording)。 |
+| 手机找录音、跨端对齐和回听 | [sessions](../apps/phone/android/src/main/java/dev/koememo/phone/sessions) 读取会话、构建录音列表并匹配两端时间。[playback](../apps/phone/android/src/main/java/dev/koememo/phone/playback) 处理播放队列、解码和进度。 |
+| 手表到手机的同步 | [共享协议](../packages/contracts/README.md) 定义字段、校验和回执。[手表 transfer](../apps/watch/wearos/transfer) 管理通道；[手机 sync](../apps/phone/android/src/main/java/dev/koememo/phone/sync) 管理已知清单和待接收文件。 |
+| 实时字幕、离线转写和发言人 | [transcription](../apps/phone/android/src/main/java/dev/koememo/phone/transcription) 下的 `domain`、`application`、`infrastructure`、`presentation` 分别承载字幕状态、流式用例、模型与日志适配、实时回听界面。`offline` 管理离线模型和转写进度，`reading` 组织段落和阅读导航，`lab` 实现纪要与文字索引。[speakers](../apps/phone/android/src/main/java/dev/koememo/phone/speakers) 完成分人和会话内命名。 |
+| 新设备能力 | [手机推理装配](../apps/phone/android/src/main/java/dev/koememo/phone/bootstrap/PhoneInference.kt) 注册任务后端，[高通适配器](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/qualcomm) 管理专用配置。手表的[三星适配器](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/infrastructure/samsung) 通过应用层接口提供探测与传感器能力，[SDK 模块](../apps/watch/wearos/vendor/samsung-performance) 隔离可选分发依赖。 |
+
+手机 [AndroidManifest.xml](../apps/phone/android/src/main/AndroidManifest.xml) 列出的 Activity、Service 和转写 Job 继续使用 `dev.koememo.phone` 包名。[FunVad](../apps/phone/android/src/main/java/dev/koememo/phone/FunVad.kt) 是同一包下的 JNI 入口，其原生实现与 ASR 工作进程位于 [src/main/cpp](../apps/phone/android/src/main/cpp)。
+
 ## 会话与派生结果
 
 | 职责 | 持久化事实 | 谁决定完成 |

@@ -1,11 +1,13 @@
-package dev.koememo.phone
+package dev.koememo.phone.settings
 
 import android.app.Activity
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.Context
-import com.google.android.material.button.MaterialButton
 import android.widget.LinearLayout
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import dev.koememo.phone.R
+import dev.koememo.phone.presentation.dp
 import dev.koememo.telemetry.showSyncHistory
 
 internal object PhoneExperiments {
