@@ -10,7 +10,8 @@ import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.telemetry.showSyncHistory
 
-internal fun showExperiments(activity: Activity, chooseLiveEncoder: (() -> Unit)? = null) {
+internal fun showExperiments(activity: Activity, chooseLiveEncoder: (() -> Unit)? = null,
+                             chooseLiveModel: (() -> Unit)? = null) {
     val settings = PhoneExperiments.prefs(activity)
     val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), 0) }
     val master = MaterialSwitch(activity).apply {
@@ -39,15 +40,24 @@ internal fun showExperiments(activity: Activity, chooseLiveEncoder: (() -> Unit)
             setOnClickListener { choose() }
         }
     }
+    val model = chooseLiveModel?.let { choose ->
+        MaterialButton(activity).apply {
+            setText(R.string.live_model_choice)
+            isEnabled = master.isChecked
+            setOnClickListener { choose() }
+        }
+    }
     master.setOnCheckedChangeListener { _, checked ->
         settings.edit().putBoolean("enabled", checked).apply()
         metrics.isEnabled = checked
         inference.isEnabled = checked
         encoder?.isEnabled = checked
+        model?.isEnabled = checked
     }
     column.addView(master)
     column.addView(metrics)
     column.addView(inference)
+    if (model != null) column.addView(model)
     if (encoder != null) column.addView(encoder)
     column.addView(MaterialButton(activity).apply {
         setText(R.string.sync_history)

@@ -4,6 +4,10 @@ import android.content.res.Configuration
 import android.os.LocaleList
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.koememo.phone.settings.infrastructure.PhoneExperiments
+import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
+import dev.koememo.phone.transcription.infrastructure.offline.AsrProcessor
 import dev.koememo.phone.transcription.domain.*
 import dev.koememo.phone.transcription.infrastructure.*
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
@@ -47,6 +51,30 @@ class LiveTranscriptionTest {
     @Test fun recordingAndLiveDecoderShareOnePacedInput() {
         val fixture = File(context.cacheDir, "live-validation/speech.pcm")
         assumeTrue(fixture.isFile && LiveModel.installed(context))
+        replayCapture(fixture, expectEarlyEndpoint = true)
+    }
+
+    @Test fun recordWithQwenCaptions() = replayGguf(AsrFamily.QWEN_SMALL)
+    @Test fun recordWithFunCaptions() = replayGguf(AsrFamily.FUN)
+
+    private fun replayGguf(family: AsrFamily) {
+        val choice = AsrChoice(family, AsrProcessor.CPU)
+        val fixture = File(context.cacheDir, "asr-smoke.pcm")
+        assumeTrue(fixture.isFile && LiveAsrEngine.installed(context, choice))
+        val prefs = PhoneExperiments.prefs(context)
+        val enabled = PhoneExperiments.enabled(context)
+        prefs.edit().putBoolean("enabled", true).commit()
+        val previous = LiveAsrEngine.selected(context)
+        try {
+            LiveAsrEngine.select(context, choice)
+            replayCapture(fixture, expectEarlyEndpoint = false)
+        } finally {
+            LiveAsrEngine.select(context, previous)
+            prefs.edit().putBoolean("enabled", enabled).commit()
+        }
+    }
+
+    private fun replayCapture(fixture: File, expectEarlyEndpoint: Boolean) {
         val pcm = fixture.readBytes()
         val dir = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "live-asr-").toFile()
         val updates = CopyOnWriteArrayList<LiveCaption>()
@@ -86,11 +114,15 @@ class LiveTranscriptionTest {
                 SegmentWriter(dir, "run-live") {}.use {
                     AndroidCaptureBackend(openInput = { _, _ -> live.tap(microphone) }).record(request, it)
                 }
-                assertTrue("No draft while recording", updates.any { it.draft.isNotBlank() })
-                assertTrue("No endpoint during the pause", updates.any { it.last?.kind == "sentence" })
+                if (expectEarlyEndpoint) {
+                    assertTrue("No draft while recording", updates.any { it.draft.isNotBlank() })
+                    assertTrue("No endpoint during the pause", updates.any { it.last?.kind == "sentence" })
+                }
             }
             val lines = CaptionJournal(dir).read()
-            assertTrue("Unexpected sentence count or decode gap", lines.size >= 2 && lines.all { it.kind == "sentence" && it.text.isNotBlank() })
+            assertTrue("No draft decoded", updates.any { it.draft.isNotBlank() })
+            assertTrue("Unexpected sentence count or decode gap", lines.size >= (if (expectEarlyEndpoint) 2 else 1) &&
+                lines.all { it.kind == "sentence" && it.text.isNotBlank() })
             assertTrue(lines.zipWithNext().all { (a,b) -> a.end <= b.start })
             assertTrue(lines.last().end <= pcm.size / 2)
             assertTrue(dir.listFiles().orEmpty().any { it.extension == "aac" && it.length() > 1000 })

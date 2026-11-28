@@ -16,6 +16,7 @@ import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.R
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.phone.transcription.domain.LiveCaption
+import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
 import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
 import dev.koememo.sync.TimelineJournal
@@ -74,7 +75,7 @@ abstract class PhoneCaptureService : Service() {
         startForeground(3, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         stopping = false
         running = true
-        val transcribe = prefs.getBoolean(LiveModel.ENABLED, false) && LiveModel.installed(this)
+        val transcribe = prefs.getBoolean(LiveModel.ENABLED, false) && LiveAsrEngine.installed(this)
         LiveTranscription.display.value = LiveCaption()
         prefs.edit().putBoolean("active", true).putString("state", "recording").putString("headset", input.headset)
             .remove("status").remove(PLAYABLE_SESSION).apply()

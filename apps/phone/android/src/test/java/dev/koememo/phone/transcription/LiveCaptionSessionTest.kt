@@ -2,6 +2,7 @@ package dev.koememo.phone.transcription
 
 import dev.koememo.phone.transcription.application.LiveCaptionSession
 import dev.koememo.phone.transcription.application.StreamingDecoder
+import dev.koememo.phone.transcription.application.OnlineCaptionStream
 import dev.koememo.phone.transcription.domain.CaptionStatus
 import dev.koememo.phone.transcription.domain.LiveCaption
 import dev.koememo.phone.transcription.domain.LiveLine
@@ -26,7 +27,7 @@ class LiveCaptionSessionTest {
             override fun restart() = Unit
             override fun close() = Unit
         }
-        val session = LiveCaptionSession({ check(ready.await(5, TimeUnit.SECONDS)); decoder },
+        val session = LiveCaptionSession({ check(ready.await(5, TimeUnit.SECONDS)); OnlineCaptionStream(decoder, it) },
             { lines.add(it) }, {}, { failure = it })
         val buffer = byteArrayOf(0, 64)
         repeat(70) { session.offer(buffer, 2) }
@@ -63,7 +64,7 @@ class LiveCaptionSessionTest {
             override fun restart() = Unit
             override fun close() = Unit
         }
-        LiveCaptionSession({ decoder }, { lines.add(it) }, {}, { throw AssertionError(it) }).use { session ->
+        LiveCaptionSession({ OnlineCaptionStream(decoder, it) }, { lines.add(it) }, {}, { throw AssertionError(it) }).use { session ->
             val buffer = ByteArray(256)
             session.offer(buffer, buffer.size)
             assertTrue(firstConsumed.await(5, TimeUnit.SECONDS))

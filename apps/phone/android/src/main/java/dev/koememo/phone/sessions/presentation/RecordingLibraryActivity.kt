@@ -46,6 +46,9 @@ import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
 import dev.koememo.phone.transcription.application.InferenceCapability
 import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
+import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import dev.koememo.phone.transcription.infrastructure.CaptionJournal
 import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
@@ -209,7 +212,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (RecordingSyncService.running) pauseSync() else startSync() }
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
             toolbar.action(getString(R.string.experimental)) {
-                showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null)
+                showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)
             }
             val dock = LiveRecordingDock(this)
             capturePanel = dock
@@ -232,9 +235,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 minimumHeight = dp(48)
                 setPaddingRelative(dp(12), 0, dp(4), 0)
                 setOnClickListener {
-                    if (isChecked && !LiveModel.installed(this@RecordingLibraryActivity)) {
+                    if (isChecked && !LiveAsrEngine.installed(this@RecordingLibraryActivity)) {
                         isChecked = false
-                        LiveModelDownload.enqueue(this@RecordingLibraryActivity)
+                        if (LiveAsrEngine.selected(this@RecordingLibraryActivity) == null) LiveModelDownload.enqueue(this@RecordingLibraryActivity)
+                        else message(getString(R.string.live_model_missing))
                     } else captureState.edit().putBoolean(LiveModel.ENABLED, isChecked).apply()
                 }
             }
@@ -333,6 +337,21 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
 
     private fun orderLabel() = if (orderByGroup) "按录制轮次 ▾" else "最近存入 ▾"
+    private fun chooseLiveModel() {
+        val capabilities = PhoneInference.capabilities(this)
+        val installed = AsrChoice.choices.filter {
+            it.family != AsrFamily.SENSE && capabilities.offers(it.processor.capability) && LiveAsrEngine.installed(this, it)
+        }
+        val choices = listOf("X-ASR") + installed.map { it.label }
+        val selected = LiveAsrEngine.selected(this)
+        MaterialAlertDialogBuilder(this).setTitle(R.string.live_model_choice)
+            .setSingleChoiceItems(choices.toTypedArray(), installed.indexOf(selected) + 1) { dialog, index ->
+                LiveAsrEngine.select(this, installed.getOrNull(index - 1))
+                renderCapture()
+                dialog.dismiss()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private fun chooseLiveEncoder() {
         if (importingLiveModel) return
         if (!LiveModel.installed(this)) {
@@ -364,7 +383,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         recordAction.setIconResource(if (active) R.drawable.ic_stop_record else R.drawable.ic_mic)
         recordAction.text = if (active) getString(R.string.stop_save) else getString(R.string.record_phone)
         liveSwitch.isEnabled = !active && !importingLiveModel && download?.state?.isFinished != false
-        liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveModel.installed(this)
+        liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveAsrEngine.installed(this)
         capturePanel?.recordingState(liveSwitch.isChecked, active)
         val savedState = captureState.getString("state", null)
         val playable = !active && captureState.contains(PhoneCaptureService.PLAYABLE_SESSION)

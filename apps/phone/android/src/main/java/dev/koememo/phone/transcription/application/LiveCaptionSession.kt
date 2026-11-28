@@ -3,10 +3,12 @@ package dev.koememo.phone.transcription.application
 import dev.koememo.phone.transcription.domain.CaptionStatus
 import dev.koememo.phone.transcription.domain.LiveCaption
 import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.asr.streaming.AsrUpdate
+import dev.koememo.asr.streaming.PcmTranscriptStream
 import java.util.concurrent.ArrayBlockingQueue
 
 internal class LiveCaptionSession(
-    private val open: () -> StreamingDecoder,
+    private val open: ((AsrUpdate) -> Unit) -> PcmTranscriptStream,
     private val append: (LiveLine) -> Unit,
     private val publish: (LiveCaption) -> Unit,
     private val reportFailure: (Throwable) -> Unit,
@@ -51,35 +53,22 @@ internal class LiveCaptionSession(
         var consumed = 0L
         try {
             publish(LiveCaption(notice = CaptionStatus.LOADING))
-            open().use { decoder ->
+            var base = 0L
+            open { update ->
+                if (update.isFinal && update.text.isNotBlank())
+                    save("sentence", base + update.startSample, base + update.endSample, update.text)
+                else publish(LiveCaption(recent, update.text))
+            }.use { decoder ->
                 var scratch = FloatArray(0)
-                var start = 0L
-                var draft = ""
-
-                fun finalizeText() {
-                    val text = decoder.text()
-                    if (text.isNotEmpty()) save("sentence", start, consumed, text)
-                    draft = ""
-                    start = consumed
-                }
-                fun finishStream() {
-                    if (consumed > start) {
-                        // Flush acoustic right context without extending the saved recording time.
-                        decoder.accept(FloatArray(RATE * 6 / 10))
-                        decoder.finishInput()
-                        decoder.drain()
-                        finalizeText()
-                    }
-                }
                 publish(LiveCaption(notice = CaptionStatus.LISTENING))
                 while (true) {
                     val block = queue.take()
                     if (block === end) break
                     if (block.start > consumed) {
-                        finishStream()
+                        decoder.finish()
                         save("gap", consumed, block.start)
-                        decoder.restart()
-                        start = block.start
+                        decoder.reset()
+                        base = block.start
                     }
                     val frames = block.count / 2
                     val endFrame = block.start + frames
@@ -93,19 +82,8 @@ internal class LiveCaptionSession(
                     reusable.offer(block)
                     decoder.accept(scratch)
                     consumed = endFrame
-                    val advanced = decoder.drain()
-                    if (decoder.endpoint()) {
-                        finalizeText()
-                        decoder.nextSentence()
-                    } else if (advanced) {
-                        val text = decoder.text()
-                        if (text != draft) {
-                            draft = text
-                            publish(LiveCaption(recent, draft))
-                        }
-                    }
                 }
-                finishStream()
+                decoder.finish()
                 if (produced > consumed) save("gap", consumed, produced)
                 if (recent.isEmpty()) publish(LiveCaption(notice = CaptionStatus.EMPTY))
             }

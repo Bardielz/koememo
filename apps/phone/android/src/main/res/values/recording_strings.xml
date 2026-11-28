@@ -133,4 +133,6 @@
     <string name="live_expand">Expand live captions</string>
     <string name="live_collapse">Collapse live captions</string>
     <string name="live_ready_hint">Start a recording to see live captions here.</string>
+    <string name="live_model_choice">Model for the next live recording</string>
+    <string name="live_model_missing">Import the selected model in the transcript settings.</string>
 </resources>

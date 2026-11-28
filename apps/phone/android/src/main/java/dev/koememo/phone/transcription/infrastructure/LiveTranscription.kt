@@ -13,7 +13,7 @@ internal class LiveTranscription(context: Context, dir: File, publish: (LiveCapt
         val display = MutableLiveData<LiveCaption>()
         const val RATE = LiveCaptionSession.RATE
     }
-    private val session = LiveCaptionSession({ LiveModel.open(context) }, CaptionJournal(dir)::append, publish) {
+    private val session = LiveCaptionSession({ emit -> LiveAsrEngine.open(context, emit) }, CaptionJournal(dir)::append, publish) {
         android.util.Log.w("KoeMemoLiveASR", "Streaming recognizer stopped: ${it.javaClass.simpleName}")
     }
 
