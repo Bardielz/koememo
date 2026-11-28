@@ -1,10 +1,6 @@
 package dev.watchmemory.recording.presentation.settings
 
 import android.app.Activity
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Bundle
 import dev.watchmemory.recording.presentation.RotaryScrollView
 import android.os.SystemClock
@@ -15,13 +11,16 @@ import android.widget.TextView
 import android.util.Log
 import dev.watchmemory.bootstrap.AppGraph
 import dev.watchmemory.recording.application.WearStartCandidate
+import dev.watchmemory.recording.application.WearSample
+import dev.watchmemory.recording.application.WearSignalSource
+import dev.watchmemory.recording.application.WearSubscription
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
 /** Foreground comparison session. Only the standard sensor has documented on/off semantics. */
-class WearSignalActivity : Activity(), SensorEventListener {
-    private val sensors by lazy { getSystemService(SensorManager::class.java) }
+class WearSignalActivity : Activity() {
+    private val subscriptions = mutableListOf<WearSubscription.Active>()
     private val status by lazy {
         TextView(this).apply {
             gravity = Gravity.CENTER
@@ -30,7 +29,6 @@ class WearSignalActivity : Activity(), SensorEventListener {
         }
     }
     private val latest = linkedMapOf<String, String>()
-    private var candidate = WearStartCandidate()
     private var count = 0
     private var loggingFailed = false
     private var active = false
@@ -54,34 +52,33 @@ class WearSignalActivity : Activity(), SensorEventListener {
         val graph = AppGraph.get(this)
         if (!graph.settings.experimentsEnabled || graph.state.busy) { finish(); return }
         active = true
-        candidate = WearStartCandidate()
         count = 0
         latest.clear()
-        val all = sensors.getSensorList(Sensor.TYPE_ALL)
-        for ((type, name) in listOf(Sensor.STRING_TYPE_LOW_LATENCY_OFFBODY_DETECT to "标准",
-                "com.samsung.sensor.low_power_offbody_detector" to "三星")) {
-            val sensor = all.firstOrNull { it.stringType == type }
-            val registered = sensor != null && try {
-                sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
-            } catch (_: SecurityException) { false }
-            latest[name] = when { sensor == null -> "无此传感器"; registered -> "等待事件"; else -> "注册被拒" }
+        for (source in graph.wearSignals) {
+            val candidate = WearStartCandidate(source.reportsOffOn)
+            when (val subscription = source.listen { sample -> observe(source, candidate, sample) }) {
+                WearSubscription.Missing -> latest[source.label] = "无此传感器"
+                WearSubscription.Rejected -> latest[source.label] = "注册被拒"
+                is WearSubscription.Active -> {
+                    subscriptions.add(subscription)
+                    latest.putIfAbsent(source.label, "等待事件")
+                }
+            }
         }
         record(JSONObject().put("event", "session_start").put("sources", JSONObject(latest as Map<*, *>)))
         render()
     }
 
-    override fun onSensorChanged(e: SensorEvent) {
+    private fun observe(source: WearSignalSource, candidate: WearStartCandidate, sample: WearSample) {
         if (!active) return
-        val value = e.values.firstOrNull() ?: return
-        if (!value.isFinite()) return
-        val standard = e.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT
-        val triggered = standard && candidate.observe(value)
+        val value = sample.raw
+        val triggered = candidate.observe(value)
         if (triggered) count++
-        latest[if (standard) "标准" else "三星"] = if (standard) when (value) {
+        latest[source.label] = if (source.reportsOffOn) when (value) {
             1f -> "已佩戴"; 0f -> "已摘下"; else -> "未知 ($value)"
         } else "原始值 $value"
-        record(JSONObject().put("event", "wear_signal").put("type", e.sensor.stringType)
-            .put("value", value.toDouble()).put("sensor_elapsed_ns", e.timestamp).put("start_candidate", triggered))
+        record(JSONObject().put("event", "wear_signal").put("type", sample.type)
+            .put("value", value.toDouble()).put("sensor_elapsed_ns", sample.elapsedNs).put("start_candidate", triggered))
         render()
     }
 
@@ -105,11 +102,11 @@ class WearSignalActivity : Activity(), SensorEventListener {
     override fun onPause() {
         if (active) {
             active = false
-            sensors.unregisterListener(this)
+            subscriptions.forEach { it.stop() }
+            subscriptions.clear()
             record(JSONObject().put("event", "session_end"))
         }
         super.onPause()
     }
 
-    override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
 }
