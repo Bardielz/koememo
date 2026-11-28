@@ -164,13 +164,13 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 apps/
   watch/wearos/             # 手机与手表共用的 Gradle 构建入口
     app/                    # 手表界面、服务、设备装配与平台适配
-    recording/domain/       # 会话状态、录音配置和停止规则
-    recording/application/  # 录音用例与采集、存储、诊断等接口
     transfer/               # 手表传输接口和可选的 Wear Data Layer 实现
     vendor/                 # 可选厂商 SDK，目前为三星性能 SDK
   phone/android/            # 手机录音、会话回听、同步、转写和发言人分析
   desktop/                  # 桌面客户端预留
 packages/
+  recording/domain/         # 双端录音领域模型和停止规则，纯 Kotlin/JVM
+  recording/application/    # 录音用例以及采集、存储、诊断接口
   contracts/audio/          # 两端交换的音频元数据、校验和时间映射
   android/capture/          # 两端共用的 Android 采集、编码与分段
   android/telemetry/        # 两端共用的电池与同步统计
@@ -184,7 +184,7 @@ docs/                       # 设计、验证方案和变更记录
 .github/workflows/          # CI 与发布工作流
 ```
 
-同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 映射到 `apps/phone/android`。两端通过 Gradle 源码目录引入 `packages/` 下的共享代码。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
+同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 构建手机 APK。两端依赖共享 JVM 模块 `:recording:application`，该模块依赖 `:recording:domain`。共享音频协议、Android 采集与遥测通过两端的源码目录引入。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
 
 开发时可按业务查找手机源码、手表用例和设备适配器。[各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
 

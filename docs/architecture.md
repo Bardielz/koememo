@@ -14,7 +14,7 @@
 
 | 要修改的功能 | 从哪里进入 |
 | --- | --- |
-| 手表录音启停、恢复或停止保护 | [录音用例](../apps/watch/wearos/recording/application)和[领域规则](../apps/watch/wearos/recording/domain)。[AppGraph](../apps/watch/wearos/app/src/main/java/dev/watchmemory/bootstrap/AppGraph.kt) 装配 Android 实现。 |
+| 手表录音启停、恢复或停止保护 | [录音用例](../packages/recording/application)和[领域规则](../packages/recording/domain) 位于双端共享 JVM 模块。[AppGraph](../apps/watch/wearos/app/src/main/java/dev/watchmemory/bootstrap/AppGraph.kt) 装配手表的 Android 实现。 |
 | 手机和手表共同的 PCM 采集与编码 | [共享采集代码](../packages/android/capture)。手机麦克风及通话耳机的输入路由单独在[手机 recording](../apps/phone/android/src/main/java/dev/koememo/phone/recording)。 |
 | 手机找录音、跨端对齐和回听 | [sessions](../apps/phone/android/src/main/java/dev/koememo/phone/sessions) 读取会话、构建录音列表并匹配两端时间。[playback](../apps/phone/android/src/main/java/dev/koememo/phone/playback) 处理播放队列、解码和进度。 |
 | 手表到手机的同步 | [共享协议](../packages/contracts/README.md) 定义字段、校验和回执。[手表 transfer](../apps/watch/wearos/transfer) 管理通道；[手机 sync](../apps/phone/android/src/main/java/dev/koememo/phone/sync) 管理已知清单和待接收文件。 |
