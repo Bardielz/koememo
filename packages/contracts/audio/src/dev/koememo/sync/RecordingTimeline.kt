@@ -86,6 +86,13 @@ class RunTimeline(val rate: Int, private val elapsedMs: Long, val wallMs: Long) 
 
     fun locate(mark: TimelineMark): MarkPosition = locate(mark.bootNs)
 
+    /** Translate epoch time through this device's own clock pair; boot clocks are device-local. */
+    fun locateWall(epochMs: Long): MarkPosition {
+        val bootMs = elapsedMs + (epochMs - wallMs)
+        return if (bootMs !in 0..Long.MAX_VALUE / 1_000_000) MarkPosition.Unknown
+            else locate(bootMs * 1_000_000)
+    }
+
     fun locate(bootNs: Long): MarkPosition {
         if (anchors.isEmpty()) return MarkPosition.Unknown
         val index = anchors.binarySearchBy(bootNs) { it.ns }
@@ -94,7 +101,13 @@ class RunTimeline(val rate: Int, private val elapsedMs: Long, val wallMs: Long) 
         val after = anchors[next.coerceAtMost(anchors.lastIndex)]
         val a = if (abs(before.ns - bootNs) <= abs(after.ns - bootNs)) before else after
         val frame = a.frame + ((bootNs - a.ns) * (rate / 1e9)).roundToLong()
-        if (frame < 0 || frame >= (captureEnd ?: Long.MAX_VALUE) || frame >= (pendingGap ?: Long.MAX_VALUE))
+        return locateFrame(frame)
+    }
+
+    /** Recorded captions already use the capture clock and need no wall-clock or sensor anchor. */
+    fun locateFrame(frame: Long): MarkPosition {
+        if (frame < 0 || frame > Long.MAX_VALUE / 1_000_000L ||
+            frame >= (captureEnd ?: Long.MAX_VALUE) || frame >= (pendingGap ?: Long.MAX_VALUE))
             return MarkPosition.Unknown
         val gapIndex = gaps.binarySearchBy(frame) { it.start }
         val gap = gaps.getOrNull(if (gapIndex >= 0) gapIndex else -gapIndex - 2)
@@ -117,6 +130,14 @@ class RunTimeline(val rate: Int, private val elapsedMs: Long, val wallMs: Long) 
             frame += gap.end - gap.start
         }
         if (frame >= (pendingGap ?: Long.MAX_VALUE) || frame >= (captureEnd ?: Long.MAX_VALUE)) return null
+        return wallAtFrame(frame)
+    }
+
+    /** Candidate starts of audible intervals, including resumes within one encoded file. */
+    fun audibleStarts(): List<Long> = spans.mapNotNull { timeAt(it.file, 0) } +
+        gaps.mapNotNull { wallAtFrame(it.end) }
+
+    private fun wallAtFrame(frame: Long): Long? {
         val a = anchors.minByOrNull { abs(it.frame - frame) } ?: return null
         return wallMs + (a.ns / 1e6 + (frame - a.frame) * 1000.0 / rate - elapsedMs).roundToLong()
     }

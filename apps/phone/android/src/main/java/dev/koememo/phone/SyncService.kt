@@ -6,6 +6,9 @@ import android.os.IBinder
 import android.util.Log
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.*
+import dev.koememo.phone.settings.PhoneExperiments
+import dev.koememo.phone.sync.PendingSegment
+import dev.koememo.phone.sync.SyncCatalog
 import dev.koememo.sync.*
 import dev.koememo.telemetry.SyncMetrics
 import java.io.*

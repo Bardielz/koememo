@@ -35,9 +35,15 @@ open class MainActivity : Activity() {
     private var latestFile: String? = null
     private val refresh = object : Runnable {
         override fun run() {
-            val interactive = getSystemService(PowerManager::class.java).isInteractive
-            if (interactive) render()
-            handler.postDelayed(this, if (interactive) 1000 else 5000)
+            if (!getSystemService(PowerManager::class.java).isInteractive) return
+            render()
+            handler.postDelayed(this, 1000)
+        }
+    }
+    private val screenChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            handler.removeCallbacks(refresh)
+            if (intent.action == Intent.ACTION_SCREEN_ON) handler.post(refresh)
         }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,7 +88,6 @@ open class MainActivity : Activity() {
         playback = button("试听最新片段") { playLatest() }
         settingsButton = button("设置") { startActivity(Intent(this, SettingsActivity::class.java)) }
         detail = label("", 11f, Color.LTGRAY).apply { setPadding(0, dp(10), 0, 0) }
-        label("本地录音测试版 · ${packageManager.getPackageInfo(packageName, 0).versionName}\n下滑查看操作\n录音不自动上传", 10f, Color.GRAY)
     }
     private fun requestStart() {
         stopPlayback()
@@ -135,7 +140,7 @@ open class MainActivity : Activity() {
             lastStats = SystemClock.elapsedRealtime()
         }
         detail.updateText(deviceStats +
-            if (active) "音量 %.0f dBFS\n本段运行计时 · 可熄屏".format(graph.state.db) else "$fileSummary\n录音可通过 Mac 导出")
+            if (active) "音量 %.0f dBFS".format(graph.state.db) else fileSummary)
         playback.isEnabled = latestFile != null
     }
     private fun TextView.updateText(value: String) {
@@ -153,6 +158,15 @@ open class MainActivity : Activity() {
     }
     private fun stopPlayback() { graph.playback.stop(); if (::playback.isInitialized) playback.text = "试听最新片段" }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-    override fun onResume() { super.onResume(); handler.post(refresh) }
-    override fun onPause() { handler.removeCallbacks(refresh); stopPlayback(); super.onPause() }
+    override fun onResume() {
+        super.onResume()
+        registerReceiver(screenChanges, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) })
+        handler.post(refresh)
+    }
+    override fun onPause() {
+        unregisterReceiver(screenChanges)
+        handler.removeCallbacks(refresh)
+        stopPlayback()
+        super.onPause()
+    }
 }

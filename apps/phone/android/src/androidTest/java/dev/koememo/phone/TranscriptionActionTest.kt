@@ -8,11 +8,12 @@ import android.os.SystemClock
 import android.view.View
 import android.widget.Button
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.koememo.phone.transcription.offline.AsrChoice
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 
 class TranscriptionActionTest {
     @Test fun materialActionOpensModelPicker() {

@@ -20,7 +20,8 @@
  // ---- encoder + LLM bundle, loaded once, reused per decode window ----
 @@ -199,21 +199,18 @@
      if(!load_enc(enc_path,d.em)) return false;
-     ggml_backend_load_all();
+-    ggml_backend_load_all();
++    // The worker registered the selected backend before opening the weights.
      llama_model_params mp=llama_model_default_params();
 -#if defined(__APPLE__)
 -    // FunASR Nano's decoder is the realtime bottleneck on Apple Silicon. Offload

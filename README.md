@@ -1,8 +1,10 @@
 # KoeMemo
 
-KoeMemo 用于在手表上记录一天的对话，随后在安卓手机上按会话查找文字、回听原音。手表独立录音，手机负责同步、离线转写和校订。两端使用 Kotlin，Galaxy Watch5 是目前的主要验证手表。
+KoeMemo 用于在手表上记录一天的对话，随后在安卓手机上按会话查找文字、回听原音。手表和手机均可独立录音，手机负责同步、离线转写和校订。两端使用 Kotlin，Galaxy Watch5 是目前的主要验证手表。
 
 当前开发版本 **0.1.7-dev**，处于设备验证阶段。KoeMemo 是原「随声记 / WatchMemory」项目的新名称；保留应用 ID `dev.watchmemory`，以兼容原有应用数据和更新路径。
+
+[项目目录](#项目目录) · [构建](#构建) · [手机端使用说明](apps/phone/README.md)
 
 ## 功能
 
@@ -35,7 +37,7 @@ KoeMemo 用于在手表上记录一天的对话，随后在安卓手机上按会
 
 **录音后端**默认自动选择，也可在实验设置中指定已注册的后端，对照测试采集行为。
 
-**三星性能 SDK 探测**可在录音空闲时手动运行。默认 APK 不包含三星 SDK，本地验证构建方式见[手表能力适配](docs/watch-backends.md)。
+**三星性能 SDK 探测**在三星设备的实验设置中提供，可在录音空闲时手动运行。默认 APK 不包含三星 SDK，本地验证构建方式见[手表能力适配](docs/watch-backends.md)。
 
 **佩戴触发对照**在页面可见期间监听可用的佩戴传感器。摘下再戴上会在标准传感器产生有效状态变化时记为一次候选事件，麦克风仍由用户手动启动。事件写入 `files/diagnostics/wear-signals.jsonl`。详见[手表能力适配](docs/watch-backends.md)。
 
@@ -127,9 +129,11 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
     → 手机按需同步已关闭的文件 → 校验 SHA-256 → 播放或导出
 ```
 
-手机录音库使用 Material 3 Expressive，跟随系统浅色或深色主题。首页按会话归集已同步音频，可按开始日期查找。打开录音，点「播放这次录音」连续回听手机已收到的原音，点「文字稿」查找并回听原话。已知总时长时，可在同一根进度条上跨文件定位。会话菜单中的「录制详情」显示上次手表清单的收取进度、已匹配音频时长、静音省略和采集轮次内的缺口。旧录音仍可回听，缺少证据的指标显示未知。
+手机录音库使用 Material 3 Expressive，跟随系统浅色或深色主题。首页按会话归集手表和本机录音，可按日期或音源查找。点「手机录音」可选内置麦克风或系统提供的通话蓝牙耳机。开启「边录边转写」并导入中英流式模型后，录音时会直接显示原文字幕，停止后可在「实时文字稿」点句回听。点会话内的「双端时间线」可在有时间戳的重合原音间按同一时刻切换回听。打开录音，点「播放这次录音」连续回听手机已收到的原音，点「文字稿」查找并回听原话。已知总时长时，可在同一根进度条上跨文件定位。会话菜单中的「录制详情」显示上次手表清单的收取进度、已匹配音频时长、静音省略和采集轮次内的缺口。旧录音仍可回听，缺少证据的指标显示未知。
 
-导入 SenseVoice INT8 后可一键转写整场已同步录音。离开页面后由安卓系统调度继续处理，手动暂停后可从已保存的约 15 秒窗口继续。搜索文字可跨分段回听，长按校订会保留识别原文。需要单独转写或导出时，打开录音右上角的「音频文件」，点对应文件的更多按钮。[手机端说明](apps/phone/README.md)
+手机录音有实时文字时，会话优先显示「实时文字稿」，可另选「离线转写与发言人」。导入 SenseVoice INT8 后可一键转写整场已同步录音。离开页面后由安卓系统调度，可选择新任务仅在充电时运行。手动暂停后可从已保存的约 15 秒窗口继续。搜索文字可跨分段回听，长按校订会保留识别原文。需要单独转写或导出时，打开录音右上角的「音频文件」，点对应文件的更多按钮。SM8650 手机可在实验设置导入单路 X-ASR CPU 编码器，缩短实时字幕的冷启动等待。[手机端说明](apps/phone/README.md)
+
+手机停止并保存后，首页可直接打开刚保存的会话。「实时文字稿」按时间列出原话，点句子回听对应录音。手机按任务选择推理后端，通用 ARM64 CPU 路径可运行 Fun-ASR 和 Qwen，已适配的芯片可提供加速选项。新机型的接入位置和失败处理见[架构说明](docs/architecture.md)。
 
 在手机文字稿中点模型名，可选 SenseVoice、Fun-ASR-Nano、Qwen3-ASR-0.6B 或 Qwen3-ASR-1.7B。Fun-ASR 与两个 Qwen 模型均可在兼容的骁龙手机上选择 CPU、Adreno GPU 或 Hexagon NPU。每种模型与处理器组合分别保存转写进度和校订。[手机模型与处理器](apps/phone/README.md#选择端侧转写模型)
 
@@ -152,23 +156,35 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 - Opus 试听使用连续包时间戳，避免提取器重复时间戳导致重复跳过预热音频；AAC 试听使用 MediaPlayer。
 - 音量每约 500 ms 抽查一批 PCM；静音与无帧监测每 5 秒，电量与空间每 30 秒，遥测日志每 60 秒。
 
-项目按客户端和平台组织：
+## 项目目录
 
 ```text
 apps/
-  watch/wearos/       # Wear OS Gradle 工程
-    app/             # UI、Android 服务、音频与存储适配器
-    recording/
-      domain/        # 纯 Kotlin：会话、录音配置、安全规则
-      application/   # 纯 Kotlin：用例及存储、控制、播放端口
-  phone/             # 安卓手机接收、播放与导出
-  desktop/           # PC 端预留，尚未实现
-packages/contracts/  # 分段元数据与流式传输契约
-tools/              # 构建、音频校验与设备探针
-docs/               # 架构与变更记录
+  watch/wearos/             # 手机与手表共用的 Gradle 构建入口
+    app/                    # 手表界面、服务、设备装配与平台适配
+    recording/domain/       # 会话状态、录音配置和停止规则
+    recording/application/  # 录音用例与采集、存储、诊断等接口
+    transfer/               # 手表传输接口和可选的 Wear Data Layer 实现
+    vendor/                 # 可选厂商 SDK，目前为三星性能 SDK
+  phone/android/            # 手机录音、会话回听、同步、转写和发言人分析
+  desktop/                  # 桌面客户端预留
+packages/
+  contracts/audio/          # 两端交换的音频元数据、校验和时间映射
+  android/capture/          # 两端共用的 Android 采集、编码与分段
+  android/telemetry/        # 两端共用的电池与同步统计
+tools/
+  asr/                      # 手机 ASR 的原生构建和模型准备
+  audio/                    # 录音导出、完整性检查和传感器对齐
+  build/                    # 构建与打包辅助脚本
+  probes/                   # 独立设备实验
+  sync/                     # 同步回归与性能分析
+docs/                       # 设计、验证方案和变更记录
+.github/workflows/          # CI 与发布工作流
 ```
 
-依赖方向为 `app → application → domain`。Android SDK、MediaCodec、文件和 SharedPreferences 留在 app 适配层；`bootstrap/AppGraph` 负责组装。保留原应用 ID 和 Android 组件入口。详见 [架构说明](docs/architecture.md) 和 [手表能力适配与无 Google 模块构建](docs/watch-backends.md)。
+同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 映射到 `apps/phone/android`。两端通过 Gradle 源码目录引入 `packages/` 下的共享代码。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
+
+开发时可按业务查找手机源码、手表用例和设备适配器。[各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
 
 ## 验证状态与限制
 

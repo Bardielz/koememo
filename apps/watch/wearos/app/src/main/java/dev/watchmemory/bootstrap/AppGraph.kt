@@ -1,6 +1,8 @@
 package dev.watchmemory.bootstrap
 
 import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.media.AudioManager
 import dev.watchmemory.recording.application.*
 import dev.watchmemory.recording.infrastructure.settings.SharedPreferencesSettings
@@ -9,14 +11,29 @@ import java.util.UUID
 import dev.watchmemory.recording.infrastructure.storage.RecordingWriterFactory
 import dev.watchmemory.recording.infrastructure.android.IntentRecordingControls
 import dev.watchmemory.recording.infrastructure.audio.AndroidRecordingPlayback
+import dev.watchmemory.recording.infrastructure.android.AndroidWearSignal
+import dev.watchmemory.recording.infrastructure.samsung.SamsungPerformanceProbe
+import dev.watchmemory.recording.infrastructure.samsung.samsungOffBodySignal
 
 /** Explicit composition root; Android dependencies never enter domain/application modules. */
 class AppGraph private constructor(context: Context) {
+    private val samsung = android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+    val performanceProbes: List<PerformanceProbe> =
+        if (samsung) listOf(SamsungPerformanceProbe(context)) else emptyList()
+    val wearSignals: List<WearSignalSource> by lazy {
+        val manager = context.getSystemService(SensorManager::class.java)
+        buildList {
+            add(AndroidWearSignal(manager, Sensor.STRING_TYPE_LOW_LATENCY_OFFBODY_DETECT, "标准", reportsOffOn = true))
+            if (samsung) add(samsungOffBodySignal(manager))
+        }
+    }
     private val exitEvidence = dev.watchmemory.recording.infrastructure.android.ProcessExitEvidence(context)
     fun processExitEvidence() = exitEvidence.snapshot()
     val captureBackends = CaptureBackends(
         WatchDevice(android.os.Build.MANUFACTURER, android.os.Build.MODEL, android.os.Build.VERSION.SDK_INT),
-        listOf(dev.watchmemory.recording.infrastructure.audio.AndroidCaptureBackend(context.assets))
+        listOf(dev.watchmemory.recording.infrastructure.audio.AndroidCaptureBackend(openVoice = { rate ->
+            dev.watchmemory.recording.infrastructure.audio.VoiceProbability.open(context.assets, rate)
+        }))
     )
     val telemetry = dev.koememo.telemetry.DeviceTelemetry.android(context)
     val runtime = RecordingRuntime()

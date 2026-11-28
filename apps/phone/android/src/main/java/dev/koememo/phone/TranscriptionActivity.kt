@@ -1,8 +1,6 @@
 package dev.koememo.phone
 
 import android.animation.ValueAnimator
-import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.Intent
 import android.content.SharedPreferences
 import android.icu.text.BreakIterator
@@ -13,13 +11,39 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import dev.koememo.phone.bootstrap.PhoneInference
+import dev.koememo.phone.playback.RecordingPlayer
+import dev.koememo.phone.presentation.action
+import dev.koememo.phone.presentation.dp
+import dev.koememo.phone.presentation.navigationBar
+import dev.koememo.phone.sessions.AudioSession
+import dev.koememo.phone.sessions.SessionClip
+import dev.koememo.phone.sessions.isAudioSegment
+import dev.koememo.phone.sessions.sessionTitle
+import dev.koememo.phone.settings.PhoneExperiments
+import dev.koememo.phone.speakers.SpeakerMethod
+import dev.koememo.phone.speakers.SpeakerStore
+import dev.koememo.phone.transcription.lab.TranscriptBackend
+import dev.koememo.phone.transcription.lab.TranscriptModel
+import dev.koememo.phone.transcription.offline.AsrChoice
+import dev.koememo.phone.transcription.offline.AsrFamily
+import dev.koememo.phone.transcription.offline.AsrProcessor
+import dev.koememo.phone.transcription.offline.LocalTranscription
+import dev.koememo.phone.transcription.reading.ParagraphRail
+import dev.koememo.phone.transcription.reading.TranscriptLine
+import dev.koememo.phone.transcription.reading.paragraphSeparator
+import dev.koememo.phone.transcription.reading.sourceTime
+import dev.koememo.phone.transcription.reading.transcriptLines
+import dev.koememo.phone.transcription.reading.transcriptParagraphs
 import dev.koememo.sync.sha256
-import org.json.JSONObject
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 class TranscriptionActivity : AppCompatActivity() {
     private lateinit var target: File
@@ -75,7 +99,19 @@ class TranscriptionActivity : AppCompatActivity() {
         layout.addView(navigationBar(if (target.isDirectory) "整场文字稿" else "本段文字稿", back = true).apply {
             subtitle = if (target.isDirectory) sessionTitle(target) else target.name
             action("段落导航位置") { chooseRailSide() }
-            if (target.isDirectory && PhoneExperiments.enabled(this@TranscriptionActivity)) action("文字稿实验") {
+            action(getString(R.string.batch_schedule)) {
+                MaterialAlertDialogBuilder(this@TranscriptionActivity)
+                    .setTitle(R.string.batch_schedule)
+                    .setSingleChoiceItems(arrayOf(getString(R.string.batch_anytime), getString(R.string.batch_charging)),
+                        if (TranscriptionJob.chargingOnly(this@TranscriptionActivity)) 1 else 0) { dialog, which ->
+                        TranscriptionJob.setChargingOnly(this@TranscriptionActivity, which == 1)
+                        dialog.dismiss()
+                    }.show()
+            }
+            if (target.isDirectory && PhoneExperiments.enabled(this@TranscriptionActivity) &&
+                TranscriptModel.entries.any { model ->
+                    TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
+                }) action("文字稿实验") {
                 player.pauseForNavigation()
                 startActivity(Intent(this@TranscriptionActivity, TranscriptLabActivity::class.java)
                     .putExtra("directory", directory.path).putExtra("engine", choice.key))
@@ -265,15 +301,17 @@ class TranscriptionActivity : AppCompatActivity() {
             pages.values.firstNotNullOfOrNull { it.error }?.let { "读取失败 · $it" },
             progress).joinToString("\n")
     }
+    private val backends by lazy { PhoneInference.capabilities(this) }
+
     private fun selectModel() {
-        val families = AsrFamily.entries
+        val processors = AsrProcessor.entries.filter { backends.offers(it.capability) }
+        val families = AsrFamily.entries.filter { it == AsrFamily.SENSE || processors.isNotEmpty() }
         MaterialAlertDialogBuilder(this).setTitle("转写模型")
             .setSingleChoiceItems(families.map { it.label }.toTypedArray(), families.indexOf(choice.family)) { dialog, index ->
                 dialog.dismiss()
                 val family = families[index]
                 if (family == AsrFamily.SENSE) changeModel(AsrChoice.legacy)
                 else {
-                    val processors = AsrProcessor.entries
                     MaterialAlertDialogBuilder(this).setTitle("${family.label} · 推理处理器")
                         .setSingleChoiceItems(processors.map { it.label }.toTypedArray(), processors.indexOf(choice.processor)) { selector, which ->
                             selector.dismiss()

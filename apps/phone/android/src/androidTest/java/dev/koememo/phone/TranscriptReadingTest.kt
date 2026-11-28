@@ -3,6 +3,7 @@ package dev.koememo.phone
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.AtomicFile
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -10,16 +11,30 @@ import android.widget.EditText
 import android.widget.ListView
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
-import android.util.AtomicFile
+import dev.koememo.phone.sessions.AudioSession
+import dev.koememo.phone.sessions.SessionClip
+import dev.koememo.phone.speakers.SpeakerProfiles
+import dev.koememo.phone.speakers.SpeakerStore
+import dev.koememo.phone.speakers.SpeakerTurn
+import dev.koememo.phone.transcription.lab.TranscriptBackend
+import dev.koememo.phone.transcription.lab.TranscriptIndex
+import dev.koememo.phone.transcription.lab.TranscriptModel
+import dev.koememo.phone.transcription.lab.TranscriptWorker
+import dev.koememo.phone.transcription.lab.embeddingVector
+import dev.koememo.phone.transcription.lab.stableDigest
+import dev.koememo.phone.transcription.offline.AsrChoice
+import dev.koememo.phone.transcription.offline.writeJson
+import dev.koememo.phone.transcription.reading.ParagraphRail
+import dev.koememo.phone.transcription.reading.TranscriptLine
 import dev.koememo.sync.sha256
-import org.json.JSONArray
-import org.json.JSONObject
-import org.junit.Assert.*
-import org.junit.Test
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
 
 class TranscriptReadingTest {
     private val inst = InstrumentationRegistry.getInstrumentation()

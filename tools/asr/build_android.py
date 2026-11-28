@@ -86,10 +86,17 @@ def build(ndk, output, cache):
         cpu = work / "portable"
         cpu.mkdir()
         with tarfile.open(portable) as tar:
-            for name in ("libggml-base.so", "libggml.so", "libllama.so", "libggml-cpu-android_armv8.0_1.so"):
+            for name in ("libggml-base.so", "libggml.so", "libllama.so", "libmtmd.so", "libggml-cpu-android_armv8.0_1.so"):
                 with tar.extractfile(f"llama-{LLAMA}/{name}") as inp, (cpu / name).open("wb") as out:
                     shutil.copyfileobj(inp, out)
                 shutil.copyfile(cpu / name, lib / name.replace("lib", "libkoe_portable_", 1))
+        # This CPU plugin has no SONAME. Link to the exact filename used in the APK.
+        portable_cpu = "libkoe_portable_ggml-cpu-android_armv8.0_1.so"
+        shutil.copyfile(lib / portable_cpu, cpu / portable_cpu)
+        subprocess.run([compiler, "-std=c++17", "-O2", "-static-libstdc++", "-I", work, src / "transcribe.cpp",
+                        "-L", cpu, "-Wl,-rpath,$ORIGIN", "-Wl,-z,max-page-size=16384", "-lllama", "-lmtmd",
+                        "-lggml", "-lggml-base", "-l:" + portable_cpu, "-ldl", "-llog",
+                        "-o", lib / "libkoe_asr_cpu.so"], check=True)
         subprocess.run([compiler, "-std=c++17", "-O2", "-static-libstdc++", "-I", work, src / "transcript_models.cpp",
                         "-L", cpu, "-Wl,-rpath,$ORIGIN", "-Wl,-z,max-page-size=16384", "-lllama", "-lggml", "-lggml-base",
                         "-o", lib / "libkoe_transcript.so"], check=True)

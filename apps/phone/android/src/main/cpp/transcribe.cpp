@@ -81,7 +81,9 @@ int main(int argc, char **argv) {
     int status = 0;
     try {
         llama_log_set(placement_log, argv[2]);
-        ggml_backend_load_all();
+        const char *portable_cpu = std::getenv("KOE_CPU_BACKEND");
+        if (portable_cpu) require_ok(ggml_backend_load(portable_cpu), "portable CPU backend unavailable");
+        else ggml_backend_load_all();
         if (strcmp(argv[2], "CPU") != 0) {
             devices[0] = ggml_backend_dev_by_name(argv[2]);
             require_ok(devices[0], "requested processor unavailable");

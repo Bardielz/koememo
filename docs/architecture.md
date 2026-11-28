@@ -1,6 +1,6 @@
 # 架构
 
-录音是当前唯一实现的业务域。采用三个 Gradle 模块，避免将每个类都拆为模块。
+一次会话把原音、现实时间和可重新生成的文字联系起来。录音、交付、转写、发言人分析和文字检索各有独立的完成条件。用户可以在任一步失败后回听已保存的原音。
 
 - `recording:domain`：会话状态、配置约束与停止保护规则，不依赖 Android。
 - `recording:application`：开始、暂停、结束、恢复和设置用例；定义持久化、控制及播放端口，只依赖 domain。
@@ -9,6 +9,47 @@
 会话允许暂停后继续；结束会清除当前会话引用，不删除文件。Android 服务负责线程、唤醒锁和前台通知，用例负责会话及持久化状态。原组件类保留为兼容入口。录音日志格式、应用 ID 与偏好键保持兼容。
 
 手机伴侣位于 `apps/phone/android`，音频传输协议位于 `packages/contracts/audio`，双端 Android 统计实现在 `packages/android/telemetry`。桌面端保留扩展位置。
+
+## 各功能代码入口
+
+| 要修改的功能 | 从哪里进入 |
+| --- | --- |
+| 手表录音启停、恢复或停止保护 | [录音用例](../apps/watch/wearos/recording/application)和[领域规则](../apps/watch/wearos/recording/domain)。[AppGraph](../apps/watch/wearos/app/src/main/java/dev/watchmemory/bootstrap/AppGraph.kt) 装配 Android 实现。 |
+| 手机和手表共同的 PCM 采集与编码 | [共享采集代码](../packages/android/capture)。手机麦克风及通话耳机的输入路由单独在[手机 recording](../apps/phone/android/src/main/java/dev/koememo/phone/recording)。 |
+| 手机找录音、跨端对齐和回听 | [sessions](../apps/phone/android/src/main/java/dev/koememo/phone/sessions) 读取会话、构建录音列表并匹配两端时间。[playback](../apps/phone/android/src/main/java/dev/koememo/phone/playback) 处理播放队列、解码和进度。 |
+| 手表到手机的同步 | [共享协议](../packages/contracts/README.md) 定义字段、校验和回执。[手表 transfer](../apps/watch/wearos/transfer) 管理通道；[手机 sync](../apps/phone/android/src/main/java/dev/koememo/phone/sync) 管理已知清单和待接收文件。 |
+| 实时字幕、离线转写和发言人 | [transcription](../apps/phone/android/src/main/java/dev/koememo/phone/transcription) 下的 `domain`、`application`、`infrastructure`、`presentation` 分别承载字幕状态、流式用例、模型与日志适配、实时回听界面。`offline` 管理离线模型和转写进度，`reading` 组织段落和阅读导航，`lab` 实现纪要与文字索引。[speakers](../apps/phone/android/src/main/java/dev/koememo/phone/speakers) 完成分人和会话内命名。 |
+| 新设备能力 | [手机推理装配](../apps/phone/android/src/main/java/dev/koememo/phone/bootstrap/PhoneInference.kt) 注册任务后端，[高通适配器](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/qualcomm) 管理专用配置。手表的[三星适配器](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/infrastructure/samsung) 通过应用层接口提供探测与传感器能力，[SDK 模块](../apps/watch/wearos/vendor/samsung-performance) 隔离可选分发依赖。 |
+
+手机 [AndroidManifest.xml](../apps/phone/android/src/main/AndroidManifest.xml) 列出的 Activity、Service 和转写 Job 继续使用 `dev.koememo.phone` 包名。[FunVad](../apps/phone/android/src/main/java/dev/koememo/phone/FunVad.kt) 是同一包下的 JNI 入口，其原生实现与 ASR 工作进程位于 [src/main/cpp](../apps/phone/android/src/main/cpp)。
+
+## 会话与派生结果
+
+| 职责 | 持久化事实 | 谁决定完成 |
+| --- | --- | --- |
+| 采集与时间线 | 设备、会话、采集轮次、文件、采样帧和省略区间。传感器使用采样时刻，回调可批量到达。 | 录音端关闭文件并记录时间映射。 |
+| 手机交付 | 文件身份、长度、摘要和回执。 | 手机完成持久化和校验，断连可续传。 |
+| 实时字幕 | 临时文字仅供显示。定句和识别缺口以 16 kHz 帧偏移追加到会话日志。 | 流式解码器提供定句，录音保存独立进行。 |
+| 离线文字与发言人 | 按原音身份和模型保存转写检查点、说话区间与当前会话内的名字。 | 任务保存进度，阅读页按来源时间组合文字、人名和原音。 |
+| 纪要与检索 | 来源文字指纹、模型、后端和引用位置。 | 索引事务完整提交。修改原文后重新计算过期向量。 |
+
+手机的 `transcription/domain` 定义字幕和帧区间，`application/LiveCaptionSession` 负责接收采样、定句、缺口与关闭。`StreamingDecoder` 隔离具体模型，`infrastructure` 接入 sherpa-onnx、设备信息和已有 JSONL。采集服务只把同一份 PCM 交给录音器与有界字幕队列。队列满时保存实际错过的帧区间。回听与 UI 使用同一个时间基准。
+
+后端按用途选择。实时路径考察冷启动到首字和持续出字期限。离线任务可分窗持久化，由系统按用户选择的供电条件调度。检索只在发现缺少或过期的向量时启动模型进程。界面语言影响操作文案，原话、校订与说话人名称保留原语言。
+
+### 新增机型或加速器
+
+手机应用层通过 `InferenceCapabilities` 查询当前任务可用的选项。实时编码、离线 ASR 解码、生成纪要和计算文字向量分别声明能力。设置页只显示该任务的候选项。录音、回听、转写检查点和历史数据的身份均独立于设备型号。
+
+要为另一款芯片添加实现，在手机的 `transcription/infrastructure` 实现 `InferenceProvider`，只为实际支持的任务提供启动参数。在 `bootstrap/PhoneInference` 注册候选适配器，通用 ARM64 CPU 实现排在最后。库路径、驱动名和设备检查留在适配器及其装配处。通用离线 ASR 单独链接可移植 CPU 运行库，在没有高通 OpenCL 的环境中也能启动。同一个任务可以用替身适配器测试能力独立性、执行失败和取消。
+
+机型匹配只意味着可以尝试，原生工作进程还会核对所选加速器的实际层分配。显式选择的离线处理器失败时，用户可改选 CPU。自动选择的实时编码器在初始化失败时可以换回原版，纪要和索引可在提交结果前重试。各自保留来源位置和结果身份。
+
+CPU 适配器在离线 GGUF 任务启动时按模型权重大小与当前可用内存再做一次预检，并预留系统低内存阈值。瞬时资源不足只影响这次启动，用户仍可查看历史结果、回听或换小模型。其他加速器可以采用与其内存布局相符的检查。
+
+手表的实验设置通过 `PerformanceProbe` 展示已注册的诊断操作。`AppGraph` 为三星设备注册适配器，初始化和 SDK 错误转换在 `infrastructure/samsung` 中完成。运行结果区分可用、缺少运行库、初始化被拒和其他失败。基础录音可在没有厂商探测器的装配下运行。
+
+佩戴信号也通过 `WearSignalSource` 装配。订阅结果区分成功、传感器缺失和注册被拒。每个来源独立记录时间戳和原始值，只有明确声明了摘下与戴上语义的来源才产生启动候选。三星私有传感器以原始值参加对照，离开实验页面释放监听。
 
 ## 多品牌 Android 手表适配方案
 

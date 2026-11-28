@@ -8,6 +8,17 @@ import java.io.*
 import java.nio.file.Files
 
 class RecordingTimelineTest {
+    @Test fun captionsUseFramesWithoutAClockAnchorAndRespectOmittedTime() {
+        val timeline = RunTimeline(16_000, 0, 0)
+        timeline.spans.add(PlaybackSpan("part.aac", 0, 2_000_000, "hash"))
+        timeline.gate("pause", 16_000, 0, 0)
+        timeline.gate("resume", 32_000, 16_000, 0)
+        timeline.finish(48_000)
+        assertEquals(MarkPosition.Omitted, timeline.locateFrame(16_000))
+        assertEquals(MarkPosition.Audio("part.aac", 1000, "hash"), timeline.locateFrame(32_000))
+        assertEquals(MarkPosition.Unknown, timeline.locateFrame(48_000))
+        assertEquals(MarkPosition.Unknown, timeline.locateFrame(Long.MAX_VALUE))
+    }
     private val wall = 1_700_000_000_000L
     private val hash = "b".repeat(64)
     private fun mark(seconds: Int) = TimelineMark(wall + seconds * 1000L, (1L + seconds) * 1_000_000_000)
