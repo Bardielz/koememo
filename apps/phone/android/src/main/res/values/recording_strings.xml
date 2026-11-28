@@ -127,4 +127,7 @@
     <string name="model_memory_low">Available memory is too low to load %1$s. Choose a smaller model or free memory and resume.</string>
     <string name="caption_timestamp">%1$d:%2$02d</string>
     <string name="open_saved_session">Open saved recording</string>
+    <string name="live_download_progress">Downloading live captions · %1$d%%</string>
+    <string name="live_download_wait">Waiting to download live captions (128 MiB)…</string>
+    <string name="live_download_error">Could not prepare live captions. Check your connection and storage, then tap the switch to retry.</string>
 </resources>

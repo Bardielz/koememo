@@ -9,6 +9,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import dev.koememo.phone.transcription.infrastructure.LiveModelDownload
 import com.google.android.material.R as MaterialR
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -71,6 +74,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private lateinit var openSaved: MaterialButton
     private lateinit var liveSwitch: MaterialSwitch
     private var importingLiveModel = false
+    private var download: WorkInfo? = null
     private val captureListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (directory == null) {
             renderCapture()
@@ -234,21 +238,18 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 setOnClickListener {
                     if (isChecked && !LiveModel.installed(this@RecordingLibraryActivity)) {
                         isChecked = false
-                        MaterialAlertDialogBuilder(this@RecordingLibraryActivity).setTitle(getString(R.string.live_import))
-                            .setMessage(getString(R.string.live_import_help))
-                            .setPositiveButton(getString(R.string.choose_folder)) { _, _ ->
-                                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 4)
-                            }
-                            .setNeutralButton(getString(R.string.download_model)) { _, _ ->
-                                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(LiveModel.DOWNLOAD)))
-                            }
-                            .setNegativeButton(android.R.string.cancel, null).show()
+                        LiveModelDownload.enqueue(this@RecordingLibraryActivity)
                     } else captureState.edit().putBoolean(LiveModel.ENABLED, isChecked).apply()
                 }
             }
             actions.addView(liveSwitch)
             recordStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
             capture.addView(recordStatus)
+            WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(LiveModelDownload.WORK)
+                .observe(this) { jobs ->
+                    download = jobs.firstOrNull { !it.state.isFinished } ?: jobs.firstOrNull()
+                    renderCapture()
+                }
             openSaved = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 setText(R.string.open_saved_session)
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -363,13 +364,20 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         liveStatus?.let { it.visibility = if (active && it.text.isNotEmpty()) View.VISIBLE else View.GONE }
         recordAction.setIconResource(if (active) R.drawable.ic_stop_record else R.drawable.ic_mic)
         recordAction.text = if (active) getString(R.string.stop_save) else getString(R.string.record_phone)
-        liveSwitch.isEnabled = !active && !importingLiveModel
+        liveSwitch.isEnabled = !active && !importingLiveModel && download?.state?.isFinished != false
         liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveModel.installed(this)
         val savedState = captureState.getString("state", null)
         val playable = !active && captureState.contains(PhoneCaptureService.PLAYABLE_SESSION)
         openSaved.visibility = if (playable) View.VISIBLE else View.GONE
         recordStatus.text = when {
             active -> getString(R.string.record_source, inputLabel(captureState.getString("headset", null)))
+            download?.state == WorkInfo.State.RUNNING -> {
+                val percent = download?.progress?.getInt(LiveModelDownload.PERCENT, 0) ?: 0
+                if (percent == 100) getString(R.string.live_importing) else getString(R.string.live_download_progress, percent)
+            }
+            download?.state == WorkInfo.State.ENQUEUED || download?.state == WorkInfo.State.BLOCKED ->
+                getString(R.string.live_download_wait)
+            download?.state == WorkInfo.State.FAILED && !LiveModel.installed(this) -> getString(R.string.live_download_error)
             captureState.getBoolean("active", false) -> getString(R.string.record_interrupted)
             savedState == "saved" -> if (playable) "" else getString(R.string.record_saved)
             savedState == "missing" -> getString(R.string.record_missing)

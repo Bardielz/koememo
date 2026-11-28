@@ -127,4 +127,7 @@
     <string name="model_memory_low">当前可用内存不足以加载 %1$s。可选择较小模型，或释放内存后继续。</string>
     <string name="caption_timestamp">%1$d:%2$02d</string>
     <string name="open_saved_session">打开刚保存的录音</string>
+    <string name="live_download_progress">正在下载实时字幕模型 · %1$d%%</string>
+    <string name="live_download_wait">等待下载实时字幕模型（约 128 MiB）…</string>
+    <string name="live_download_error">实时字幕准备失败。请检查网络和存储空间，再点开关重试。</string>
 </resources>
