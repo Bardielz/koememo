@@ -25,11 +25,13 @@
     <string name="review_accept">Accept and remember: %1$s → %2$s</string>
     <string name="review_undo">Undo: %1$s → %2$s</string>
     <string name="review_glossary">Session terms</string>
-    <string name="review_terms_hint">One confirmed term per line. Saving changes runs automatic review again when Gemma is installed.</string>
+    <string name="review_terms_hint">One term per line. Add known mishearings as “correct spelling=alias,alias”. Saving applies session terms locally. Gemma adds context review when installed.</string>
+    <string name="review_terms_invalid">Enter one spelling per line. Each spelling or alias must be 1–40 characters.</string>
     <string name="review_requires_text">Transcribe this recording first.</string>
     <string name="review_auto_now">Automatically correct this transcript</string>
     <string name="review_auto_disable">Disable automatic correction after transcription</string>
     <string name="review_auto_enable">Enable automatic correction after transcription</string>
     <string name="review_auto_badge">Auto-corrected</string>
     <string name="review_accept_only">Accept: %1$s → %2$s</string>
+    <string name="review_terms_done">Session terms checked</string>
 </resources>

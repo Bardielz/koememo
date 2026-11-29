@@ -705,7 +705,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val work = jobs.firstOrNull { !it.state.isFinished }
             reviewStatus.text = when {
                 work != null -> getString(R.string.review_progress, work.progress.getInt("done", 0), work.progress.getInt("total", 0))
-                jobs.firstOrNull()?.state == WorkInfo.State.SUCCEEDED -> getString(R.string.review_done)
+                jobs.firstOrNull()?.state == WorkInfo.State.SUCCEEDED ->
+                    getString(if (jobs.first().outputData.getBoolean("termsOnly", false)) R.string.review_terms_done else R.string.review_done)
                 else -> jobs.firstOrNull()?.outputData?.getString("error")
             }
             reviewStatus.visibility = if (reviewStatus.text.isNullOrBlank()) View.GONE else View.VISIBLE
@@ -718,18 +719,27 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val key = sessionSpeakers.directory.path
         val before = prefs.getStringSet(key, emptySet()).orEmpty().toSet()
         val input = EditText(this).apply { setText(before.sorted().joinToString("\n")); minLines = 2 }
-        MaterialAlertDialogBuilder(this).setTitle(R.string.review_glossary).setMessage(R.string.review_terms_hint).setView(input)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val terms = input.text.lines().map { it.trim().take(40) }.filter(String::isNotEmpty).toSet()
+        val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.review_glossary).setMessage(R.string.review_terms_hint).setView(input)
+            .setPositiveButton(android.R.string.ok, null).setNegativeButton(android.R.string.cancel, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val terms = input.text.lines().map(String::trim).filter(String::isNotEmpty).toSet()
+                if (terms.any { dev.koememo.phone.transcription.domain.SessionTerm.parse(it) == null }) {
+                    input.error = getString(R.string.review_terms_invalid)
+                    return@setOnClickListener
+                }
                 synchronized(termLock) {
                     val latest = prefs.getStringSet(key, emptySet()).orEmpty()
                     prefs.edit().putStringSet(key, (latest - (before - terms)) + terms).apply()
                 }
-                if (terms != before && TranscriptModel.BASE.file(this).isFile) {
+                if (terms != before) {
                     TranscriptReviewWorker.start(this, target, choice, contextual = true, automatic = true,
                         policy = androidx.work.ExistingWorkPolicy.REPLACE)
                 }
-            }.setNegativeButton(android.R.string.cancel, null).show()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun reviewMenu() {

@@ -10,6 +10,7 @@ import androidx.work.*
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.phone.transcription.domain.AutomaticCorrection
+import dev.koememo.phone.transcription.domain.SessionTerm
 import dev.koememo.phone.transcription.domain.SessionTermMatcher
 import dev.koememo.phone.transcription.domain.overlaps
 import dev.koememo.phone.transcription.domain.reviewPrompts
@@ -47,8 +48,24 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
             val glossary = context.getSharedPreferences("confirmed-transcript-terms", Context.MODE_PRIVATE)
             val romanize = Transliterator.getInstance("Han-Latin")
             val terms = glossary.getStringSet(directory.path, emptySet()).orEmpty().sorted()
+            val spellings = terms.mapNotNull { SessionTerm.parse(it)?.spelling }.distinct()
             val matcher = if (auto) SessionTermMatcher(terms, romanize::transliterate) else null
             val glossaryKey = if (auto) stableDigest(terms.joinToString("\u0000")) else ""
+            // Commit known terms before model inference so a slow or unavailable model cannot lose them.
+            val termChanges = lines.map { line ->
+                if (isStopped) return Result.failure()
+                val matches = if (line.edit == null) matcher?.changes(line.original).orEmpty() else emptyList()
+                val fresh = matches.filterNot { match -> line.changes.any { old ->
+                    old == match || ((old.accepted || old.dismissed) && old.overlaps(match))
+                } }
+                if (fresh.isNotEmpty()) {
+                    val pending = line.changes.filter { !it.accepted && !it.dismissed && fresh.none(it::overlaps) }
+                    LocalTranscription(context, line.clip, choice).propose(line.start, line.end, line.original,
+                        "terms/$glossaryKey", pending + fresh)
+                }
+                matches
+            }
+            if (auto && !TranscriptModel.BASE.file(context).isFile) return Result.success(workDataOf("termsOnly" to true))
             val useHtp = context.getSharedPreferences("transcript-inference", Context.MODE_PRIVATE).getBoolean("prefer_htp", true)
             val preferred = if (useHtp && PhoneInference.capabilities(context).offers(TranscriptBackend.HTP.capability(TranscriptModel.BASE)))
                 TranscriptBackend.HTP else TranscriptBackend.CPU
@@ -63,15 +80,14 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
                         if (line.edit != null) continue
                         val prompts = reviewPrompts(line.original,
                             lines.subList(maxOf(0, i - 3), i).map { it.confirmedText },
-                            lines.subList(i + 1, minOf(i + 4, lines.size)).map { it.confirmedText }, terms.take(64),
+                            lines.subList(i + 1, minOf(i + 4, lines.size)).map { it.confirmedText }, spellings.take(64),
                             if (contextual) romanize::transliterate else null)
                         val nearby = lines.subList(maxOf(0, i - 3), minOf(i + 4, lines.size))
                             .filter { it !== line }.joinToString(" ") { it.confirmedText.take(80) }
-                        val contextText = listOf(nearby, terms.take(16).joinToString("、").take(160)).filter { it.isNotBlank() }.joinToString("\n")
-                        val key = stableDigest("review-v3/$auto/$glossaryKey/" + TranscriptModel.BASE.sha + prompts.joinToString { it.prompt } + contextText)
+                        val contextText = listOf(nearby, spellings.take(16).joinToString("、").take(160)).filter { it.isNotBlank() }.joinToString("\n")
+                        val key = stableDigest("review-v4/$auto/$glossaryKey/" + TranscriptModel.BASE.sha + prompts.joinToString { it.prompt } + contextText)
                         val store = LocalTranscription(context, line.clip, choice)
                         if (!store.reviewed(line.start, key)) {
-                            val termChanges = matcher?.changes(line.original).orEmpty()
                             val suggestions = prompts.flatMap { part ->
                                 if (isStopped) return@withPortableFallback Result.failure()
                                 val worker = active ?: TranscriptWorker(context, TranscriptModel.BASE, backend).also { active = it }
@@ -89,7 +105,8 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
                                 pairs.map { it.copy(offset = part.offset + it.offset) }
                             }
                             if (isStopped) return@withPortableFallback Result.failure()
-                            val merged = termChanges + suggestions.filterNot { model -> termChanges.any { it.overlaps(model) } }
+                            val matched = termChanges[i]
+                            val merged = matched + suggestions.filterNot { model -> matched.any { it.overlaps(model) } }
                             store.propose(line.start, line.end, line.original, key, merged.sortedBy { it.offset })
                         }
                         setProgressAsync(workDataOf("done" to i + 1, "total" to lines.size)).get()
@@ -108,7 +125,11 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
         private val lease = java.util.concurrent.atomic.AtomicBoolean()
         internal fun name(target: File, choice: AsrChoice) = "text-review/" + stableDigest(target.path + "/" + choice.key)
         internal fun afterTranscription(context: Context, target: File, choice: AsrChoice) {
-            if (PhoneExperiments.enabled(context) && TranscriptModel.BASE.file(context).isFile && enabled(context))
+            if (!PhoneExperiments.enabled(context) || !enabled(context)) return
+            val session = if (target.isDirectory) target else target.parentFile ?: return
+            val hasTerms = context.getSharedPreferences("confirmed-transcript-terms", Context.MODE_PRIVATE)
+                .getStringSet(session.canonicalPath, emptySet()).orEmpty().isNotEmpty()
+            if (hasTerms || TranscriptModel.BASE.file(context).isFile)
                 start(context, target, choice, contextual = true, automatic = true)
         }
         internal fun enabled(context: Context) = PhoneExperiments.prefs(context).getBoolean("auto_review", true)

@@ -1,6 +1,12 @@
 package dev.koememo.phone
 
+import android.content.Context
+import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import dev.koememo.phone.transcription.infrastructure.lab.TranscriptModel
+import dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.speakers.domain.SpeakerProfiles
 import dev.koememo.phone.speakers.domain.SpeakerTurn
@@ -30,6 +36,59 @@ class SessionReviewTest {
         assertTrue(match("去北皮村", "北壳村").isEmpty())
         assertTrue(match("去北五村", "北武村").isEmpty())
         assertTrue(match("去北鹤村", "壳村").isEmpty())
+    }
+
+    @Test fun sessionAliasesSupportMixedLanguageLengthsBoundariesAndUndo() {
+        val from = "用kowe 和北河叔。kower 未更改。"
+        val terms = listOf("KoeMemo=kowe,扣米", "北河书=北河叔，贝河叔", "KoeMemo=kowe")
+        fun match(source: String, entries: List<String>) =
+            SessionTermMatcher(entries) { it }.changes(source)
+        val result = match(from, terms)
+        assertEquals("用KoeMemo 和北河书。kower 未更改。", TranscriptReview.render(from, result))
+        assertEquals(from, TranscriptReview.render(from, result.map { it.copy(accepted = false) }))
+        assertTrue(match("kowe", terms + "另一名称=kowe").isEmpty())
+        assertTrue(match("正确名字", listOf("正确名字", "别名=正确名字")).isEmpty())
+        assertFalse(match("不支持", listOf("支持过=不支持")).single().accepted)
+        assertFalse(match("用云", listOf("Cloud=云")).single().accepted)
+    }
+
+    @Test fun offlineWorkerAppliesSessionAliasesWithoutGemmaAndPreservesOriginal() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        org.junit.Assume.assumeFalse(TranscriptModel.BASE.file(ctx).isFile)
+        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "alias-review").toFile().canonicalFile
+        val clip = File(dir, "1.aac").run { writeText(dir.name); loadAudioSession(dir).clips.single() }
+        val choice = AsrChoice(AsrFamily.FUN, AsrProcessor.CPU)
+        val source = "本次演示使用 kowe。"
+        val windows = JSONArray().put(JSONObject().put("text", source).put("start_ms", 120).put("end_ms", 1900))
+        val snapshot = File(ctx.filesDir, "transcripts/${choice.key}-15s-v1-${clip.hash}.json")
+        val glossary = ctx.getSharedPreferences("confirmed-transcript-terms", Context.MODE_PRIVATE)
+        val store = LocalTranscription(ctx, clip, choice)
+        try {
+            snapshot.parentFile!!.mkdirs()
+            snapshot.writeText(JSONObject().put("windows", windows).toString())
+            glossary.edit().putStringSet(dir.path, setOf("KoeMemo=kowe")).apply()
+            TranscriptReviewWorker.start(ctx, dir, choice, contextual = true, automatic = true)
+            val manager = WorkManager.getInstance(ctx)
+            val until = SystemClock.elapsedRealtime() + 20000
+            var job: WorkInfo?
+            do {
+                job = manager.getWorkInfosForUniqueWork(TranscriptReviewWorker.name(dir, choice)).get().firstOrNull()
+                if (job?.state?.isFinished == true) break
+                SystemClock.sleep(80)
+            } while (SystemClock.elapsedRealtime() < until)
+            assertEquals(WorkInfo.State.SUCCEEDED, job?.state)
+            assertTrue(job!!.outputData.getBoolean("termsOnly", false))
+            val row = store.reviews().getJSONObject("120")
+            assertEquals(1900, row.getInt("end"))
+            assertEquals(source, row.getString("source"))
+            assertEquals("本次演示使用 KoeMemo。", TranscriptReview.render(source, TranscriptReview.changes(row, source)))
+        } finally {
+            glossary.edit().remove(dir.path).apply()
+            snapshot.delete()
+            File(ctx.filesDir, "transcript-review/${dir.name}").deleteRecursively()
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun legacyNamesSurviveAsrSwitchAndEditsKeepSourceAudio() {
