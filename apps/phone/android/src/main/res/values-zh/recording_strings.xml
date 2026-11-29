@@ -44,6 +44,8 @@
     <string name="record_channel">手机录音</string>
     <string name="record_notification">KoeMemo 正在录音</string>
     <string name="record_source">正在录音 · %1$s</string>
+    <string name="record_saving">正在保存录音…</string>
+    <string name="record_finishing_captions">正在保存最后的字幕…</string>
     <string name="record_saved">手机录音已保存</string>
     <string name="record_interrupted">上次手机录音已中断，已关闭的音频可回听</string>
     <string name="record_stopped">手机录音停止 · %1$s</string>
@@ -79,7 +81,6 @@
     <string name="live_empty">本次未识别到语音</string>
     <string name="live_gap">这段实时转写未跟上，可用原音补转</string>
     <string name="live_failed">实时转写已中断，仍会保存原音</string>
-    <string name="live_replay">实时文字稿 · 点一句回听</string>
     <string name="live_read_error">无法读取实时文字稿</string>
     <string name="live_audio_missing">该时间的原音尚不可用</string>
     <string name="close">关闭</string>
@@ -107,8 +108,6 @@
     <string name="playback_error">当前位置无法播放，可重试</string>
     <string name="no_sensor_sample">当前位置暂无传感器样本</string>
     <string name="current_clip_time">当前音频　%1$s</string>
-    <string name="read_offline_text">查看离线转写结果</string>
-    <string name="read_recorded_captions">查看录制时字幕</string>
     <string name="batch_schedule">新转写任务的运行条件</string>
     <string name="batch_anytime">系统可用时运行</string>
     <string name="batch_charging">仅充电时运行</string>
@@ -136,4 +135,15 @@
     <string name="live_model_choice">下次实时转写的模型</string>
     <string name="live_model_missing">请先在文字稿设置中导入所选模型。</string>
     <string name="asr_distant_speech">转写时增强远处人声</string>
+    <string name="improve_transcript">完善文字稿</string>
+    <string name="edit_caption">校订文字</string>
+    <string name="undo_caption_edit">恢复原文</string>
+    <string name="gap_no_speech">此处未识别到讲话</string>
+    <string name="gap_repairing">正在补全选中的缺口…</string>
+    <string name="fill_gap_failed">补全失败：%1$s</string>
+    <string name="fill_gap">只补这一处</string>
+    <string name="manuscript_hint">点文字回听，长按校订。点缺口可单独补转。</string>
+    <string name="transcript_model">转写模型</string>
+    <string name="transcript_model_choice">转写模型 · %1$s</string>
+    <string name="recorded_wording">录制时原文</string>
 </resources>

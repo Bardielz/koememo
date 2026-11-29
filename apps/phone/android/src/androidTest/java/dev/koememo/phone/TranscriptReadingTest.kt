@@ -1,5 +1,7 @@
 package dev.koememo.phone
 
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -16,6 +18,7 @@ import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.speakers.domain.SpeakerProfiles
 import dev.koememo.phone.speakers.domain.SpeakerTurn
 import dev.koememo.phone.speakers.infrastructure.SpeakerStore
+import dev.koememo.phone.transcription.domain.ManuscriptRow
 import dev.koememo.phone.transcription.domain.LiveLine
 import dev.koememo.phone.transcription.infrastructure.CaptionJournal
 import dev.koememo.phone.transcription.domain.TranscriptLine
@@ -82,13 +85,10 @@ class TranscriptReadingTest {
             }
             inst.runOnMainSync {
                 assertEquals(2, list.count)
-                assertEquals("gap", (list.adapter.getItem(1) as LiveLine).kind)
+                assertEquals("gap", (list.adapter.getItem(1) as ManuscriptRow.Caption).value.line.kind)
                 views(root).filterIsInstance<EditText>().single().setText("recorded")
                 assertEquals(1, list.count)
-                assertEquals("A recorded sentence", (list.adapter.getItem(0) as LiveLine).text)
-                assertFalse(views(root).filterIsInstance<android.widget.Button>().any {
-                    it.isShown && it.text == ctx.getString(R.string.read_offline_text)
-                })
+                assertEquals("A recorded sentence", (list.adapter.getItem(0) as ManuscriptRow.Caption).value.line.text)
             }
         } finally {
             inst.removeMonitor(monitor)
@@ -103,7 +103,15 @@ class TranscriptReadingTest {
         val file = File(dir, "fixture.aac").apply { writeText(dir.name) }
         val clip = loadAudioSession(dir).clips.single()
         val choice = AsrChoice.legacy
-        CaptionJournal(dir).append(LiveLine("sentence", 0, 16000, "Original live words"))
+        val spanEnd = 620_000_000L
+        File(dir, dev.koememo.sync.TimelineJournal.FILE).writeText(listOf(
+            JSONObject().put("event","run_started").put("sample_rate",48000).put("wall_ms",0)
+                .put("elapsed_ms",0).put("run","test"),
+            JSONObject().put("event","segment_closed").put("run","test").put("file",file.name)
+                .put("sha256",clip.hash).put("playback_start_us",0).put("end_pts_us",spanEnd)
+        ).joinToString("\n"))
+        CaptionJournal(dir).append(LiveLine("sentence", 0, 16000, "Earlier live words"))
+        CaptionJournal(dir).append(LiveLine("sentence", 600L * 16000, 601L * 16000, "Still reading this sentence"))
         val windows = JSONArray()
         val turns = ArrayList<SpeakerTurn>()
         repeat(40) { i ->
@@ -131,22 +139,28 @@ class TranscriptReadingTest {
             lateinit var list: ListView
             for (i in 0 until 100) {
                 var ready = false
-                inst.runOnMainSync { list = views(root).filterIsInstance<ListView>().first(); ready = list.count == 40 }
+                inst.runOnMainSync { list = views(root).filterIsInstance<ListView>().first(); ready = list.count == 41 }
                 if (ready) break
                 SystemClock.sleep(50)
             }
             inst.runOnMainSync {
-                assertEquals(40, list.count)
-                fun switch(label: Int) = views(root).filterIsInstance<android.widget.Button>()
-                    .single { it.isShown && it.text == ctx.getString(label) }.performClick()
-                switch(R.string.read_recorded_captions)
-                assertEquals("Original live words", (list.adapter.getItem(0) as LiveLine).text)
-                switch(R.string.read_offline_text)
-                assertEquals(40, list.count)
+                assertEquals(41, list.count)
+                val search = views(root).filterIsInstance<EditText>().single()
+                search.setText("Earlier live words")
+                assertEquals(0, list.count)
+                search.setText("Still reading")
+                assertEquals(1, list.count)
+                assertEquals("Still reading this sentence", (list.adapter.getItem(0) as ManuscriptRow.Caption).value.line.text)
+                search.setText("")
             }
             inst.waitForIdleSync()
             inst.runOnMainSync {
-                fun tint(i: Int) = (list.getChildAt(i).background as android.graphics.drawable.ColorDrawable).color
+                fun tint(i: Int): Int {
+                    val text = (list.getChildAt(i) as TextView).text as Spanned
+                    val span = text.getSpans(0, text.length, BackgroundColorSpan::class.java).single()
+                    assertTrue(text.getSpanStart(span) > text.indexOf('\n'))
+                    return span.backgroundColor
+                }
                 assertNotEquals(tint(0), tint(1))
                 assertEquals(tint(0), tint(2))
                 val rail = views(root).filterIsInstance<ParagraphRail>().single()
@@ -179,6 +193,112 @@ class TranscriptReadingTest {
             settings.edit().putString("selected", previous).commit()
             reading.edit().putBoolean("rail_right", previousSide).commit()
             checkpoint.delete(); dir.deleteRecursively()
+        }
+    }
+
+    @Test fun inlineSpeakerTintsCanChangeInsideOneSentenceWithAnUncoloredOverlap() {
+        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "word-tints").toFile()
+        File(dir, "fixture.aac").writeText(dir.name)
+        val clip = loadAudioSession(dir).clips.single()
+        val choice = AsrChoice.legacy
+        val text = "甲说一起乙答。"
+        val words = JSONArray().put(JSONArray(listOf("甲说", 0, 450)))
+            .put(JSONArray(listOf("一起", 450, 750))).put(JSONArray(listOf("乙答。", 750, 1300)))
+        val window = JSONObject().put("start_ms", 0).put("end_ms", 1300).put("text", text).put("words", words)
+        val checkpoint = File(ctx.filesDir, "transcripts/${choice.key}-15s-v1-${clip.hash}.json")
+        writeJson(AtomicFile(checkpoint), JSONObject().put("windows", JSONArray().put(window)))
+        val store = SpeakerStore(ctx, dir)
+        store.save(store.analysis(), clip, listOf(SpeakerTurn(0, 750, 1), SpeakerTurn(450, 1300, 2)),
+            SpeakerProfiles(mutableListOf()))
+        val settings = ctx.getSharedPreferences("asr-model", 0)
+        val previous = settings.getString("selected", null)
+        settings.edit().putString("selected", choice.key).commit()
+        val screen = inst.startActivitySync(Intent(ctx, TranscriptionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("path", dir.path))
+        try {
+            val deadline = SystemClock.elapsedRealtime() + 8000
+            while (true) {
+                var checked = false
+                inst.runOnMainSync {
+                    val list = views(screen.window.decorView).filterIsInstance<ListView>().single()
+                    val styled = (list.getChildAt(0) as? TextView)?.text as? Spanned ?: return@runOnMainSync
+                    assertEquals(1, list.count)
+                    assertEquals(text, styled.toString().substringAfter('\n'))
+                    val colors = styled.getSpans(0, styled.length, BackgroundColorSpan::class.java)
+                        .associate { styled.subSequence(styled.getSpanStart(it), styled.getSpanEnd(it)).toString() to it.backgroundColor }
+                    assertEquals(setOf("甲说", "乙答。"), colors.keys)
+                    assertNotEquals(colors["甲说"], colors["乙答。"])
+                    checked = true
+                }
+                if (checked) break
+                assertTrue("Reader did not display the fixture", SystemClock.elapsedRealtime() < deadline)
+                SystemClock.sleep(50)
+            }
+        } finally {
+            inst.runOnMainSync { screen.finish() }
+            settings.edit().putString("selected", previous).commit()
+            checkpoint.delete(); dir.deleteRecursively()
+        }
+    }
+
+    @Test fun fillOneGapFromAudioAndKeepTheFollowingCaption() {
+        val fixture = File(ctx.cacheDir, "stream-validation.aac")
+        org.junit.Assume.assumeTrue(fixture.isFile && AsrChoice.legacy.family.directory(ctx).isDirectory)
+        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "single-gap").toFile()
+        val file = fixture.copyTo(File(dir, "part.aac"))
+        val hash = loadAudioSession(dir).clips.single().hash
+        File(dir, dev.koememo.sync.TimelineJournal.FILE).writeText(listOf(
+            JSONObject().put("event", "run_started").put("sample_rate", 16000)
+                .put("wall_ms", 0).put("elapsed_ms", 0).put("run", "gap"),
+            JSONObject().put("event", "segment_closed").put("run", "gap").put("file", file.name)
+                .put("sha256", hash).put("playback_start_us", 0).put("end_pts_us", 30_000_000)
+        ).joinToString("\n"))
+        val journal = CaptionJournal(dir)
+        val gap = LiveLine("gap", 0, 16000 * 11L, "")
+        val tail = LiveLine("sentence", 16000 * 12L, 16000 * 14L, "Untouched live text")
+        journal.append(gap)
+        journal.append(tail)
+        val settings = ctx.getSharedPreferences("asr-model", 0)
+        val previous = settings.getString("selected", null)
+        settings.edit().putString("selected", AsrChoice.legacy.key).commit()
+        val screen = inst.startActivitySync(Intent(ctx, TranscriptionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("path", dir.path))
+        try {
+            fun await(check: () -> Boolean) {
+                val deadline = SystemClock.elapsedRealtime() + 30000
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    var ok = false
+                    inst.runOnMainSync { ok = check() }
+                    if (ok) return
+                    SystemClock.sleep(50)
+                }
+                fail("Timed out waiting for the gap to update")
+            }
+            lateinit var list: ListView
+            await {
+                list = views(screen.window.decorView).filterIsInstance<ListView>().single()
+                list.count == 2 && (list.adapter.getItem(0) as ManuscriptRow.Caption).value.audio.isNotEmpty()
+            }
+            inst.runOnMainSync { list.performItemClick(list.getChildAt(0), 0, list.adapter.getItemId(0)) }
+            clickAccessibleText(ctx.getString(R.string.fill_gap))
+            await { (list.adapter.getItem(0) as ManuscriptRow.Caption).value.repair != null }
+            inst.runOnMainSync {
+                val repaired = (list.adapter.getItem(0) as ManuscriptRow.Caption).value
+                assertEquals(1, Regex("communication channels", RegexOption.IGNORE_CASE).findAll(repaired.repair!!).count())
+                assertEquals(tail, (list.adapter.getItem(1) as ManuscriptRow.Caption).value.line)
+                list.performItemClick(list.getChildAt(0), 0, list.adapter.getItemId(0))
+            }
+            await {
+                views(screen.window.decorView).filterIsInstance<android.widget.Button>()
+                    .any { it.text == ctx.getString(R.string.pause_playback) }
+            }
+            assertEquals(listOf(gap, tail), journal.read())
+        } finally {
+            inst.runOnMainSync { screen.finish() }
+            settings.edit().putString("selected", previous).commit()
+            dir.deleteRecursively()
         }
     }
 

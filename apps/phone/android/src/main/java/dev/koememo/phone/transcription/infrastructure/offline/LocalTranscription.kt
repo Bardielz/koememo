@@ -2,6 +2,7 @@ package dev.koememo.phone.transcription.infrastructure.offline
 
 import dev.koememo.phone.transcription.domain.RecognitionResult
 import dev.koememo.phone.transcription.domain.TimedText
+import dev.koememo.phone.transcription.domain.overlaps
 import dev.koememo.phone.transcription.domain.WordChange
 import dev.koememo.phone.transcription.domain.TranscriptReview
 import android.content.Context
@@ -50,10 +51,10 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
     fun propose(start: Int, end: Int, source: String, key: String, pairs: List<WordChange>) = synchronized(transcriptFiles) {
         val rows = reviews()
         val id = start.toString()
-        if (!corrections().has(id) && TranscriptReview.changes(rows.optJSONObject(id), source).none { it.accepted }) {
-            val dismissed = TranscriptReview.changes(rows.optJSONObject(id), source).filter { it.dismissed }
-            val fresh = pairs.filterNot { p -> dismissed.any { it.offset == p.offset && it.before == p.before && it.after == p.after } }
-            rows.put(id, JSONObject().put("source", source).put("end", end).put("key", key).put("pairs", JSONArray((dismissed + fresh).map { it.json() })))
+        if (!corrections().has(id)) {
+            val decided = TranscriptReview.changes(rows.optJSONObject(id), source).filter { it.accepted || it.dismissed }
+            val fresh = pairs.filterNot { p -> decided.any { it.overlaps(p) } }
+            rows.put(id, JSONObject().put("source", source).put("end", end).put("key", key).put("pairs", JSONArray((decided + fresh).sortedBy { it.offset }.map { it.json() })))
             writeJson(review, rows)
         }
     }

@@ -25,11 +25,13 @@
     <string name="review_accept">接受并记为会话术语：%1$s → %2$s</string>
     <string name="review_undo">撤销：%1$s → %2$s</string>
     <string name="review_glossary">本场术语</string>
-    <string name="review_terms_hint">每行一个已确认术语，可添加或移除。</string>
+    <string name="review_terms_hint">每行一个本场术语。也可写成「正确词=常见错词,另一个错词」。保存后在本机匹配术语。已安装 Gemma 时再做上下文校对。</string>
+    <string name="review_terms_invalid">请检查每行的正确词和别名，每个词需为 1～40 个字符。</string>
     <string name="review_requires_text">请先生成这份录音的离线文字稿。</string>
     <string name="review_auto_now">自动校订这份文字稿</string>
     <string name="review_auto_disable">关闭转写完成后自动校订</string>
     <string name="review_auto_enable">开启转写完成后自动校订</string>
     <string name="review_auto_badge">已自动校订</string>
     <string name="review_accept_only">接受：%1$s → %2$s</string>
+    <string name="review_terms_done">本场术语匹配完成</string>
 </resources>

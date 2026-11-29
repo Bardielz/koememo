@@ -38,6 +38,8 @@ abstract class PhoneCaptureService : Service() {
         const val START = "dev.koememo.phone.START_MICROPHONE"
         const val STOP = "dev.koememo.phone.STOP_MICROPHONE"
         const val STATE = "phone_capture_state"
+        const val STOPPING = "stopping"
+        const val FINISHING_CAPTIONS = "finishing_captions"
         const val PLAYABLE_SESSION = "playable_session"
         @Volatile var running = false
             private set
@@ -47,7 +49,10 @@ abstract class PhoneCaptureService : Service() {
     @Volatile private var stopping = false
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) stopping = true
+        if (intent?.action == STOP && running && !stopping) {
+            prefs.edit().putString("state", STOPPING).apply()
+            stopping = true
+        }
         if (running) return START_NOT_STICKY
         if (intent?.action != START || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             stopSelf()
@@ -80,12 +85,18 @@ abstract class PhoneCaptureService : Service() {
         prefs.edit().putBoolean("active", true).putString("state", "recording").putString("headset", input.headset)
             .remove("status").remove(PLAYABLE_SESSION).apply()
         Thread({
+            var captions: LiveTranscription? = null
             val error = try {
-                withPhoneInput(manager, input, { stopping }) { device ->
-                    val source = if (PhoneMicrophone.bluetooth(device.type)) MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                        else MediaRecorder.AudioSource.MIC
-                    capture(input, device, source, transcribe)
-                }
+                try {
+                    withPhoneInput(manager, input, { stopping }) { device ->
+                        val source = if (PhoneMicrophone.bluetooth(device.type)) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                            else MediaRecorder.AudioSource.MIC
+                        capture(input, device, source) { dir ->
+                            if (transcribe) LiveTranscription(this, dir).also { captions = it } else null
+                        }
+                    }
+                    if (captions != null) prefs.edit().putString("state", FINISHING_CAPTIONS).apply()
+                } finally { captions?.close() }
                 null
             } catch (e: Exception) { e.localizedMessage ?: getString(R.string.record_error) }
             main.post {
@@ -99,7 +110,8 @@ abstract class PhoneCaptureService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun capture(input: PhoneMicrophone, device: android.media.AudioDeviceInfo, source: Int, transcribe: Boolean) {
+    private fun capture(input: PhoneMicrophone, device: android.media.AudioDeviceInfo, source: Int,
+                        openCaptions: (File) -> LiveTranscription?) {
         val wall = System.currentTimeMillis()
         val boot = SystemClock.elapsedRealtime()
         val run = UUID.randomUUID().toString().take(8)
@@ -127,7 +139,7 @@ abstract class PhoneCaptureService : Service() {
         val request = CaptureRequest(config, observer, RecordingDiagnostics(false, AndroidDiagnosticClock, AndroidDiagnosticTrace),
             ::checkSpace, { stopping })
         var closed = 0
-        val live = if (transcribe) LiveTranscription(this, dir) else null
+        val live = openCaptions(dir)
         try {
             val backend = AndroidCaptureBackend(useNegotiatedInput = true, openInput = { kind, _ ->
                 val mic = openPhoneMicrophone(device, kind, source)
@@ -156,7 +168,6 @@ abstract class PhoneCaptureService : Service() {
             throw e
         } finally {
             staging.delete() // Only remove an empty staging directory.
-            live?.close()
         }
     }
     override fun onDestroy() { stopping = true; super.onDestroy() }
