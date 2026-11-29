@@ -27,7 +27,7 @@ internal fun sessionTitle(dir: File, locale: Locale = Locale.getDefault()): Stri
 }
 internal data class BrowserRow(val file: File, val title: String, val subtitle: String, val keywords: String,
     val number: Int? = null, val storedMs: Long = 0, val recordedAt: LocalDateTime? = null,
-    val customName: String? = null) {
+    val customName: String? = null, val hasAudio: Boolean = true) {
     private val searchable = "${customName.orEmpty()} $title $subtitle $keywords ${file.name}".lowercase(Locale.ROOT)
     fun matches(query: String): Boolean {
         val term = query.trim().lowercase(Locale.ROOT).replace('/', '-')

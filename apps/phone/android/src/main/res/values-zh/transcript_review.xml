@@ -1,0 +1,35 @@
+<resources>
+    <string name="speaker_menu">发言人</string>
+    <string name="speaker_pause">暂停区分发言人</string>
+    <string name="speaker_run">区分本次发言人</string>
+    <string name="speaker_progress">发言人 · 已保存 %1$d/%2$d 段 · 当前段 %3$d 秒</string>
+    <string name="speaker_preparing">正在准备分人分析…</string>
+    <string name="speaker_auto_off">关闭本次录音的自动分人</string>
+    <string name="speaker_auto_on">启用本次录音的自动分人</string>
+    <string name="speaker_engine">选择发言人分析方法</string>
+    <string name="speaker_manage">管理模型与发言人</string>
+    <string name="speaker_pause_first">请先暂停分析，再切换方法</string>
+    <string name="speaker_name">发言人名字</string>
+    <string name="speaker_rename">为%1$s命名</string>
+    <string name="review_menu">用 Gemma 校订文字稿</string>
+    <string name="review_context">结合上下文与已确认术语检查</string>
+    <string name="review_single">仅检查当前段（实验对照）</string>
+    <string name="review_cancel">停止检查</string>
+    <string name="review_changes">查看校订建议</string>
+    <string name="review_empty">暂无校订建议</string>
+    <string name="review_import">请选择包含原版 Gemma 4 E2B GGUF 模型的文件夹。</string>
+    <string name="review_listen">回听原音</string>
+    <string name="review_edit">手动校订</string>
+    <string name="review_progress">正在校订文字稿 · %1$d/%2$d</string>
+    <string name="review_done">校订检查完成 · 可查看建议</string>
+    <string name="review_accept">接受并记为会话术语：%1$s → %2$s</string>
+    <string name="review_undo">撤销：%1$s → %2$s</string>
+    <string name="review_glossary">本场术语</string>
+    <string name="review_terms_hint">每行一个已确认术语，可添加或移除。</string>
+    <string name="review_requires_text">请先生成这份录音的离线文字稿。</string>
+    <string name="review_auto_now">自动校订这份文字稿</string>
+    <string name="review_auto_disable">关闭转写完成后自动校订</string>
+    <string name="review_auto_enable">开启转写完成后自动校订</string>
+    <string name="review_auto_badge">已自动校订</string>
+    <string name="review_accept_only">接受：%1$s → %2$s</string>
+</resources>

@@ -21,6 +21,9 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.PhoneRecordingService
 import dev.koememo.phone.R
+import dev.koememo.phone.transcription.presentation.pickTranscriptionBatch
+import dev.koememo.phone.transcription.presentation.showTranscriptionQueue
+import dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue
 import dev.koememo.phone.SyncService
 import dev.koememo.phone.TranscriptionActivity
 import dev.koememo.phone.bootstrap.PhoneInference
@@ -46,13 +49,15 @@ import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
 import dev.koememo.phone.transcription.application.InferenceCapability
 import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
+import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import dev.koememo.phone.transcription.infrastructure.CaptionJournal
 import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.importModel
 import dev.koememo.phone.transcription.presentation.LiveCaptionPreview
 import dev.koememo.phone.transcription.presentation.LiveRecordingDock
-import dev.koememo.phone.transcription.presentation.showCaptionSheet
 import dev.koememo.sync.ContextWindow
 import dev.koememo.sync.MarkPosition
 import dev.koememo.sync.PlaybackSpan
@@ -190,11 +195,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
                 content.addView(this)
             }
+            entry(R.string.transcript, R.drawable.ic_transcript) { openTranscript(dir) }
             if (dir.isPhoneSession() && File(dir, CaptionJournal.FILE).isFile) {
-                entry(R.string.live_title, R.drawable.ic_transcript) { showLiveTranscript(dir) }
                 captionPreview = LiveCaptionPreview(this).also(content::addView)
-                entry(R.string.offline_transcript, R.drawable.ic_transcript) { openTranscript(dir) }
-            } else entry(R.string.transcript, R.drawable.ic_transcript) { openTranscript(dir) }
+            }
             entry(R.string.dual_timeline, R.drawable.ic_align) { showAlignedSources() }
             if (!dir.isPhoneSession()) {
                 entry(R.string.session_marks, R.drawable.ic_marker) { showMarks(dir) }
@@ -208,8 +212,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         if (dir == null) {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (RecordingSyncService.running) pauseSync() else startSync() }
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
+            toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown.filter { it.hasAudio }.map { it.file }) }
+            toolbar.action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             toolbar.action(getString(R.string.experimental)) {
-                showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null)
+                showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)
             }
             val dock = LiveRecordingDock(this)
             capturePanel = dock
@@ -232,9 +238,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 minimumHeight = dp(48)
                 setPaddingRelative(dp(12), 0, dp(4), 0)
                 setOnClickListener {
-                    if (isChecked && !LiveModel.installed(this@RecordingLibraryActivity)) {
+                    if (isChecked && !LiveAsrEngine.installed(this@RecordingLibraryActivity)) {
                         isChecked = false
-                        LiveModelDownload.enqueue(this@RecordingLibraryActivity)
+                        if (LiveAsrEngine.selected(this@RecordingLibraryActivity) == null) LiveModelDownload.enqueue(this@RecordingLibraryActivity)
+                        else message(getString(R.string.live_model_missing))
                     } else captureState.edit().putBoolean(LiveModel.ENABLED, isChecked).apply()
                 }
             }
@@ -333,6 +340,21 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
 
     private fun orderLabel() = if (orderByGroup) "按录制轮次 ▾" else "最近存入 ▾"
+    private fun chooseLiveModel() {
+        val capabilities = PhoneInference.capabilities(this)
+        val installed = AsrChoice.choices.filter {
+            it.family != AsrFamily.SENSE && capabilities.offers(it.processor.capability) && LiveAsrEngine.installed(this, it)
+        }
+        val choices = listOf("X-ASR") + installed.map { it.label }
+        val selected = LiveAsrEngine.selected(this)
+        MaterialAlertDialogBuilder(this).setTitle(R.string.live_model_choice)
+            .setSingleChoiceItems(choices.toTypedArray(), installed.indexOf(selected) + 1) { dialog, index ->
+                LiveAsrEngine.select(this, installed.getOrNull(index - 1))
+                renderCapture()
+                dialog.dismiss()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private fun chooseLiveEncoder() {
         if (importingLiveModel) return
         if (!LiveModel.installed(this)) {
@@ -364,7 +386,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         recordAction.setIconResource(if (active) R.drawable.ic_stop_record else R.drawable.ic_mic)
         recordAction.text = if (active) getString(R.string.stop_save) else getString(R.string.record_phone)
         liveSwitch.isEnabled = !active && !importingLiveModel && download?.state?.isFinished != false
-        liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveModel.installed(this)
+        liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveAsrEngine.installed(this)
         capturePanel?.recordingState(liveSwitch.isChecked, active)
         val savedState = captureState.getString("state", null)
         val playable = !active && captureState.contains(PhoneCaptureService.PLAYABLE_SESSION)
@@ -476,6 +498,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (isFinishing) return
+        TranscriptionQueue.reconcile(this)
         player.resumeUpdates()
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         if (directory == null) {
@@ -541,8 +564,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 val rows = if (dir == null) {
                     root.walkTopDown().filter { it.isAudioSegment() || it.name == SyncCatalogFile.FILE }
                         .groupBy { it.parentFile!! }.map { (session, files) ->
-                            val availability = getString(if (files.any { it.name != SyncCatalogFile.FILE }) R.string.available_audio else R.string.await_audio)
-                            sessionRow(session, "${sourceName(session)} · $availability", resources.configuration.locales[0], recordingNames.get(session))
+                            val hasAudio = files.any { it.name != SyncCatalogFile.FILE }
+                            val availability = getString(if (hasAudio) R.string.available_audio else R.string.await_audio)
+                            sessionRow(session, "${sourceName(session)} · $availability", resources.configuration.locales[0], recordingNames.get(session)).copy(hasAudio = hasAudio)
                         }
                         .sortedWith(compareByDescending<BrowserRow> { it.keywords }.thenBy { it.file.path })
                 } else {
@@ -671,21 +695,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         startActivity(Intent(this, TranscriptionActivity::class.java).putExtra("path", target.path))
     }
 
-    private fun showLiveTranscript(dir: File) {
-        io.execute {
-            val result = runCatching { CaptionJournal(dir).read() to directoryTimeline(dir).singleOrNull() }
-            runOnUiThread {
-                if (isDestroyed || isFinishing) return@runOnUiThread
-                val (lines, run) = result.getOrElse { message(getString(R.string.live_read_error)); return@runOnUiThread }
-                showCaptionSheet(this, lines) { line ->
-                    playCaption(dir, run, line)
-                }
-            }
-        }
-    }
-
     private fun playCaption(dir: File, run: RunTimeline?, line: LiveLine) {
-        val position = run?.takeIf { it.rate == LiveTranscription.RATE }?.locateFrame(line.start)
+        val position = run?.let { it.locateFrame(line.start * it.rate / LiveTranscription.RATE) }
         if (position is MarkPosition.Audio) playVerified(File(dir, position.file), position.offsetMs, null, position.hash)
         else message(getString(R.string.live_audio_missing))
     }

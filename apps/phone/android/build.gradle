@@ -27,20 +27,14 @@ android.sourceSets.main.java.srcDir rootProject.file('../../../packages/android/
 
 dependencies { implementation 'com.k2fsa:sherpa-onnx:1.12.20@aar' }
 
-// The worker and its accelerator libraries ship in the signed APK. Only weights are imported at runtime.
-def asrBuild = layout.buildDirectory.dir('generated/asr')
-def asrScript = rootProject.file('../../../tools/asr/build_android.py')
-def buildAsr = tasks.register('buildPhoneAsr', Exec) {
-    inputs.files(asrScript, fileTree('src/main/cpp'))
-    outputs.dir(asrBuild)
-    def ndk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(
-            new File(android.sdkDirectory, 'ndk/27.2.12479018').absolutePath)
-    inputs.property('ndkPath', ndk)
-    commandLine (System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3'), asrScript, '--ndk', ndk.get(), '--output', asrBuild.get().asFile,
-            '--cache', new File(gradle.gradleUserHomeDir, 'caches/koememo-asr')
+dependencies { implementation project(':streaming-asr') }
+def sdk = project(':streaming-asr')
+def extraJni = tasks.register('preparePhoneJni', Sync) {
+    dependsOn(':streaming-asr:buildPhoneAsr')
+    from(sdk.layout.buildDirectory.dir('generated/asr/jni')) { exclude '**/libkoe_asr_cpu.so', '**/libkoe_portable_*.so' }
+    into(layout.buildDirectory.dir('generated/phone-jni'))
 }
-android.sourceSets.main.jniLibs.srcDir(asrBuild.map { it.dir('jni') })
-android.sourceSets.main.assets.srcDir(asrBuild.map { it.dir('assets') })
+android.sourceSets.main.jniLibs.srcDir(extraJni.map { it.destinationDir })
 android.packaging.jniLibs.useLegacyPackaging = true
 android.packaging.jniLibs.keepDebugSymbols += '**/libggml-htp-*.so'
-tasks.named('preBuild').configure { dependsOn(buildAsr) }
+tasks.named('preBuild').configure { dependsOn(extraJni) }

@@ -1,16 +1,12 @@
 package dev.koememo.phone.transcription.infrastructure.offline
 
-import android.app.job.JobInfo
 import android.app.job.JobParameters
-import android.app.job.JobScheduler
 import android.app.job.JobService
-import android.content.ComponentName
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.PersistableBundle
+import dev.koememo.phone.transcription.application.AsrLanes
 import dev.koememo.phone.R
-import dev.koememo.phone.TranscriptionJob
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.phone.transcription.infrastructure.InferenceMetrics
@@ -19,118 +15,157 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** One explicit phone task at a time. The scheduler owns retries, the checkpoint owns completed windows. */
+/** One resumable task per recording. Each native recognizer belongs to one worker. */
 abstract class OfflineTranscriptionJob : JobService() {
+    private class ModelOpenFailure(cause: Exception) : Exception(cause.localizedMessage, cause)
     private val main = Handler(Looper.getMainLooper())
-    private var execution: AtomicBoolean? = null
-    private var executionId: String? = null
+
 
     override fun onStartJob(params: JobParameters): Boolean {
         val scope = params.extras.getString(SCOPE) ?: return false
         val choice = AsrChoice.from(params.extras.getString("engine"))
         val id = params.extras.getString("id") ?: return false
-        if (prefs(this).getString("request", null) != id) return false
-        execution?.set(true)
+        TranscriptionQueue.reconcile(this)
+        if (TranscriptionQueue.plan(this, TranscriptionQueue.tasks(this)).none { it.token == id }) return false
         val cancelled = AtomicBoolean()
-        execution = cancelled
-        executionId = id
-        executor.execute {
-            var recognizer: PhoneRecognizer? = null
-            var current: File? = null
-            val metrics = if (PhoneExperiments.inferenceMetrics(this))
-                InferenceMetrics(this, choice.key, java.util.UUID.randomUUID().toString()) else null
-            metrics?.record("start")
-            fun publish(message: String?, file: File? = null) {
-                main.post {
-                    if (execution === cancelled && prefs(this).getString("request", null) == id) {
-                        if (message != null) record(this, scope, message, choice)
-                        notifyChange(file)
-                    }
-                }
-            }
-            val message = try {
-                val target = File(scope)
-                val directory = if (target.isDirectory) target else requireNotNull(target.parentFile)
-                val clips = loadAudioSession(directory, target.takeUnless { it == directory }).clips
-                check(clips.isNotEmpty()) { "没有已同步的音频" }
-                val failures = mutableListOf<String>()
-                for ((index, clip) in clips.withIndex()) {
-                    if (cancelled.get()) throw CancellationException()
-                    current = clip.file
-                    val transcript = LocalTranscription(this, clip, choice)
-                    val data = try {
-                        check(!clip.hashMismatch) { "音频校验失败，请重新同步" }
-                        transcript.snapshot()
-                    } catch (e: Exception) {
-                        failures.add("${clip.file.name} · ${e.localizedMessage}")
-                        continue
-                    }
-                    if (data.optBoolean("complete")) continue
-                    publish("正在转写 ${index + 1}/${clips.size} · ${clip.file.name}")
-                    val engine = recognizer ?: openRecognizer(this, choice).also { recognizer = it }
-                    try { transcript.run(data, engine, cancelled::get) { publish(null, clip.file) } }
-                    catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { failures.add("${clip.file.name} · ${e.localizedMessage}") }
-                    publish(null, clip.file)
-                }
-                if (failures.isEmpty()) "本次录音转写完成"
-                else "完成 ${clips.size - failures.size}/${clips.size} 段，首个失败片段：${failures.first()}"
-            } catch (_: CancellationException) { null }
-            catch (e: Exception) { "转写中断 · ${current?.name.orEmpty()} ${e.localizedMessage.orEmpty()}" }
-            catch (_: LinkageError) { "设备无法加载识别运行库" }
-            finally {
-                try { recognizer?.close() } finally { metrics?.record(if (cancelled.get()) "interrupted" else "end") }
-            }
+        executing.put(id, cancelled)?.set(true)
+        notifyChange(null)
+        executor.execute { AsrLanes.offline { transcribe(params, id, scope, choice, cancelled) } }
+        return true
+    }
+
+    private fun transcribe(params: JobParameters, id: String, scope: String, choice: AsrChoice, cancelled: AtomicBoolean) {
+
+        var recognizer: PhoneRecognizer? = null
+        var current: File? = null
+        var memoryPressure = false
+        var transcribed = false
+        val metrics = if (PhoneExperiments.inferenceMetrics(this))
+            InferenceMetrics(this, choice.key, java.util.UUID.randomUUID().toString()) else null
+        metrics?.record("start")
+        fun publish(message: String?, file: File? = null) {
             main.post {
-                if (execution === cancelled) {
-                    execution = null
-                    executionId = null
-                    if (prefs(this).getString("request", null) == id) {
-                        prefs(this).edit().remove("request").apply()
-                        if (message != null) record(this, scope, message, choice)
-                    }
-                    jobFinished(params, false)
-                    notifyChange(null)
+                if (executing[id] === cancelled && !cancelled.get()) {
+                    if (message != null) record(this, scope, message, choice)
+                    notifyChange(file)
                 }
             }
         }
-        return true
+        val message = try {
+            if (cancelled.get()) throw CancellationException()
+            val target = File(scope)
+            val directory = if (target.isDirectory) target else requireNotNull(target.parentFile)
+            val clips = loadAudioSession(directory, target.takeUnless { it == directory }).clips
+            check(clips.isNotEmpty()) { "没有已同步的音频" }
+            val failures = mutableListOf<String>()
+            var previousContext: AcousticContext? = null
+            for ((index, clip) in clips.withIndex()) {
+                if (cancelled.get()) throw CancellationException()
+                val inherited = previousContext
+                previousContext = null
+                current = clip.file
+                // Identical audio hashes can occur in two different recordings.
+                val lock = clipLocks[(clip.hash.hashCode() and Int.MAX_VALUE) % clipLocks.size]
+                synchronized(lock) {
+                    if (cancelled.get()) throw CancellationException()
+                    try {
+                        check(!clip.hashMismatch) { "音频校验失败，请重新同步" }
+                        val transcript = LocalTranscription(this, clip, choice)
+                        val data = transcript.snapshot()
+                        if (!data.optBoolean("complete")) {
+                            publish("正在转写 ${index + 1}/${clips.size} · ${clip.file.name}")
+                            val engine = recognizer ?: load(choice, cancelled).also { recognizer = it }
+                            val prior = clips.getOrNull(index - 1)
+                            val context = if (prior != null && contiguousFiles(prior, clip) && data.getJSONArray("windows").length() == 0) {
+                                inherited ?: restoreContext(prior, choice, PhoneExperiments.distantSpeech(this), cancelled)
+                            } else null
+                            previousContext = transcript.run(data, engine, cancelled::get, context) { publish(null, clip.file) }
+                            transcribed = true
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: ModelOpenFailure) { throw e }
+                    catch (e: Exception) { failures.add("${clip.file.name} · ${e.localizedMessage}") }
+                }
+                publish(null, clip.file)
+            }
+            if (failures.isEmpty()) {
+                val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory)
+                if (transcribed && !cancelled.get() && speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
+                if (transcribed && !cancelled.get()) dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker.afterTranscription(this, target, choice)
+                "本次录音转写完成"
+            }
+            else "完成 ${clips.size - failures.size}/${clips.size} 段，首个失败片段：${failures.first()}"
+        } catch (_: CancellationException) { null }
+        catch (e: ModelOpenFailure) {
+            memoryPressure = e.cause is dev.koememo.phone.transcription.infrastructure.InsufficientModelMemory
+            e.localizedMessage ?: "模型启动失败"
+        }
+        catch (e: Exception) { "转写中断 · ${current?.name.orEmpty()} ${e.localizedMessage.orEmpty()}" }
+        catch (_: LinkageError) { "设备无法加载识别运行库" }
+        finally {
+            try { recognizer?.close() } finally { metrics?.record(if (cancelled.get()) "interrupted" else "end") }
+        }
+        main.post {
+            if (executing[id] === cancelled) {
+                executing.remove(id)
+                val retry = !cancelled.get() && memoryPressure && (executing.isNotEmpty() || AsrLanes.offlineCapacity < 2)
+                jobFinished(params, retry)
+                if (retry) {
+                    record(this, scope, message.orEmpty(), choice)
+                } else if (!cancelled.get()) {
+                    if (message != null) record(this, scope, message, choice)
+                    TranscriptionQueue.remove(this, id)
+                } else TranscriptionQueue.reconcile(this)
+                notifyChange(null)
+            }
+        }
+    }
+
+    private fun restoreContext(prior: dev.koememo.phone.sessions.domain.SessionClip, choice: AsrChoice,
+                               enhanced: Boolean, cancelled: AtomicBoolean): AcousticContext? {
+        return try {
+            val previous = LocalTranscription(this, prior, choice).snapshot()
+            if (!previous.optBoolean("complete") || previous.optBoolean(PhoneExperiments.DISTANT_SPEECH) != enhanced) return null
+            savedContext(prior, previous, enhanced, cancelled::get)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            android.util.Log.w("KoeMemoASR", "Previous clip context unavailable: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    private fun load(choice: AsrChoice, cancelled: AtomicBoolean): PhoneRecognizer = synchronized(modelLoad) {
+        if (cancelled.get()) throw CancellationException()
+        try { openRecognizer(this, choice) } catch (e: Exception) { throw ModelOpenFailure(e) }
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
         val id = params.extras.getString("id") ?: return false
-        if (executionId != id) return false
-        execution?.set(true)
-        execution = null
-        executionId = null
+        executing.remove(id)?.set(true)
         val scope = params.extras.getString(SCOPE) ?: return false
-        // cancel() can race with onStopJob. Only retry the same, still requested task.
-        val retry = prefs(this).getString("request", null) == id
+        val retry = TranscriptionQueue.plan(this, TranscriptionQueue.tasks(this)).any { it.token == id }
         if (retry) record(this, scope, "系统暂缓，等待继续", AsrChoice.from(params.extras.getString("engine")))
         notifyChange(null)
         return retry
     }
 
     companion object {
-        private const val ID = 42017
+        private val executing = mutableMapOf<String, AtomicBoolean>()
+        private val modelLoad = Any()
+        private val clipLocks = Array(64) { Any() }
+        internal fun yieldTask(token: String?) { executing[token]?.set(true) }
+        internal fun running(token: String) = executing[token]?.get() == false
         private const val SCOPE = "scope"
-        private val executor = Executors.newSingleThreadExecutor()
+        private val executor = Executors.newFixedThreadPool(2)
         internal val listeners = mutableSetOf<(File?) -> Unit>()
-        private fun notifyChange(file: File?) = listeners.toList().forEach { it(file) }
+        internal fun notifyChange(file: File?) = listeners.toList().forEach { it(file) }
         private fun prefs(context: Context) = context.getSharedPreferences("transcription-job", Context.MODE_PRIVATE)
-        private fun scheduler(context: Context) = context.getSystemService(JobScheduler::class.java)
         fun chargingOnly(context: Context) = prefs(context).getBoolean("charging_only", false)
         fun setChargingOnly(context: Context, value: Boolean) =
             prefs(context).edit().putBoolean("charging_only", value).apply()
-        fun active(context: Context): String? {
-            val id = prefs(context).getString("request", null) ?: return null
-            val extras = scheduler(context).getPendingJob(ID)?.extras ?: return null
-            return extras.getString(SCOPE).takeIf { extras.getString("id") == id }
-        }
-        internal fun choice(context: Context, target: File): AsrChoice? {
-            if (active(context) != target.path) return null
-            return AsrChoice.from(scheduler(context).getPendingJob(ID)?.extras?.getString("engine"))
-        }
+        fun active(context: Context): String? = TranscriptionQueue.tasks(context).firstOrNull()?.path
+        internal fun choice(context: Context, target: File): AsrChoice? =
+            TranscriptionQueue.tasks(context).firstOrNull { it.covers(target.canonicalPath) }?.let { AsrChoice.from(it.engine) }
         private fun messageKey(scope: String, choice: AsrChoice) =
             if (choice == AsrChoice.legacy) "message:$scope" else "message:${choice.key}:$scope"
         internal fun status(context: Context, scope: String, choice: AsrChoice) =
@@ -142,27 +177,13 @@ abstract class OfflineTranscriptionJob : JobService() {
         }
 
         internal fun start(context: Context, target: File, choice: AsrChoice = AsrChoice.legacy) {
-            check(active(context) == null) { "已有转写任务，请等待完成或先暂停" }
-            val id = java.util.UUID.randomUUID().toString()
-            val extras = PersistableBundle().apply { putString(SCOPE, target.path); putString("id", id); putString("engine", choice.key) }
-            val onCharger = chargingOnly(context)
-            val job = JobInfo.Builder(ID, ComponentName(context, TranscriptionJob::class.java))
-                .setExtras(extras).setPersisted(true).setRequiresCharging(onCharger).setMinimumLatency(0).build()
-            check(prefs(context).edit().putString("request", id).commit()) { "无法保存任务" }
-            if (scheduler(context).schedule(job) != JobScheduler.RESULT_SUCCESS) {
-                prefs(context).edit().remove("request").apply()
-                error("系统未接受转写任务")
-            }
-            record(context, target.path, if (onCharger) "queued_charging" else "等待系统调度", choice)
-            notifyChange(null)
+            TranscriptionQueue.enqueue(context, listOf(target), choice, priority = true)
         }
 
         fun pause(context: Context, target: File) {
-            val choice = choice(context, target) ?: return
-            prefs(context).edit().remove("request").apply()
-            scheduler(context).cancel(ID)
-            record(context, target.path, "已暂停，可继续转写", choice)
-            notifyChange(null)
+            val task = TranscriptionQueue.tasks(context).firstOrNull { it.covers(target.canonicalPath) } ?: return
+            record(context, task.path, "已暂停，可继续转写", AsrChoice.from(task.engine))
+            TranscriptionQueue.remove(context, task.token)
         }
     }
 }

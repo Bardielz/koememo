@@ -79,7 +79,6 @@
     <string name="live_empty">No speech recognized</string>
     <string name="live_gap">Live transcription missed this interval. You can transcribe it from the saved audio.</string>
     <string name="live_failed">Live transcription stopped. Audio recording continues.</string>
-    <string name="live_title">Live transcript</string>
     <string name="live_replay">Live transcript · Tap a sentence to play</string>
     <string name="live_read_error">Could not read the live transcript</string>
     <string name="live_audio_missing">Audio is unavailable at this time</string>
@@ -108,7 +107,8 @@
     <string name="playback_error">Could not play audio at this position. Try again.</string>
     <string name="no_sensor_sample">No sensor samples at this time</string>
     <string name="current_clip_time">Current clip · %1$s</string>
-    <string name="offline_transcript">Offline transcript and speakers</string>
+    <string name="read_offline_text">Read offline transcript</string>
+    <string name="read_recorded_captions">Read recording-time captions</string>
     <string name="batch_schedule">Schedule new transcription jobs</string>
     <string name="batch_anytime">Run when available</string>
     <string name="batch_charging">Only while charging</string>
@@ -133,4 +133,7 @@
     <string name="live_expand">Expand live captions</string>
     <string name="live_collapse">Collapse live captions</string>
     <string name="live_ready_hint">Start a recording to see live captions here.</string>
+    <string name="live_model_choice">Model for the next live recording</string>
+    <string name="live_model_missing">Import the selected model in the transcript settings.</string>
+    <string name="asr_distant_speech">Enhance distant speech for transcription</string>
 </resources>

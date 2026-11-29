@@ -8,7 +8,6 @@ import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.speakers.domain.SpeakerProfiles
 import dev.koememo.phone.speakers.domain.SpeakerTurn
 import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
-import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import dev.koememo.sync.sha256
 import java.io.File
 import org.junit.After
@@ -36,7 +35,7 @@ class FunSpeakerTest {
     }
 
     @Test fun publicTwoSpeakerFixture() {
-        SpeakerMethod.forFamily(AsrFamily.FUN).open(context).use { engine ->
+        SpeakerMethod.FUN.open(context).use { engine ->
             fun analyze(name: String, profiles: SpeakerProfiles): List<SpeakerTurn> {
                 val file = File(examples, "$name.aac")
                 val turns = buildList {

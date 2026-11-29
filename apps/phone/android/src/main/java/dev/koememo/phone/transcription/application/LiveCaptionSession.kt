@@ -3,13 +3,18 @@ package dev.koememo.phone.transcription.application
 import dev.koememo.phone.transcription.domain.CaptionStatus
 import dev.koememo.phone.transcription.domain.LiveCaption
 import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.asr.streaming.PcmFormat
+import dev.koememo.asr.streaming.withInputFormat
+import dev.koememo.asr.streaming.AsrUpdate
+import dev.koememo.asr.streaming.PcmTranscriptStream
 import java.util.concurrent.ArrayBlockingQueue
 
 internal class LiveCaptionSession(
-    private val open: () -> StreamingDecoder,
+    private val open: ((AsrUpdate) -> Unit) -> PcmTranscriptStream,
     private val append: (LiveLine) -> Unit,
     private val publish: (LiveCaption) -> Unit,
     private val reportFailure: (Throwable) -> Unit,
+    private val input: PcmFormat = PcmFormat(RATE),
 ) : AutoCloseable {
     companion object { const val RATE = 16000 }
     private class Block(var bytes: ByteArray) {
@@ -24,13 +29,13 @@ internal class LiveCaptionSession(
     private var produced = 0L // Only the capture thread writes this; ending publishes its final value.
     // Bound the live reading window. The journal retains the entire recording.
     private var recent = emptyList<LiveLine>()
-    private val worker = Thread(::recognize, "KoeMemoLiveASR").apply { start() }
+    private val worker = Thread({ AsrLanes.live { recognize() } }, "KoeMemoLiveASR").apply { start() }
 
     /** Called on the capture thread. The recorder reuses its source buffer. */
     fun offer(bytes: ByteArray, count: Int) {
         if (failed || ending || count <= 0) return
         val start = produced
-        produced += count / 2
+        produced += count / (2 * input.channels)
         if (queue.remainingCapacity() <= 1) return
         val block = reusable.poll() ?: Block(ByteArray(count))
         if (block.bytes.size < count) block.bytes = ByteArray(count)
@@ -51,39 +56,26 @@ internal class LiveCaptionSession(
         var consumed = 0L
         try {
             publish(LiveCaption(notice = CaptionStatus.LOADING))
-            open().use { decoder ->
+            var base = 0L
+            open { update ->
+                if (update.isFinal && update.text.isNotBlank())
+                    save("sentence", base + update.startSample, base + update.endSample, update.text)
+                else publish(LiveCaption(recent, update.text))
+            }.withInputFormat(input).use { decoder ->
                 var scratch = FloatArray(0)
-                var start = 0L
-                var draft = ""
-
-                fun finalizeText() {
-                    val text = decoder.text()
-                    if (text.isNotEmpty()) save("sentence", start, consumed, text)
-                    draft = ""
-                    start = consumed
-                }
-                fun finishStream() {
-                    if (consumed > start) {
-                        // Flush acoustic right context without extending the saved recording time.
-                        decoder.accept(FloatArray(RATE * 6 / 10))
-                        decoder.finishInput()
-                        decoder.drain()
-                        finalizeText()
-                    }
-                }
                 publish(LiveCaption(notice = CaptionStatus.LISTENING))
                 while (true) {
                     val block = queue.take()
                     if (block === end) break
                     if (block.start > consumed) {
-                        finishStream()
-                        save("gap", consumed, block.start)
-                        decoder.restart()
-                        start = block.start
+                        decoder.finish()
+                        save("gap", input.captionSamples(consumed), input.captionSamples(block.start))
+                        decoder.reset()
+                        base = input.captionSamples(block.start)
                     }
-                    val frames = block.count / 2
-                    val endFrame = block.start + frames
-                    if (scratch.size != frames) scratch = FloatArray(frames)
+                    val samples = block.count / 2
+                    val endFrame = block.start + samples / input.channels
+                    if (scratch.size != samples) scratch = FloatArray(samples)
                     for (i in scratch.indices) {
                         val low = block.bytes[2 * i].toInt() and 255
                         val high = block.bytes[2 * i + 1].toInt() shl 8
@@ -93,26 +85,15 @@ internal class LiveCaptionSession(
                     reusable.offer(block)
                     decoder.accept(scratch)
                     consumed = endFrame
-                    val advanced = decoder.drain()
-                    if (decoder.endpoint()) {
-                        finalizeText()
-                        decoder.nextSentence()
-                    } else if (advanced) {
-                        val text = decoder.text()
-                        if (text != draft) {
-                            draft = text
-                            publish(LiveCaption(recent, draft))
-                        }
-                    }
                 }
-                finishStream()
-                if (produced > consumed) save("gap", consumed, produced)
+                decoder.finish()
+                if (produced > consumed) save("gap", input.captionSamples(consumed), input.captionSamples(produced))
                 if (recent.isEmpty()) publish(LiveCaption(notice = CaptionStatus.EMPTY))
             }
         } catch (e: Exception) {
-            failure(consumed, e)
+            failure(input.captionSamples(consumed), e)
         } catch (e: LinkageError) {
-            failure(consumed, e)
+            failure(input.captionSamples(consumed), e)
         }
     }
     private fun failure(at: Long, error: Throwable) {

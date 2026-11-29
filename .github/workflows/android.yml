@@ -41,7 +41,13 @@ jobs:
       - name: Build standalone watch without Google Data Layer
         run: apps/watch/wearos/gradlew -p apps/watch/wearos --no-daemon -PwearDataLayer=false :app:assembleDebug --console=plain
       - name: Build APK, unit tests and Android Lint
-        run: apps/watch/wearos/gradlew -p apps/watch/wearos --no-daemon assembleDebug testDebugUnitTest :recording:domain:test :recording:application:test lintDebug --console=plain
+        run: apps/watch/wearos/gradlew -p apps/watch/wearos --no-daemon assembleDebug :streaming-asr:assembleRelease testDebugUnitTest :recording:domain:test :recording:application:test lintDebug --console=plain
+      - name: Upload Android streaming ASR SDK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: koememo-streaming-asr
+          path: packages/android/streaming-asr/build/outputs/aar/streaming-asr-release.aar
+          if-no-files-found: error
       - name: Prepare CI APK and checksums
         run: python3 tools/build/package-ci.py
       - name: Upload CI APK
@@ -69,6 +75,8 @@ jobs:
             apps/watch/wearos/**/build/test-results/
             packages/recording/*/build/reports/
             packages/recording/*/build/test-results/
+            packages/android/streaming-asr/build/reports/
+            packages/android/streaming-asr/build/test-results/
             apps/phone/android/build/reports/
             apps/phone/android/build/test-results/
           if-no-files-found: ignore
