@@ -146,4 +146,9 @@
     <string name="transcript_model">转写模型</string>
     <string name="transcript_model_choice">转写模型 · %1$s</string>
     <string name="recorded_wording">录制时原文</string>
+    <string name="notice_recording_source">录音中 · %1$s</string>
+    <string name="notice_connecting">正在连接麦克风…</string>
+    <string name="notice_saving">正在保存录音…</string>
+    <string name="notice_full_text">查看全文</string>
+    <string name="notice_lock_captions">锁屏显示实时字幕</string>
 </resources>

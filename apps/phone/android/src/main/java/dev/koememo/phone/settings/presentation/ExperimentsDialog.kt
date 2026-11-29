@@ -6,6 +6,8 @@ import android.widget.ScrollView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import dev.koememo.phone.recording.infrastructure.PhoneCaptureService
+import dev.koememo.phone.recording.infrastructure.RecordingLiveNotification
 import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
@@ -65,6 +67,15 @@ internal fun showExperiments(activity: Activity, chooseLiveEncoder: (() -> Unit)
         encoder?.isEnabled = checked
         model?.isEnabled = checked
     }
+    val capture = activity.getSharedPreferences(PhoneCaptureService.STATE, Activity.MODE_PRIVATE)
+    column.addView(MaterialSwitch(activity).apply {
+        minimumHeight = dp(48)
+        setText(R.string.notice_lock_captions)
+        isChecked = capture.getBoolean(RecordingLiveNotification.LOCK_CAPTIONS, false)
+        setOnCheckedChangeListener { _, checked ->
+            capture.edit().putBoolean(RecordingLiveNotification.LOCK_CAPTIONS, checked).apply()
+        }
+    })
     column.addView(master)
     column.addView(distantSpeech)
     column.addView(metrics)

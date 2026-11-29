@@ -146,4 +146,9 @@
     <string name="transcript_model">Transcription model</string>
     <string name="transcript_model_choice">Transcription model · %1$s</string>
     <string name="recorded_wording">Original recording captions</string>
+    <string name="notice_recording_source">Recording · %1$s</string>
+    <string name="notice_connecting">Connecting microphone…</string>
+    <string name="notice_saving">Saving recording…</string>
+    <string name="notice_full_text">View transcript</string>
+    <string name="notice_lock_captions">Show live captions on lock screen</string>
 </resources>
