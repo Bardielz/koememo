@@ -2,6 +2,7 @@ package dev.koememo.phone.settings.presentation
 
 import android.app.Activity
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -33,6 +34,15 @@ internal fun showExperiments(activity: Activity, chooseLiveEncoder: (() -> Unit)
         isEnabled = master.isChecked
         setOnCheckedChangeListener { _, checked -> settings.edit().putBoolean("inference_metrics", checked).apply() }
     }
+    val distantSpeech = MaterialSwitch(activity).apply {
+        minimumHeight = dp(48)
+        setText(R.string.asr_distant_speech)
+        isChecked = settings.getBoolean(PhoneExperiments.DISTANT_SPEECH, false)
+        isEnabled = master.isChecked
+        setOnCheckedChangeListener { _, checked ->
+            settings.edit().putBoolean(PhoneExperiments.DISTANT_SPEECH, checked).apply()
+        }
+    }
     val encoder = chooseLiveEncoder?.let { choose ->
         MaterialButton(activity).apply {
             setText(R.string.live_encoder)
@@ -51,10 +61,12 @@ internal fun showExperiments(activity: Activity, chooseLiveEncoder: (() -> Unit)
         settings.edit().putBoolean("enabled", checked).apply()
         metrics.isEnabled = checked
         inference.isEnabled = checked
+        distantSpeech.isEnabled = checked
         encoder?.isEnabled = checked
         model?.isEnabled = checked
     }
     column.addView(master)
+    column.addView(distantSpeech)
     column.addView(metrics)
     column.addView(inference)
     if (model != null) column.addView(model)
@@ -64,5 +76,5 @@ internal fun showExperiments(activity: Activity, chooseLiveEncoder: (() -> Unit)
         setOnClickListener { showSyncHistory(activity) }
     })
     MaterialAlertDialogBuilder(activity).setTitle(R.string.experimental)
-        .setView(column).setPositiveButton(android.R.string.ok, null).show()
+        .setView(ScrollView(activity).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).show()
 }
