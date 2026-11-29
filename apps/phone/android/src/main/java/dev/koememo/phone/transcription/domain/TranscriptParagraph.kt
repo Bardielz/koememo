@@ -12,29 +12,80 @@ internal data class TranscriptLine(val clip: SessionClip, val start: Int, val en
     val confirmedText get() = edit ?: TranscriptReview.render(original, changes.filterNot { it.automatic })
 }
 
-internal fun transcriptParagraphs(lines: List<TranscriptLine>): List<List<TranscriptLine>> {
-    val result = mutableListOf<MutableList<TranscriptLine>>()
-    var length = 0
+/** Visible text may occupy part of a source window. Playback and edits retain the source identity. */
+internal data class ReadingPart(val line: TranscriptLine, val text: String)
+
+private val titlesAndInitials = Regex("""(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|e\.g|i\.e)|\b[A-Z])\.$""",
+    RegexOption.IGNORE_CASE)
+
+internal fun transcriptParagraphs(lines: List<TranscriptLine>): List<List<ReadingPart>> {
+    val paragraphs = mutableListOf<List<ReadingPart>>()
+    val turn = mutableListOf<TranscriptLine>()
     for (line in lines) {
-        val group = result.lastOrNull()
-        val prev = group?.lastOrNull()
-        val gap = when {
-            line.wall != null && prev?.until != null -> line.wall - prev.until
-            line.clip.file == prev?.clip?.file -> (line.start - prev.end).toLong()
-            else -> Long.MAX_VALUE
+        val prev = turn.lastOrNull()
+        if (prev != null && !continuesTurn(prev, line)) {
+            paragraphs.addAll(readingParagraphs(turn))
+            turn.clear()
         }
-        val voiceGap = if (prev != null && prev.clip.file == line.clip.file && prev.speechEnd != null && line.speechStart != null)
-            line.speechStart - prev.speechEnd else 0
-        val boundary = voiceGap >= 2000 || prev == null || line.speakers != prev.speakers || line.speaker != prev.speaker ||
-            line.speakers.size > 1 || gap !in -250L..1999L || length + line.text.length > 380 ||
-            (length >= 120 && prev.text.trimEnd().lastOrNull() in "。！？.!?".toList())
-        if (boundary) { result.add(mutableListOf(line)); length = 0 } else group!!.add(line)
-        length += line.text.length
+        turn.add(line)
+    }
+    if (turn.isNotEmpty()) paragraphs.addAll(readingParagraphs(turn))
+    return paragraphs
+}
+
+private fun continuesTurn(prev: TranscriptLine, line: TranscriptLine): Boolean {
+    val sameFile = line.clip.file == prev.clip.file
+    val gap = when {
+        line.wall != null && prev.until != null -> line.wall - prev.until
+        sameFile -> (line.start - prev.end).toLong()
+        else -> return false
+    }
+    val voiceGap = if (sameFile && prev.speechEnd != null && line.speechStart != null)
+        line.speechStart - prev.speechEnd else 0
+    return line.speakers == prev.speakers && line.speaker == prev.speaker &&
+        line.speakers.size <= 1 && gap in -250L..1999L && voiceGap < 2000
+}
+
+private fun readingParagraphs(turn: List<TranscriptLine>): List<List<ReadingPart>> {
+    val body = StringBuilder()
+    val ends = IntArray(turn.size)
+    for ((index, line) in turn.withIndex()) {
+        val text = line.text
+        body.append(paragraphSeparator(body, text)).append(text)
+        ends[index] = body.length
+    }
+    if (body.isEmpty()) return listOf(turn.map { ReadingPart(it, "") })
+
+    val joined = body.toString()
+    val sentences = java.text.BreakIterator.getSentenceInstance(java.util.Locale.ROOT)
+    sentences.setText(joined)
+    val result = mutableListOf<List<ReadingPart>>()
+    var start = 0
+    var lineIndex = 0
+    var end = sentences.next()
+    while (end != java.text.BreakIterator.DONE) {
+        // Wait for a sentence end once the reading target is reached, even across many ASR windows.
+        if (end == joined.length || (end - start >= 120 &&
+                !titlesAndInitials.containsMatchIn(joined.substring(maxOf(start, end - 24), end).trimEnd()))) {
+            val parts = mutableListOf<ReadingPart>()
+            while (start < end) {
+                val until = minOf(end, ends[lineIndex])
+                if (until > start) {
+                    val piece = joined.substring(start, until)
+                    // Sentence iterators may attach the separator before the next window to this sentence.
+                    if (piece.isNotBlank()) parts.add(ReadingPart(turn[lineIndex], piece))
+                }
+                start = until
+                if (start == ends[lineIndex]) lineIndex++
+            }
+            if (parts.isNotEmpty()) result.add(parts)
+        }
+        end = sentences.next()
     }
     return result
 }
 
-internal fun paragraphSeparator(left: String, right: String): String {
+internal fun paragraphSeparator(left: CharSequence, right: String): String {
     val a = left.lastOrNull() ?: return ""
     val b = right.firstOrNull() ?: return ""
     return if (a.code < 256 && b.code < 256 && !a.isWhitespace() && !b.isWhitespace() &&

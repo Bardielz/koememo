@@ -40,7 +40,9 @@ import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
 import dev.koememo.phone.speakers.infrastructure.SpeakerStore
 import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.phone.transcription.domain.TranscriptLine
-import dev.koememo.phone.transcription.domain.paragraphSeparator
+import dev.koememo.phone.transcription.domain.ReadingPart
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.R as MaterialR
 import dev.koememo.phone.transcription.domain.sourceTime
 import dev.koememo.phone.transcription.domain.transcriptParagraphs
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
@@ -91,7 +93,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var readingArea: LinearLayout
     private lateinit var rail: ParagraphRail
     private lateinit var list: ListView
-    private var shown = emptyList<List<TranscriptLine>>()
+    private var shown = emptyList<List<ReadingPart>>()
     private var animate: TranscriptLine? = null
     private val changed: (File?) -> Unit = { file ->
         if (file == null) controls()
@@ -161,8 +163,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             divider = null
             transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
             adapter = this@TranscriptActivity.adapter
-            setOnItemClickListener { _, _, index, _ -> chooseWindow(shown[index], false) }
-            setOnItemLongClickListener { _, _, index, _ -> chooseWindow(shown[index], true); true }
+            setOnItemClickListener { _, _, index, _ -> chooseWindow(shown[index].map { it.line }, false) }
+            setOnItemLongClickListener { _, _, index, _ -> chooseWindow(shown[index].map { it.line }, true); true }
             setOnTouchListener { _, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
                     val position = pointToPosition(event.x.toInt(), event.y.toInt())
@@ -170,7 +172,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     val offset = row?.getOffsetForPosition(event.x - row.left, event.y - row.top)
                     val text = row?.text as? android.text.Spanned
                     speakerHeading = text != null && offset != null && offset in 0 until
-                        (shown.getOrNull(position)?.firstOrNull()?.speaker?.length ?: 0)
+                        (shown.getOrNull(position)?.firstOrNull()?.line?.speaker?.length ?: 0)
                     touched = if (text != null && offset != null && offset in 0..text.length)
                         text.getSpans(offset, offset, TranscriptLine::class.java).lastOrNull() else null
                 }
@@ -296,7 +298,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun filter() {
         val term = search.text.toString().trim()
         shown = transcriptParagraphs(pages.values.flatMap { it.lines }).filter { paragraph ->
-            term.isEmpty() || paragraph.any { it.text.contains(term, true) || it.speaker.contains(term, true) }
+            term.isEmpty() || paragraph.any { it.text.contains(term, true) || it.line.speaker.contains(term, true) }
         }
         adapter.notifyDataSetChanged()
         rail.update(shown.size, list.firstVisiblePosition)
@@ -601,20 +603,29 @@ abstract class TranscriptActivity : AppCompatActivity() {
             }
             (row.tag as? ValueAnimator)?.cancel()
             val paragraph = shown[position]
-            val first = paragraph.first()
-            val heading = first.speaker + "　" + time(first) + if (paragraph.any { line ->
+            val first = paragraph.first().line
+            val surface = MaterialColors.getColor(row, MaterialR.attr.colorSurface)
+            val speakerId = first.speakers.singleOrNull()?.takeIf { it > 0 }
+            val background = if (speakerId == null) surface else {
+                val hue = ((speakerId * 137.508 + 84) % 360).toFloat()
+                val seed = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.65f, 0.82f))
+                val container = MaterialColors.getColorRoles(row.context, seed).accentContainer
+                androidx.core.graphics.ColorUtils.blendARGB(surface, container, 0.65f)
+            }
+            row.setBackgroundColor(background)
+            row.setTextColor(MaterialColors.getColor(row, MaterialR.attr.colorOnSurface))
+            val heading = first.speaker + "　" + time(first) + if (paragraph.any { (line, _) ->
                 line.edit == null && line.changes.any { it.accepted && it.automatic }
             }) "　" + getString(R.string.review_auto_badge) else ""
             val body = StringBuilder()
             var lastStart = 0
             val offsets = mutableListOf<Int>()
-            for (line in paragraph) {
-                body.append(paragraphSeparator(body.toString(), line.text))
+            for (part in paragraph) {
                 lastStart = body.length
                 offsets.add(lastStart)
-                body.append(line.text)
+                body.append(part.text)
             }
-            val context = paragraph.mapNotNull { it.sensorWindow?.description() }.distinct().joinToString(" · ")
+            val context = paragraph.mapNotNull { it.line.sensorWindow?.description() }.distinct().joinToString(" · ")
             fun render(text: CharSequence) = android.text.SpannableStringBuilder(heading).apply {
                 setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
                 setSpan(android.text.style.RelativeSizeSpan(0.84f), 0, length, 0)
@@ -629,10 +640,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 append("\n")
                 val base = length
                 append(text)
-                paragraph.forEachIndexed { i, line ->
+                paragraph.forEachIndexed { i, part ->
                     val from = offsets[i]
-                    val to = (from + line.text.length).coerceAtMost(text.length)
-                    if (from < to) setSpan(line, base + from, base + to, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val to = (from + part.text.length).coerceAtMost(text.length)
+                    if (from < to) setSpan(part.line, base + from, base + to, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
                 if (context.isNotBlank()) {
                     val at = length
@@ -643,7 +654,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             row.text = render(body)
             row.contentDescription = row.text.toString()
             val last = paragraph.last()
-            if (last === animate && visible) {
+            if (last.line === animate && visible && (shown.getOrNull(position + 1)?.firstOrNull()?.line !== last.line)) {
                 animate = null
                 if (ValueAnimator.areAnimatorsEnabled() && !getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
                     val breaks = BreakIterator.getCharacterInstance().apply { setText(last.text) }

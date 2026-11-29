@@ -43,6 +43,16 @@ class TranscriptReadingTest {
         if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(views(v.getChildAt(i)))
     }
 
+    @Test fun onDeviceSentenceBoundariesPreserveAQuotedCrossWindowSentence() {
+        val clip = SessionClip(File("window.aac"), "hash", null, null, false)
+        val first = TranscriptLine(clip, 0, 15000, "甲".repeat(400), null, listOf(1), "甲", null, null, null)
+        val second = first.copy(start = 15000, end = 30000, original = "说完了。”下一句。")
+        val paragraphs = dev.koememo.phone.transcription.domain.transcriptParagraphs(listOf(first, second))
+        assertEquals(listOf(first.text + "说完了。”", "下一句。"), paragraphs.map { it.joinToString("") { part -> part.text } })
+        assertSame(second, paragraphs.first().last().line)
+        assertSame(second, paragraphs.last().first().line)
+    }
+
     @Test fun railNavigatesAndFiltersSpeakerParagraphs() {
         val audio = File(ctx.filesDir, "audio").apply { mkdirs() }
         val dir = Files.createTempDirectory(audio.toPath(), "rail").toFile()
@@ -82,6 +92,9 @@ class TranscriptReadingTest {
             }
             inst.runOnMainSync {
                 assertEquals(40, list.count)
+                fun tint(i: Int) = (list.getChildAt(i).background as android.graphics.drawable.ColorDrawable).color
+                assertNotEquals(tint(0), tint(1))
+                assertEquals(tint(0), tint(2))
                 val rail = views(root).filterIsInstance<ParagraphRail>().single()
                 assertEquals(View.VISIBLE, rail.visibility)
                 assertTrue(rail.performAccessibilityAction(android.R.id.accessibilityActionSetProgress, Bundle().apply {
