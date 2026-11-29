@@ -79,7 +79,6 @@
     <string name="live_empty">本次未识别到语音</string>
     <string name="live_gap">这段实时转写未跟上，可用原音补转</string>
     <string name="live_failed">实时转写已中断，仍会保存原音</string>
-    <string name="live_title">实时文字稿</string>
     <string name="live_replay">实时文字稿 · 点一句回听</string>
     <string name="live_read_error">无法读取实时文字稿</string>
     <string name="live_audio_missing">该时间的原音尚不可用</string>
@@ -108,7 +107,8 @@
     <string name="playback_error">当前位置无法播放，可重试</string>
     <string name="no_sensor_sample">当前位置暂无传感器样本</string>
     <string name="current_clip_time">当前音频　%1$s</string>
-    <string name="offline_transcript">离线转写与发言人</string>
+    <string name="read_offline_text">查看离线转写结果</string>
+    <string name="read_recorded_captions">查看录制时字幕</string>
     <string name="batch_schedule">新转写任务的运行条件</string>
     <string name="batch_anytime">系统可用时运行</string>
     <string name="batch_charging">仅充电时运行</string>

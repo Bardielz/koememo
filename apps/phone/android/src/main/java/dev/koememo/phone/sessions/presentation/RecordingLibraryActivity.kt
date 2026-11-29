@@ -58,7 +58,6 @@ import dev.koememo.phone.transcription.infrastructure.LiveTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.importModel
 import dev.koememo.phone.transcription.presentation.LiveCaptionPreview
 import dev.koememo.phone.transcription.presentation.LiveRecordingDock
-import dev.koememo.phone.transcription.presentation.showCaptionSheet
 import dev.koememo.sync.ContextWindow
 import dev.koememo.sync.MarkPosition
 import dev.koememo.sync.PlaybackSpan
@@ -196,11 +195,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
                 content.addView(this)
             }
+            entry(R.string.transcript, R.drawable.ic_transcript) { openTranscript(dir) }
             if (dir.isPhoneSession() && File(dir, CaptionJournal.FILE).isFile) {
-                entry(R.string.live_title, R.drawable.ic_transcript) { showLiveTranscript(dir) }
                 captionPreview = LiveCaptionPreview(this).also(content::addView)
-                entry(R.string.offline_transcript, R.drawable.ic_transcript) { openTranscript(dir) }
-            } else entry(R.string.transcript, R.drawable.ic_transcript) { openTranscript(dir) }
+            }
             entry(R.string.dual_timeline, R.drawable.ic_align) { showAlignedSources() }
             if (!dir.isPhoneSession()) {
                 entry(R.string.session_marks, R.drawable.ic_marker) { showMarks(dir) }
@@ -695,19 +693,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         playRequest++
         player.pauseForNavigation()
         startActivity(Intent(this, TranscriptionActivity::class.java).putExtra("path", target.path))
-    }
-
-    private fun showLiveTranscript(dir: File) {
-        io.execute {
-            val result = runCatching { CaptionJournal(dir).read() to directoryTimeline(dir).singleOrNull() }
-            runOnUiThread {
-                if (isDestroyed || isFinishing) return@runOnUiThread
-                val (lines, run) = result.getOrElse { message(getString(R.string.live_read_error)); return@runOnUiThread }
-                showCaptionSheet(this, lines) { line ->
-                    playCaption(dir, run, line)
-                }
-            }
-        }
     }
 
     private fun playCaption(dir: File, run: RunTimeline?, line: LiveLine) {

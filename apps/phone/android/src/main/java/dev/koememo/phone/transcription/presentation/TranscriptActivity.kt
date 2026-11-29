@@ -54,6 +54,10 @@ import dev.koememo.phone.transcription.infrastructure.offline.LocalTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.OfflineTranscriptionJob
 import dev.koememo.phone.transcription.infrastructure.transcriptLines
 import dev.koememo.phone.transcription.presentation.reading.ParagraphRail
+import dev.koememo.phone.transcription.application.LiveCaptionSession
+import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.phone.transcription.infrastructure.CaptionJournal
+import dev.koememo.sync.MarkPosition
 import dev.koememo.sync.sha256
 import java.io.File
 import java.text.DateFormat
@@ -89,6 +93,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private var visible = false
     private val pages = linkedMapOf<File, Page>()
     private val adapter = Lines()
+    private val captionAdapter by lazy { RecordedCaptionsAdapter(this) }
+    private var captions = emptyList<LiveLine>()
+    private var captionReadFailed = false
+    private var preferCaptions: Boolean? = null
+    private lateinit var switchSource: MaterialButton
     private val readingSettings by lazy { getSharedPreferences("transcript-reading", MODE_PRIVATE) }
     private lateinit var readingArea: LinearLayout
     private lateinit var rail: ParagraphRail
@@ -157,16 +166,33 @@ abstract class TranscriptActivity : AppCompatActivity() {
         reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         layout.addView(speakerStatus)
         layout.addView(reviewStatus)
+        if (state?.containsKey("prefer_captions") == true) preferCaptions = state.getBoolean("prefer_captions")
+        switchSource = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            visibility = View.GONE
+            setOnClickListener {
+                preferCaptions = list.adapter !== captionAdapter
+                filter()
+                controls()
+            }
+        }
+        layout.addView(switchSource)
         player = RecordingPlayer(this)
         layout.addView(search)
         list = ListView(this).apply {
             divider = null
             transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
             adapter = this@TranscriptActivity.adapter
-            setOnItemClickListener { _, _, index, _ -> chooseWindow(shown[index].map { it.line }, false) }
-            setOnItemLongClickListener { _, _, index, _ -> chooseWindow(shown[index].map { it.line }, true); true }
+            setOnItemClickListener { _, _, index, _ ->
+                if (adapter === captionAdapter) playCaption(captionAdapter.getItem(index))
+                else chooseWindow(shown[index].map { it.line }, false)
+            }
+            setOnItemLongClickListener { _, _, index, _ ->
+                if (adapter === captionAdapter) return@setOnItemLongClickListener false
+                chooseWindow(shown[index].map { it.line }, true)
+                true
+            }
             setOnTouchListener { _, event ->
-                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                if (adapter !== captionAdapter && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
                     val position = pointToPosition(event.x.toInt(), event.y.toInt())
                     val row = getChildAt(position - firstVisiblePosition) as? TextView
                     val offset = row?.getOffsetForPosition(event.x - row.left, event.y - row.top)
@@ -240,6 +266,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
+        preferCaptions?.let { state.putBoolean("prefer_captions", it) }
         if (::search.isInitialized) state.putString("query", search.text.toString())
     }
 
@@ -265,6 +292,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
         io.execute {
             try {
                 val directory = if (target.isDirectory) target else target.parentFile!!
+                val live: Result<List<LiveLine>>? = if (changedFile == null && target.isDirectory) runCatching {
+                    if (File(target, CaptionJournal.FILE).isFile) CaptionJournal(target).read() else emptyList()
+                } else null
                 val session = if (changedFile == null) {
                     val speakers = SpeakerStore(this, directory, sessionSpeakers.method())
                     speakerData = speakers.analysis()
@@ -280,6 +310,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     if (selectedModel != choice) return@ui
                     val previousSize = pages[changedFile]?.lines?.size ?: 0
                     val redraw = changedFile == null || result.any { (file, page) -> pages[file]?.lines != page.lines }
+                    if (live != null) {
+                        captions = live.getOrDefault(emptyList())
+                        captionReadFailed = live.isFailure
+                    }
                     if (changedFile == null) pages.clear()
                     pages.putAll(result)
                     if (changedFile != null) animate = pages[changedFile]?.lines?.takeIf { it.size > previousSize }?.lastOrNull()
@@ -297,9 +331,22 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     private fun filter() {
         val term = search.text.toString().trim()
-        shown = transcriptParagraphs(pages.values.flatMap { it.lines }).filter { paragraph ->
+        val offline = pages.values.flatMap { it.lines }
+        val hasOffline = offline.any { it.text.isNotBlank() }
+        val useCaptions = captions.isNotEmpty() && (!hasOffline || preferCaptions == true)
+        if (ready && preferCaptions == null && (useCaptions || hasOffline)) preferCaptions = useCaptions
+        switchSource.visibility = if (captions.isNotEmpty() && hasOffline) View.VISIBLE else View.GONE
+        switchSource.setText(if (useCaptions) R.string.read_offline_text else R.string.read_recorded_captions)
+        if (useCaptions) {
+            captionAdapter.lines = if (term.isEmpty()) captions else captions.filter { it.label(this).contains(term, true) }
+            if (list.adapter !== captionAdapter) list.adapter = captionAdapter
+            rail.update(captionAdapter.count, list.firstVisiblePosition)
+            return
+        }
+        shown = transcriptParagraphs(offline).filter { paragraph ->
             term.isEmpty() || paragraph.any { it.text.contains(term, true) || it.line.speaker.contains(term, true) }
         }
+        if (list.adapter !== adapter) list.adapter = adapter
         adapter.notifyDataSetChanged()
         rail.update(shown.size, list.firstVisiblePosition)
     }
@@ -361,13 +408,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         val progress = when {
             !ready -> "正在读取录音…"
+            list.adapter === captionAdapter -> getString(R.string.live_replay)
             pages.isEmpty() -> "等待音频同步"
             target.isDirectory && !complete -> "完整转写进度 ${100L * pages.values.count { it.complete } / pages.size}% · 点文字回听，长按校订"
             else -> "点文字回听，长按校订"
         }
         status.text = listOfNotNull((if (mine && detail.startsWith("正在转写")) "正在转写" else detail).takeIf { it.isNotEmpty() },
             pages.values.firstNotNullOfOrNull { it.error }?.let { "读取失败 · $it" },
-            progress).joinToString("\n")
+            getString(R.string.live_read_error).takeIf { captionReadFailed }, progress).joinToString("\n")
     }
     private val backends by lazy { PhoneInference.capabilities(this) }
 
@@ -430,13 +478,25 @@ abstract class TranscriptActivity : AppCompatActivity() {
             ui { importing = false; controls(); status.text = resultText }
         }
     }
-    private fun play(line: TranscriptLine) {
+    private fun playCaption(line: LiveLine) {
         io.execute {
-            val valid = runCatching { !line.clip.hashMismatch && line.clip.file.sha256() == line.clip.hash }.getOrDefault(false)
-            ui {
-                if (valid) player.play(line.clip.file, line.start, line.clip.span, "这段原话")
-                else status.text = "原音缺失或校验失败，请重新同步"
-            }
+            val run = catalog?.runs?.singleOrNull()
+            val audio = run?.locateFrame(line.start * run.rate / LiveCaptionSession.RATE) as? MarkPosition.Audio
+            val clip = catalog?.clips?.firstOrNull { it.file.name == audio?.file && it.hash == audio.hash }
+            if (audio != null && clip != null) playVerified(clip, audio.offsetMs)
+            else ui { status.setText(R.string.live_audio_missing) }
+        }
+    }
+
+    private fun play(line: TranscriptLine) {
+        io.execute { playVerified(line.clip, line.start) }
+    }
+
+    private fun playVerified(clip: SessionClip, offset: Int) {
+        val valid = runCatching { !clip.hashMismatch && clip.file.sha256() == clip.hash }.getOrDefault(false)
+        ui {
+            if (valid) player.play(clip.file, offset, clip.span, "这段原话")
+            else status.text = "原音缺失或校验失败，请重新同步"
         }
     }
     private fun speakerMenu() {
