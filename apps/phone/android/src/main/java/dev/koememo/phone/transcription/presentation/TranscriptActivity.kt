@@ -44,7 +44,6 @@ import dev.koememo.phone.transcription.domain.ReadingPart
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.R as MaterialR
 import dev.koememo.phone.transcription.domain.sourceTime
-import dev.koememo.phone.transcription.domain.transcriptParagraphs
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptModel
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
@@ -56,7 +55,16 @@ import dev.koememo.phone.transcription.infrastructure.transcriptLines
 import dev.koememo.phone.transcription.presentation.reading.ParagraphRail
 import dev.koememo.phone.transcription.application.LiveCaptionSession
 import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.phone.transcription.domain.CaptionAudio
+import dev.koememo.phone.transcription.domain.CaptionClock
+import dev.koememo.phone.transcription.domain.SavedCaption
+import dev.koememo.phone.transcription.domain.ManuscriptRow
+import dev.koememo.phone.transcription.domain.MediaRange
+import dev.koememo.phone.transcription.domain.manuscriptRows
+import dev.koememo.phone.transcription.infrastructure.CaptionNotes
+import dev.koememo.phone.transcription.infrastructure.offline.repairCaptionGap
 import dev.koememo.phone.transcription.infrastructure.CaptionJournal
+import dev.koememo.sync.RunTimeline
 import dev.koememo.sync.MarkPosition
 import dev.koememo.sync.sha256
 import java.io.File
@@ -75,7 +83,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var target: File
     private lateinit var status: TextView
     private lateinit var action: Button
-    private lateinit var modelAction: Button
+    private lateinit var originalCaptions: android.view.MenuItem
+    private lateinit var modelAction: android.view.MenuItem
     private var choice = AsrChoice.legacy
     private val modelSettings by lazy { getSharedPreferences("asr-model", MODE_PRIVATE) }
     private lateinit var search: EditText
@@ -93,23 +102,26 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private var visible = false
     private val pages = linkedMapOf<File, Page>()
     private val adapter = Lines()
-    private val captionAdapter by lazy { RecordedCaptionsAdapter(this) }
-    private var captions = emptyList<LiveLine>()
+    private var captions = emptyList<SavedCaption>()
+    private var clockRun: RunTimeline? = null
+    private val repairWorker = Executors.newSingleThreadExecutor()
+    private var pendingGap: String? = null
+    private var repairing = false
     private var captionReadFailed = false
-    private var preferCaptions: Boolean? = null
-    private lateinit var switchSource: MaterialButton
     private val readingSettings by lazy { getSharedPreferences("transcript-reading", MODE_PRIVATE) }
     private lateinit var readingArea: LinearLayout
     private lateinit var rail: ParagraphRail
     private lateinit var list: ListView
-    private var shown = emptyList<List<ReadingPart>>()
+    private var manuscript = emptyList<ManuscriptRow>()
+    private var shown = emptyList<ManuscriptRow>()
     private var animate: TranscriptLine? = null
     private val changed: (File?) -> Unit = { file ->
         if (file == null) controls()
         else if ((target.isDirectory && file.parentFile == target) || target == file) load(file)
     }
 
-    private data class Page(val complete: Boolean, val lines: List<TranscriptLine>, val error: String? = null)
+    private data class Page(val complete: Boolean, val lines: List<TranscriptLine>, val error: String? = null,
+                            val processed: List<MediaRange> = emptyList(), val speech: List<MediaRange> = emptyList())
     private var touched: TranscriptLine? = null
     private val clock = DateFormat.getTimeInstance(DateFormat.MEDIUM)
     private fun time(line: TranscriptLine) = line.wall?.let { clock.format(Date(it)) } ?: sourceTime(line.start)
@@ -121,6 +133,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val root = File(filesDir, "audio").canonicalFile
         if (directory == null || directory == root || !directory.toPath().startsWith(root.toPath()) ||
             !(target.isDirectory || target.isAudioSegment())) { finish(); return }
+        pendingGap = state?.getString("pending_gap")
         sessionSpeakers = SessionSpeakers(this, directory)
         choice = OfflineTranscriptionJob.choice(this, target) ?: AsrChoice.from(modelSettings.getString("selected", null))
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusableInTouchMode = true }
@@ -131,6 +144,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
         layout.addView(navigationBar(if (target.isDirectory) "整场文字稿" else "本段文字稿", back = true).apply {
             subtitle = if (target.isDirectory) RecordingNames(this@TranscriptActivity).get(target)
                 ?: sessionTitle(target, resources.configuration.locales[0]) else target.name
+            originalCaptions = action(getString(R.string.recorded_wording)) { showRecordedWording() }
+            originalCaptions.isVisible = false
+            modelAction = action(getString(R.string.transcript_model)) { selectModel() }
             action("段落导航位置") { chooseRailSide() }
             action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             action(getString(R.string.batch_schedule)) {
@@ -154,10 +170,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (PhoneExperiments.enabled(this@TranscriptActivity))
                 action(getString(R.string.review_menu)) { reviewMenu() }
         })
-        modelAction = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-            setOnClickListener { selectModel() }
-        }
-        layout.addView(modelAction)
         status = TextView(this).apply { setPadding(dp(16), dp(4), dp(16), dp(4)) }
         action = MaterialButton(this).apply { setOnClickListener { onTranscriptionAction() } }
         search = EditText(this).apply { setSingleLine(); hint = "搜索文字稿"; setText(state?.getString("query").orEmpty()) }
@@ -166,16 +178,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
         reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         layout.addView(speakerStatus)
         layout.addView(reviewStatus)
-        if (state?.containsKey("prefer_captions") == true) preferCaptions = state.getBoolean("prefer_captions")
-        switchSource = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-            visibility = View.GONE
-            setOnClickListener {
-                preferCaptions = list.adapter !== captionAdapter
-                filter()
-                controls()
-            }
-        }
-        layout.addView(switchSource)
         player = RecordingPlayer(this)
         layout.addView(search)
         list = ListView(this).apply {
@@ -183,22 +185,28 @@ abstract class TranscriptActivity : AppCompatActivity() {
             transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
             adapter = this@TranscriptActivity.adapter
             setOnItemClickListener { _, _, index, _ ->
-                if (adapter === captionAdapter) playCaption(captionAdapter.getItem(index))
-                else chooseWindow(shown[index].map { it.line }, false)
+                when (val item = shown[index]) {
+                    is ManuscriptRow.Caption -> if (item.value.line.kind == "gap" && item.value.repair == null)
+                        gapMenu(item.value) else playCaption(item.value.line)
+                    is ManuscriptRow.Paragraph -> chooseWindow(item.parts.map { it.line }, false)
+                }
             }
             setOnItemLongClickListener { _, _, index, _ ->
-                if (adapter === captionAdapter) return@setOnItemLongClickListener false
-                chooseWindow(shown[index].map { it.line }, true)
+                when (val item = shown[index]) {
+                    is ManuscriptRow.Caption -> if (item.value.line.kind == "sentence" || item.value.repair != null)
+                        editCaption(item.value) else gapMenu(item.value)
+                    is ManuscriptRow.Paragraph -> chooseWindow(item.parts.map { it.line }, true)
+                }
                 true
             }
             setOnTouchListener { _, event ->
-                if (adapter !== captionAdapter && event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
                     val position = pointToPosition(event.x.toInt(), event.y.toInt())
                     val row = getChildAt(position - firstVisiblePosition) as? TextView
                     val offset = row?.getOffsetForPosition(event.x - row.left, event.y - row.top)
                     val text = row?.text as? android.text.Spanned
                     speakerHeading = text != null && offset != null && offset in 0 until
-                        (shown.getOrNull(position)?.firstOrNull()?.line?.speaker?.length ?: 0)
+                        ((shown.getOrNull(position) as? ManuscriptRow.Paragraph)?.parts?.firstOrNull()?.line?.speaker?.length ?: 0)
                     touched = if (text != null && offset != null && offset in 0..text.length)
                         text.getSpans(offset, offset, TranscriptLine::class.java).lastOrNull() else null
                 }
@@ -260,13 +268,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
         super.onStop()
     }
     override fun onDestroy() {
+        repairWorker.shutdownNow()
         io.shutdownNow()
         if (::player.isInitialized) player.release()
         super.onDestroy()
     }
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
-        preferCaptions?.let { state.putBoolean("prefer_captions", it) }
+        state.putString("pending_gap", pendingGap)
         if (::search.isInitialized) state.putString("query", search.text.toString())
     }
 
@@ -289,18 +298,35 @@ abstract class TranscriptActivity : AppCompatActivity() {
 
     private fun load(changedFile: File? = null) {
         val selectedModel = choice
+        val previewCaptions = !ready && captions.isEmpty() && target.isDirectory && changedFile == null
         io.execute {
             try {
                 val directory = if (target.isDirectory) target else target.parentFile!!
-                val live: Result<List<LiveLine>>? = if (changedFile == null && target.isDirectory) runCatching {
+                val journal: Result<List<LiveLine>>? = if (changedFile == null && target.isDirectory) runCatching {
                     if (File(target, CaptionJournal.FILE).isFile) CaptionJournal(target).read() else emptyList()
                 } else null
+                val captured = journal?.getOrNull().orEmpty()
+                if (previewCaptions && captured.isNotEmpty()) {
+                    val notes = CaptionNotes(target).read()
+                    val preview = captured.map { line ->
+                        val edit = notes.optJSONObject(CaptionNotes.key(line))?.opt("edit") as? String
+                        SavedCaption(line, emptyList(), edit, null, "")
+                    }
+                    ui {
+                        if (!ready && selectedModel == choice && captions.isEmpty()) {
+                            captions = preview
+                            rebuild()
+                            controls()
+                        }
+                    }
+                }
                 val session = if (changedFile == null) {
                     val speakers = SpeakerStore(this, directory, sessionSpeakers.method())
                     speakerData = speakers.analysis()
                     speakerNames = speakers.names()
                     loadAudioSession(directory, target.takeUnless { it == directory }).also { catalog = it }
                 } else catalog ?: return@execute
+                val live = journal?.mapCatching { readCaptions(session, it) }
                 val changedHash = session.clips.firstOrNull { it.file == changedFile }?.hash
                 val selected = session.clips.filter { (target == directory || it.file == target) &&
                     (changedFile == null || it.hash == changedHash) }
@@ -309,7 +335,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 ui {
                     if (selectedModel != choice) return@ui
                     val previousSize = pages[changedFile]?.lines?.size ?: 0
-                    val redraw = changedFile == null || result.any { (file, page) -> pages[file]?.lines != page.lines }
+                    val redraw = changedFile == null || result.any { (file, page) -> pages[file] != page }
+                    clockRun = session.runs.singleOrNull()
                     if (live != null) {
                         captions = live.getOrDefault(emptyList())
                         captionReadFailed = live.isFailure
@@ -318,7 +345,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     pages.putAll(result)
                     if (changedFile != null) animate = pages[changedFile]?.lines?.takeIf { it.size > previousSize }?.lastOrNull()
                     ready = true
-                    if (redraw) filter()
+                    if (redraw) rebuild()
                     controls()
                 }
             } catch (e: Exception) { ui { status.text = "无法读取文字稿 · ${e.localizedMessage}" } }
@@ -327,26 +354,92 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun readPage(clip: SessionClip, model: AsrChoice): Page {
         val checkpoint = LocalTranscription(this, clip, model)
         val data = checkpoint.snapshot()
-        return Page(data.optBoolean("complete"), transcriptLines(this, clip, model, speakerData, speakerNames, data))
+        val lines = transcriptLines(this, clip, model, speakerData, speakerNames, data)
+        val processed = mutableListOf<MediaRange>()
+        val speech = mutableListOf<MediaRange>()
+        val span = clip.span
+        if (span != null && !clip.hashMismatch && clip.run != null && clip.run === catalog?.runs?.singleOrNull()) {
+            val windows = data.getJSONArray("windows")
+            for (i in 0 until windows.length()) {
+                val row = windows.getJSONObject(i)
+                val start = row.getLong("start_ms")
+                val end = row.optLong("end_ms", start + 15000)
+                val extent = MediaRange(span.startUs + start * 1000, minOf(span.endUs, span.startUs + end * 1000))
+                if (extent.from < extent.until) {
+                    processed.add(extent)
+                    if (row.optString("text").isNotBlank()) speech.add(extent)
+                }
+            }
+        }
+        return Page(data.optBoolean("complete"), lines, processed = processed, speech = speech)
     }
+
+    private fun readCaptions(session: AudioSession, lines: List<LiveLine>): List<SavedCaption> {
+        if (lines.isEmpty()) return emptyList()
+        val notes = CaptionNotes(target).read()
+        val clock = CaptionClock(session)
+        val turns = session.clips.associateWith { SpeakerStore.turns(speakerData, it) }
+        return lines.map { line ->
+            val audio = clock.audio(line)
+            val note = notes.optJSONObject(CaptionNotes.key(line))
+            val speaker = audio.mapNotNull { slice ->
+                turns[slice.clip]?.let { SpeakerStore.label(it, (slice.fromUs / 1000).toInt(),
+                    ((slice.untilUs + 999) / 1000).toInt(), speakerNames) }
+            }.distinct().joinToString(" · ")
+            val speakerId = audio.flatMap { slice ->
+                turns[slice.clip].orEmpty().filter { it.end * 1000L > slice.fromUs && it.start * 1000L < slice.untilUs }.map { it.id }
+            }.distinct().singleOrNull()
+            val first = audio.firstOrNull()
+            val wall = first?.clip?.run?.timeAt(first.clip.file.name, first.fromUs / 1000)
+            SavedCaption(line, audio, note?.opt("edit") as? String,
+                note?.opt(repairKey(audio)) as? String, speaker, speakerId, wall)
+        }
+    }
+
+    private fun rebuild() {
+        val position = list.firstVisiblePosition
+        val anchor = shown.getOrNull(position)?.takeIf { position > 0 }
+        val top = list.getChildAt(0)?.top ?: 0
+        manuscript = manuscriptRows(clockRun, pages.values.flatMap { it.lines }, captions,
+            pages.values.flatMap { it.processed }, pages.values.flatMap { it.speech })
+        filter()
+        if (anchor != null) {
+            fun location(item: ManuscriptRow): Long? = when (item) {
+                is ManuscriptRow.Caption -> item.value.range?.from
+                is ManuscriptRow.Paragraph -> item.parts.first().line.let { line ->
+                    line.clip.span?.startUs?.plus(line.start * 1000L)
+                }
+            }
+            val exact = shown.indexOf(anchor)
+            val time = location(anchor)
+            val index = if (exact >= 0) exact else if (time == null) -1 else
+                shown.indexOfLast { item -> location(item)?.let { it <= time } == true }
+            if (index >= 0 && index != position) list.setSelectionFromTop(index, top)
+        }
+    }
+
+    private fun showRecordedWording() {
+        val original = captions.map { it.line }
+        val words = original.map { line ->
+            val seconds = line.start / LiveCaptionSession.RATE
+            getString(R.string.caption_timestamp, seconds / 60, seconds % 60) + "　" + line.label(this)
+        }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.recorded_wording)
+            .setItems(words.toTypedArray()) { _, index -> playCaption(original[index]) }
+            .setNegativeButton(R.string.close, null).show()
+    }
+
+    private fun captionText(caption: SavedCaption): String =
+        caption.edited ?: caption.repair?.ifBlank { getString(R.string.gap_no_speech) } ?: caption.line.label(this)
+
     private fun filter() {
         val term = search.text.toString().trim()
-        val offline = pages.values.flatMap { it.lines }
-        val hasOffline = offline.any { it.text.isNotBlank() }
-        val useCaptions = captions.isNotEmpty() && (!hasOffline || preferCaptions == true)
-        if (ready && preferCaptions == null && (useCaptions || hasOffline)) preferCaptions = useCaptions
-        switchSource.visibility = if (captions.isNotEmpty() && hasOffline) View.VISIBLE else View.GONE
-        switchSource.setText(if (useCaptions) R.string.read_offline_text else R.string.read_recorded_captions)
-        if (useCaptions) {
-            captionAdapter.lines = if (term.isEmpty()) captions else captions.filter { it.label(this).contains(term, true) }
-            if (list.adapter !== captionAdapter) list.adapter = captionAdapter
-            rail.update(captionAdapter.count, list.firstVisiblePosition)
-            return
+        shown = if (term.isEmpty()) manuscript else manuscript.filter { item ->
+            when (item) {
+                is ManuscriptRow.Caption -> captionText(item.value).contains(term, true) || item.value.speaker.contains(term, true)
+                is ManuscriptRow.Paragraph -> item.parts.any { it.text.contains(term, true) || it.line.speaker.contains(term, true) }
+            }
         }
-        shown = transcriptParagraphs(offline).filter { paragraph ->
-            term.isEmpty() || paragraph.any { it.text.contains(term, true) || it.line.speaker.contains(term, true) }
-        }
-        if (list.adapter !== adapter) list.adapter = adapter
         adapter.notifyDataSetChanged()
         rail.update(shown.size, list.firstVisiblePosition)
     }
@@ -383,21 +476,19 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val admitted = TranscriptionQueue.plan(this, queue)
         val waiting = task != null && task !in admitted
         val complete = pages.isNotEmpty() && pages.values.all { it.complete }
-        modelAction.text = choice.label
-        modelAction.contentDescription = "选择转写模型和处理器，当前 ${choice.label}"
-        modelAction.isEnabled = !mine && !importing
-        val model = choice.family.directory(this).isDirectory
+        originalCaptions.isVisible = captions.isNotEmpty()
+        modelAction.title = getString(R.string.transcript_model_choice, choice.label)
+        modelAction.isEnabled = !mine && !importing && !repairing
         action.text = when {
             waiting -> getString(R.string.batch_prioritize)
             mine && task?.path != target.path -> getString(R.string.batch_pause_session)
             mine -> "暂停转写"
             complete -> "已完成转写"
-            !model -> "导入 ${choice.family.label} 模型"
             queue.isNotEmpty() -> getString(R.string.batch_start_priority)
-            target.isDirectory -> "开始／继续整场转写"
+            target.isDirectory -> getString(R.string.improve_transcript)
             else -> "开始／继续本段转写"
         }
-        action.isEnabled = !importing && (mine || (ready && pages.isNotEmpty() && !complete))
+        action.isEnabled = !repairing && !importing && (mine || (ready && pages.isNotEmpty() && !complete))
         val last = OfflineTranscriptionJob.status(this, task?.path ?: target.path, choice)
         val detail = when {
             waiting -> getString(R.string.batch_position, queue.filterNot { it in admitted }.indexOf(task) + 1)
@@ -408,7 +499,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         val progress = when {
             !ready -> "正在读取录音…"
-            list.adapter === captionAdapter -> getString(R.string.live_replay)
+            repairing -> getString(R.string.gap_repairing)
+            captions.isNotEmpty() && !mine -> getString(R.string.manuscript_hint)
             pages.isEmpty() -> "等待音频同步"
             target.isDirectory && !complete -> "完整转写进度 ${100L * pages.values.count { it.complete } / pages.size}% · 点文字回听，长按校订"
             else -> "点文字回听，长按校订"
@@ -443,7 +535,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         modelSettings.edit().putString("selected", choice.key).apply()
         pages.clear()
         ready = false
-        filter()
+        rebuild()
         controls()
         load()
     }
@@ -467,17 +559,78 @@ abstract class TranscriptActivity : AppCompatActivity() {
             }
             return
         }
-        if (request != 1 || result != RESULT_OK) {
-            return
-        }
+        if (request != 1) return
+        if (result != RESULT_OK) { pendingGap = null; return }
         val tree = data?.data ?: return
         importing = true
         controls()
         io.execute {
-            val resultText = runCatching { choice.family.install(this, tree); "模型已就绪" }.getOrElse { "导入失败 · ${it.message}" }
-            ui { importing = false; controls(); status.text = resultText }
+            val outcome = runCatching { choice.family.install(this, tree) }
+            ui {
+                importing = false
+                val gap = pendingGap
+                pendingGap = null
+                controls()
+                outcome.onSuccess {
+                    if (gap == null) {
+                        runCatching { OfflineTranscriptionJob.start(this, target, choice) }
+                            .onFailure { status.text = it.localizedMessage }
+                    }
+                    else captions.find { CaptionNotes.key(it.line) == gap }?.let(::repairGap)
+                }.onFailure { status.text = it.localizedMessage }
+            }
         }
     }
+
+    private fun repairKey(audio: List<CaptionAudio>) =
+        "repair:" + audio.joinToString("|") { "${it.clip.hash}:${it.fromUs}:${it.untilUs}" }
+
+    private fun editCaption(caption: SavedCaption) {
+        val input = EditText(this).apply { setText(captionText(caption)) }
+        fun save(text: String?) = io.execute {
+            val result = runCatching { CaptionNotes(target).update(caption.line, "edit", text) }
+            ui { result.onSuccess { load() }.onFailure { status.text = it.localizedMessage } }
+        }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.edit_caption)
+            .setMessage(caption.repair ?: caption.line.text).setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ -> save(input.text.toString()) }
+            .setNeutralButton(R.string.undo_caption_edit) { _, _ -> save(null) }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun gapMenu(caption: SavedCaption) {
+        val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.live_gap)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.review_listen) { _, _ -> playCaption(caption.line) }
+        if (caption.audio.isNotEmpty() && caption.line.end > caption.line.start && !repairing) {
+            dialog.setPositiveButton(R.string.fill_gap) { _, _ ->
+                if (!choice.family.directory(this).isDirectory) {
+                    pendingGap = CaptionNotes.key(caption.line)
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
+                } else repairGap(caption)
+            }
+        } else if (caption.audio.isEmpty()) dialog.setMessage(R.string.live_audio_missing)
+        dialog.show()
+    }
+
+    private fun repairGap(caption: SavedCaption) {
+        if (repairing || caption.audio.isEmpty()) return
+        val selected = choice
+        repairing = true
+        controls()
+        repairWorker.execute {
+            val result = runCatching {
+                val text = repairCaptionGap(this, selected, caption.audio)
+                CaptionNotes(target).update(caption.line, repairKey(caption.audio), text)
+            }
+            ui {
+                repairing = false
+                controls()
+                result.onSuccess { load() }.onFailure { status.text = getString(R.string.fill_gap_failed, it.localizedMessage) }
+            }
+        }
+    }
+
     private fun playCaption(line: LiveLine) {
         io.execute {
             val run = catalog?.runs?.singleOrNull()
@@ -651,28 +804,44 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setNeutralButton("恢复识别原文") { _, _ -> save(null) }.setNegativeButton("取消", null).show()
     }
 
+    private fun tintSpeaker(row: View, speakerId: Int?) {
+        val surface = MaterialColors.getColor(row, MaterialR.attr.colorSurface)
+        val background = if (speakerId == null || speakerId <= 0) surface else {
+            val hue = ((speakerId * 137.508 + 84) % 360).toFloat()
+            val seed = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.65f, 0.82f))
+            val container = MaterialColors.getColorRoles(row.context, seed).accentContainer
+            androidx.core.graphics.ColorUtils.blendARGB(surface, container, 0.65f)
+        }
+        row.setBackgroundColor(background)
+    }
+
     private inner class Lines : BaseAdapter() {
         override fun getCount() = shown.size
         override fun getItem(position: Int) = shown[position]
         override fun getItemId(position: Int) = position.toLong()
+        override fun getViewTypeCount() = 2
+        override fun getItemViewType(position: Int) = if (shown[position] is ManuscriptRow.Caption) 1 else 0
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val item = shown[position]
+            if (item is ManuscriptRow.Caption) {
+                val row = convertView as? CaptionRow ?: CaptionRow(this@TranscriptActivity)
+                val caption = item.value
+                val seconds = caption.line.start / LiveCaptionSession.RATE
+                val stamp = caption.wall?.let { clock.format(Date(it)) } ?: getString(R.string.caption_timestamp, seconds / 60, seconds % 60)
+                tintSpeaker(row, caption.speakerId)
+                row.time.text = listOf(caption.speaker, stamp).filter { it.isNotBlank() }.joinToString("　")
+                row.words.text = captionText(caption)
+                return row
+            }
             val row = (convertView as? TextView) ?: TextView(this@TranscriptActivity).apply {
                 textSize = 16f
                 val pad = (12 * resources.displayMetrics.density).toInt()
                 setPadding(pad, pad, pad, pad)
             }
             (row.tag as? ValueAnimator)?.cancel()
-            val paragraph = shown[position]
+            val paragraph = (item as ManuscriptRow.Paragraph).parts
             val first = paragraph.first().line
-            val surface = MaterialColors.getColor(row, MaterialR.attr.colorSurface)
-            val speakerId = first.speakers.singleOrNull()?.takeIf { it > 0 }
-            val background = if (speakerId == null) surface else {
-                val hue = ((speakerId * 137.508 + 84) % 360).toFloat()
-                val seed = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.65f, 0.82f))
-                val container = MaterialColors.getColorRoles(row.context, seed).accentContainer
-                androidx.core.graphics.ColorUtils.blendARGB(surface, container, 0.65f)
-            }
-            row.setBackgroundColor(background)
+            tintSpeaker(row, first.speakers.singleOrNull())
             row.setTextColor(MaterialColors.getColor(row, MaterialR.attr.colorOnSurface))
             val heading = first.speaker + "　" + time(first) + if (paragraph.any { (line, _) ->
                 line.edit == null && line.changes.any { it.accepted && it.automatic }
@@ -714,7 +883,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             row.text = render(body)
             row.contentDescription = row.text.toString()
             val last = paragraph.last()
-            if (last.line === animate && visible && (shown.getOrNull(position + 1)?.firstOrNull()?.line !== last.line)) {
+            if (last.line === animate && visible && ((shown.getOrNull(position + 1) as? ManuscriptRow.Paragraph)?.parts?.firstOrNull()?.line !== last.line)) {
                 animate = null
                 if (ValueAnimator.areAnimatorsEnabled() && !getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
                     val breaks = BreakIterator.getCharacterInstance().apply { setText(last.text) }

@@ -39,7 +39,7 @@ class TranscriptionActionTest {
             while (!clicked && SystemClock.elapsedRealtime() < deadline) {
                 instrumentation.runOnMainSync {
                     val matches = arrayListOf<View>()
-                    activity.window.decorView.findViewsWithText(matches, "导入 ${choice.family.label} 模型", View.FIND_VIEWS_WITH_TEXT)
+                    activity.window.decorView.findViewsWithText(matches, context.getString(R.string.improve_transcript), View.FIND_VIEWS_WITH_TEXT)
                     clicked = matches.filterIsInstance<Button>().firstOrNull { it.isEnabled }?.performClick() == true
                 }
                 if (!clicked) SystemClock.sleep(50)

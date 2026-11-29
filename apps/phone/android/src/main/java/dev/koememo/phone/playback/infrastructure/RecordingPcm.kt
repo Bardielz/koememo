@@ -6,7 +6,7 @@ import dev.koememo.asr.streaming.withInputFormat
 import dev.koememo.phone.sessions.domain.SessionClip
 
 /** Feed normalized mono samples on the same 16 kHz clock used for live microphone input. */
-internal fun readRecordingPcm(clip: SessionClip, consume: (FloatArray) -> Unit) {
+internal fun readRecordingPcm(clip: SessionClip, finished: () -> Boolean = { false }, consume: (FloatArray) -> Unit) {
     val sink = object : PcmTranscriptStream {
         override fun accept(pcm: FloatArray) = consume(pcm)
         override fun finish() {}
@@ -16,7 +16,7 @@ internal fun readRecordingPcm(clip: SessionClip, consume: (FloatArray) -> Unit) 
     var input: PcmTranscriptStream? = null
     var sampleRate = 0
     try {
-        RecordingDecoder.read(clip.file, clip.hash, 250) { samples, rate, _ ->
+        RecordingDecoder.read(clip.file, clip.hash, 250, finished) { samples, rate, _ ->
             if (input == null) {
                 sampleRate = rate
                 input = sink.withInputFormat(PcmFormat(rate))

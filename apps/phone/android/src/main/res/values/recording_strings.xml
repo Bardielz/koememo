@@ -79,7 +79,6 @@
     <string name="live_empty">No speech recognized</string>
     <string name="live_gap">Live transcription missed this interval. You can transcribe it from the saved audio.</string>
     <string name="live_failed">Live transcription stopped. Audio recording continues.</string>
-    <string name="live_replay">Live transcript · Tap a sentence to play</string>
     <string name="live_read_error">Could not read the live transcript</string>
     <string name="live_audio_missing">Audio is unavailable at this time</string>
     <string name="close">Close</string>
@@ -107,8 +106,6 @@
     <string name="playback_error">Could not play audio at this position. Try again.</string>
     <string name="no_sensor_sample">No sensor samples at this time</string>
     <string name="current_clip_time">Current clip · %1$s</string>
-    <string name="read_offline_text">Read offline transcript</string>
-    <string name="read_recorded_captions">Read recording-time captions</string>
     <string name="batch_schedule">Schedule new transcription jobs</string>
     <string name="batch_anytime">Run when available</string>
     <string name="batch_charging">Only while charging</string>
@@ -136,4 +133,15 @@
     <string name="live_model_choice">Model for the next live recording</string>
     <string name="live_model_missing">Import the selected model in the transcript settings.</string>
     <string name="asr_distant_speech">Enhance distant speech for transcription</string>
+    <string name="improve_transcript">Refine transcript</string>
+    <string name="edit_caption">Edit text</string>
+    <string name="undo_caption_edit">Restore original</string>
+    <string name="gap_no_speech">No speech recognized here</string>
+    <string name="gap_repairing">Transcribing the selected gap…</string>
+    <string name="fill_gap_failed">Could not transcribe gap: %1$s</string>
+    <string name="fill_gap">Transcribe this gap</string>
+    <string name="manuscript_hint">Tap text to listen, hold to edit, or tap a gap to transcribe it.</string>
+    <string name="transcript_model">Transcription model</string>
+    <string name="transcript_model_choice">Transcription model · %1$s</string>
+    <string name="recorded_wording">Original recording captions</string>
 </resources>
