@@ -44,6 +44,7 @@ class RecordingLiveNotificationTest {
             }
             val posted = await { it.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == "First sentence.\nDraft" }
             assertEquals(Build.VERSION.SDK_INT >= 36, posted.extras.getBoolean(RecordingLiveNotification.PROMOTE))
+            assertTrue(posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("Test mic"))
             assertEquals(since, posted.`when`)
             assertTrue(posted.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
             assertNull(posted.publicVersion.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))

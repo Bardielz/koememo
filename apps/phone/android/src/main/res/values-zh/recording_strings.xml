@@ -136,6 +136,7 @@
     <string name="live_model_choice">下次实时转写的模型</string>
     <string name="live_model_missing">请先在文字稿设置中导入所选模型。</string>
     <string name="asr_distant_speech">转写时增强远处人声</string>
+    <string name="notice_recording_source">录音中 · %1$s</string>
     <string name="notice_connecting">正在连接麦克风…</string>
     <string name="notice_saving">正在保存录音…</string>
     <string name="notice_full_text">查看全文</string>
