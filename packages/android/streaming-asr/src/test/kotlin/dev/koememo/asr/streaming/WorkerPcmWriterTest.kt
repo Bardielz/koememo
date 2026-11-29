@@ -1,6 +1,5 @@
-package dev.koememo.phone
+package dev.koememo.asr.streaming
 
-import dev.koememo.phone.transcription.infrastructure.offline.WorkerPcmWriter
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

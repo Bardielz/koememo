@@ -3,6 +3,12 @@ package dev.koememo.phone.recording.infrastructure
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import dev.watchmemory.recording.domain.RecordingSource
+import dev.watchmemory.recording.infrastructure.audio.PcmInput
+import dev.watchmemory.recording.infrastructure.audio.androidPcmInput
 import android.os.Build
 import android.os.SystemClock
 import dev.koememo.phone.R
@@ -24,6 +30,33 @@ internal data class PhoneMicrophone(val id: Int, val communication: Boolean, val
                 headsets.map { PhoneMicrophone(it.id, Build.VERSION.SDK_INT >= 31, it.productName.toString()) }
         }
     }
+}
+
+/** Negotiate the client recording format on the already selected input route. */
+internal fun openPhoneMicrophone(device: AudioDeviceInfo, source: RecordingSource, sourceId: Int): PcmInput {
+    val bluetooth = PhoneMicrophone.bluetooth(device.type)
+    val supported = device.sampleRates
+    val preferred = listOf(48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000)
+    val rates = preferred.filter { it in supported || (supported.isEmpty() && !bluetooth) }
+    val candidates = (rates + listOf(16000, 8000)).distinct()
+    val channels = if (2 in device.channelCounts) listOf(2, 1) else listOf(1)
+    val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+    var failure: RuntimeException? = null
+    for (hz in candidates) for (ch in channels) {
+        val aac = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, hz, ch).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, 48000 * ch)
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        }
+        if (codecs.findEncoderForFormat(aac) == null) continue
+        try {
+            return androidPcmInput(source, hz, device, sourceId, ch)
+        } catch (error: IllegalStateException) {
+            failure = error
+        } catch (error: IllegalArgumentException) {
+            failure = error
+        }
+    }
+    throw IllegalStateException("No compatible microphone / AAC format", failure)
 }
 
 internal fun Context.inputLabel(headset: String?) = if (headset == null) getString(R.string.record_mic)

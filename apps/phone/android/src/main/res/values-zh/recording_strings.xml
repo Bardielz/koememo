@@ -133,4 +133,7 @@
     <string name="live_expand">展开实时字幕</string>
     <string name="live_collapse">收起实时字幕</string>
     <string name="live_ready_hint">开始录音后，这里会显示实时字幕。</string>
+    <string name="live_model_choice">下次实时转写的模型</string>
+    <string name="live_model_missing">请先在文字稿设置中导入所选模型。</string>
+    <string name="asr_distant_speech">转写时增强远处人声</string>
 </resources>

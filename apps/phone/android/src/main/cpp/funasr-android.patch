@@ -47,3 +47,19 @@
      llama_sampler_chain_add(d.smpl,llama_sampler_init_greedy());
      // prompt mirrors FunASRNano.get_prompt(): 语音转写：" / 语音转写成<lang>："
      std::string prefix="<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n语音转写";
+@@ -228,5 +225,5 @@
+ // Decode one 16k-mono window (seconds*16000 samples, [-1,1]) into text.
+-static std::string asr_decode_window(asr_decoder&d, const float*pcm, size_t n, int npred){
++static std::string asr_decode_window(asr_decoder&d, const float*pcm, size_t n, int npred, FILE *drafts=nullptr){
+     std::vector<float> seg(pcm, pcm+n);
+     int T=0; auto fbank=compute_fbank(seg,T);
+     int D=0; auto adp=run_encoder(d.em,fbank,T,560,D);
+@@ -242,7 +239,7 @@
+     for(int i=0;i<npred;i++){
+         if(llama_vocab_is_eog(d.vocab,tk))break;
+         char buf[256]; int k=llama_token_to_piece(d.vocab,tk,buf,sizeof(buf),0,true);
+-        if(k>0) out.append(buf,k);
++        if(k>0) { out.append(buf,k); if(drafts) reply(drafts,out,true); }
+         decode_batch(d.ctx,1,&tk,nullptr,0,n_past,true);
+         tk=llama_sampler_sample(d.smpl,d.ctx,-1);
+     }

@@ -7,6 +7,8 @@ import android.util.AtomicFile
 import com.k2fsa.sherpa.onnx.*
 import dev.koememo.phone.playback.infrastructure.RecordingDecoder
 import dev.koememo.phone.sessions.domain.SessionClip
+import dev.koememo.phone.settings.infrastructure.PhoneExperiments
+import dev.koememo.phone.transcription.domain.DistantSpeechEnhancer
 import java.io.File
 import java.util.concurrent.CancellationException
 import org.json.JSONArray
@@ -29,6 +31,7 @@ internal fun writeJson(file: AtomicFile, json: JSONObject) = synchronized(transc
 }
 
 internal class LocalTranscription(context: Context, val clip: SessionClip, choice: AsrChoice = AsrChoice.legacy) {
+    private val app = context.applicationContext
     private val modelKey = choice.key
     private val store = AtomicFile(File(context.filesDir, "transcripts/$modelKey-15s-v1-${clip.hash}.json"))
     private val source = clip.file.canonicalFile.toPath().let { path ->
@@ -89,9 +92,20 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
         val windows = data.getJSONArray("windows")
         var index = 0
         var startMs = 0L
+        // Existing transcripts keep their original frontend, including legacy checkpoints.
+        val enhanced = data.optBoolean(PhoneExperiments.DISTANT_SPEECH,
+            windows.length() == 0 && PhoneExperiments.distantSpeech(app))
+        data.put(PhoneExperiments.DISTANT_SPEECH, enhanced)
+        var enhancer: DistantSpeechEnhancer? = null
         RecordingDecoder.read(clip.file, clip.hash) { samples, rate, count ->
             if (cancelled()) throw CancellationException()
             val endMs = startMs + count * 1000L / rate
+            if (enhanced) {
+                // Reconstruct the filter state on resume, including windows with saved text.
+                val processor = enhancer?.takeIf { it.sampleRate == rate }
+                    ?: DistantSpeechEnhancer(rate).also { enhancer = it }
+                processor.process(samples)
+            }
             if (index >= windows.length()) {
                 val result = recognizer.recognize(samples, rate)
                 windows.put(result.window(startMs, endMs))

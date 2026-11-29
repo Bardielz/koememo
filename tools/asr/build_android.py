@@ -73,6 +73,16 @@ def build(ndk, output, cache):
         for path, digest in FUN_FILES.items():
             file = artifact(cache, f"https://raw.githubusercontent.com/QwenAudio/Fun-ASR/{FUN}/{path}", digest)
             shutil.copyfile(file, notices / "Fun-ASR.txt" if path == "LICENSE" else work / Path(path).name)
+        frontend = Path(__file__).resolve().parents[2] / "packages/android/streaming-asr/src/main/cpp/pcm_resampler.c"
+        # X-ASR can use the PCM frontend on every phone ABI, independently of the ARM64 GGUF worker.
+        for abi, triple in (("arm64-v8a", "aarch64-linux-android"), ("armeabi-v7a", "armv7a-linux-androideabi"),
+                            ("x86", "i686-linux-android"), ("x86_64", "x86_64-linux-android")):
+            cc = tools / (triple + "30-clang" + (".cmd" if os.name == "nt" else ""))
+            dest = output / "frontend" / abi
+            dest.mkdir(parents=True, exist_ok=True)
+            subprocess.run([cc, "-std=gnu11", "-O2", "-shared", "-fPIC", "-fvisibility=hidden",
+                            "-Wl,-z,max-page-size=16384", "-Wl,-s", "-I", work, frontend,
+                            "-lm", "-ldl", "-o", dest / "libkoe_pcm.so"], check=True)
         subprocess.run(["git", "apply", "--no-index", str(src / "funasr-android.patch")], cwd=work, check=True)
         subprocess.run([compiler, "-std=c++17", "-O2", "-static-libstdc++", "-I", work, src / "transcribe.cpp",
                         "-L", lib, "-Wl,-rpath,$ORIGIN", "-Wl,-z,max-page-size=16384", "-lllama", "-lmtmd",
