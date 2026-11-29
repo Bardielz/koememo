@@ -1,5 +1,7 @@
 package dev.koememo.phone
 
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -153,7 +155,12 @@ class TranscriptReadingTest {
             }
             inst.waitForIdleSync()
             inst.runOnMainSync {
-                fun tint(i: Int) = (list.getChildAt(i).background as android.graphics.drawable.ColorDrawable).color
+                fun tint(i: Int): Int {
+                    val text = (list.getChildAt(i) as TextView).text as Spanned
+                    val span = text.getSpans(0, text.length, BackgroundColorSpan::class.java).single()
+                    assertTrue(text.getSpanStart(span) > text.indexOf('\n'))
+                    return span.backgroundColor
+                }
                 assertNotEquals(tint(0), tint(1))
                 assertEquals(tint(0), tint(2))
                 val rail = views(root).filterIsInstance<ParagraphRail>().single()
@@ -185,6 +192,52 @@ class TranscriptReadingTest {
             inst.runOnMainSync { activity.finish() }
             settings.edit().putString("selected", previous).commit()
             reading.edit().putBoolean("rail_right", previousSide).commit()
+            checkpoint.delete(); dir.deleteRecursively()
+        }
+    }
+
+    @Test fun inlineSpeakerTintsCanChangeInsideOneSentenceWithAnUncoloredOverlap() {
+        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "word-tints").toFile()
+        File(dir, "fixture.aac").writeText(dir.name)
+        val clip = loadAudioSession(dir).clips.single()
+        val choice = AsrChoice.legacy
+        val text = "甲说一起乙答。"
+        val words = JSONArray().put(JSONArray(listOf("甲说", 0, 450)))
+            .put(JSONArray(listOf("一起", 450, 750))).put(JSONArray(listOf("乙答。", 750, 1300)))
+        val window = JSONObject().put("start_ms", 0).put("end_ms", 1300).put("text", text).put("words", words)
+        val checkpoint = File(ctx.filesDir, "transcripts/${choice.key}-15s-v1-${clip.hash}.json")
+        writeJson(AtomicFile(checkpoint), JSONObject().put("windows", JSONArray().put(window)))
+        val store = SpeakerStore(ctx, dir)
+        store.save(store.analysis(), clip, listOf(SpeakerTurn(0, 750, 1), SpeakerTurn(450, 1300, 2)),
+            SpeakerProfiles(mutableListOf()))
+        val settings = ctx.getSharedPreferences("asr-model", 0)
+        val previous = settings.getString("selected", null)
+        settings.edit().putString("selected", choice.key).commit()
+        val screen = inst.startActivitySync(Intent(ctx, TranscriptionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("path", dir.path))
+        try {
+            val deadline = SystemClock.elapsedRealtime() + 8000
+            while (true) {
+                var checked = false
+                inst.runOnMainSync {
+                    val list = views(screen.window.decorView).filterIsInstance<ListView>().single()
+                    val styled = (list.getChildAt(0) as? TextView)?.text as? Spanned ?: return@runOnMainSync
+                    assertEquals(1, list.count)
+                    assertEquals(text, styled.toString().substringAfter('\n'))
+                    val colors = styled.getSpans(0, styled.length, BackgroundColorSpan::class.java)
+                        .associate { styled.subSequence(styled.getSpanStart(it), styled.getSpanEnd(it)).toString() to it.backgroundColor }
+                    assertEquals(setOf("甲说", "乙答。"), colors.keys)
+                    assertNotEquals(colors["甲说"], colors["乙答。"])
+                    checked = true
+                }
+                if (checked) break
+                assertTrue("Reader did not display the fixture", SystemClock.elapsedRealtime() < deadline)
+                SystemClock.sleep(50)
+            }
+        } finally {
+            inst.runOnMainSync { screen.finish() }
+            settings.edit().putString("selected", previous).commit()
             checkpoint.delete(); dir.deleteRecursively()
         }
     }
