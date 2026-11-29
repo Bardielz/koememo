@@ -1,0 +1,50 @@
+package dev.koememo.phone
+
+import dev.koememo.phone.transcription.application.AsrLanes
+import dev.koememo.phone.transcription.infrastructure.offline.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+class TranscriptionQueueTest {
+    private fun task(path: String, priority: Boolean = false) = TranscriptionTask(0, path, path, "asr", false, priority)
+
+    @Test fun prioritiesAndParentScopesShareTwoSlots() {
+        val a = task("/audio/a")
+        val b = task("/audio/b")
+        val clip = task("/audio/a/clip.aac")
+        val c = task("/audio/c", true)
+        assertTrue(a.covers(clip.path))
+        assertFalse(a.covers("/audio/ab"))
+        assertEquals(listOf(a, b), transcriptionPlan(listOf(a, clip, b), 2))
+        assertEquals(listOf(c, a), transcriptionPlan(listOf(a, b, c), 2))
+        assertEquals(listOf(c), transcriptionPlan(listOf(a, b, c), 1))
+    }
+
+    @Test fun liveModelWaitsUntilBackgroundOwnerReleasesAndRestoresCapacity() {
+        val pool = Executors.newFixedThreadPool(3)
+        val running = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val request = CountDownLatch(1)
+        val opened = CountDownLatch(1)
+        val old = AsrLanes.changed
+        AsrLanes.changed = { if (AsrLanes.offlineCapacity == 1) request.countDown() }
+        try {
+            repeat(2) { pool.submit { AsrLanes.offline { running.countDown(); release.await() } } }
+            assertTrue(running.await(3, TimeUnit.SECONDS))
+            val live = pool.submit { AsrLanes.live { opened.countDown() } }
+            assertTrue(request.await(3, TimeUnit.SECONDS))
+            assertEquals(1L, opened.count)
+            release.countDown()
+            live.get(3, TimeUnit.SECONDS)
+            assertEquals(0L, opened.count)
+            assertEquals(2, AsrLanes.offlineCapacity)
+        } finally {
+            release.countDown()
+            AsrLanes.changed = old
+            pool.shutdownNow()
+        }
+    }
+}

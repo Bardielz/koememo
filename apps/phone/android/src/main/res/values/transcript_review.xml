@@ -1,0 +1,35 @@
+<resources>
+    <string name="speaker_menu">Speakers</string>
+    <string name="speaker_pause">Pause speaker analysis</string>
+    <string name="speaker_run">Identify speakers</string>
+    <string name="speaker_progress">Speakers · %1$d/%2$d files saved · %3$d s in current file</string>
+    <string name="speaker_preparing">Preparing speaker analysis…</string>
+    <string name="speaker_auto_off">Turn off automatic analysis for this recording</string>
+    <string name="speaker_auto_on">Automatically identify speakers for this recording</string>
+    <string name="speaker_engine">Speaker analysis method</string>
+    <string name="speaker_manage">Manage models and speakers</string>
+    <string name="speaker_pause_first">Pause analysis before switching methods</string>
+    <string name="speaker_name">Speaker name</string>
+    <string name="speaker_rename">Rename %1$s</string>
+    <string name="review_menu">Review transcript with Gemma</string>
+    <string name="review_context">Check with context and confirmed terms</string>
+    <string name="review_single">Check each passage alone (comparison)</string>
+    <string name="review_cancel">Stop checking</string>
+    <string name="review_changes">Review suggested changes</string>
+    <string name="review_empty">No suggestions to review</string>
+    <string name="review_import">Select the folder containing the Gemma 4 E2B base GGUF model.</string>
+    <string name="review_listen">Listen to original audio</string>
+    <string name="review_edit">Edit manually</string>
+    <string name="review_progress">Checking transcript · %1$d/%2$d</string>
+    <string name="review_done">Check complete · open suggestions to review</string>
+    <string name="review_accept">Accept and remember: %1$s → %2$s</string>
+    <string name="review_undo">Undo: %1$s → %2$s</string>
+    <string name="review_glossary">Session terms</string>
+    <string name="review_terms_hint">One confirmed term per line.</string>
+    <string name="review_requires_text">Transcribe this recording first.</string>
+    <string name="review_auto_now">Automatically correct this transcript</string>
+    <string name="review_auto_disable">Disable automatic correction after transcription</string>
+    <string name="review_auto_enable">Enable automatic correction after transcription</string>
+    <string name="review_auto_badge">Auto-corrected</string>
+    <string name="review_accept_only">Accept: %1$s → %2$s</string>
+</resources>

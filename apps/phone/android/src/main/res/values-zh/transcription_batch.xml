@@ -1,0 +1,20 @@
+<resources>
+    <string name="batch_pick">批量转写</string>
+    <string name="batch_queue">转写队列</string>
+    <string name="batch_pick_title">选择录音 · %1$s</string>
+    <string name="batch_enqueue">加入队列</string>
+    <string name="batch_select_all">全选／取消全选</string>
+    <string name="batch_no_recordings">当前列表里没有已同步音频的录音</string>
+    <string name="batch_needs_model">请先在文字稿中导入 %1$s 模型</string>
+    <string name="batch_added">已加入 %1$d 份录音</string>
+    <string name="batch_empty">转写队列为空</string>
+    <string name="batch_running">正在转写</string>
+    <string name="batch_scheduled">等待系统调度</string>
+    <string name="batch_wait_charger">等待调度 · 仅充电时运行</string>
+    <string name="batch_waiting">排队中</string>
+    <string name="batch_prioritize">优先转写</string>
+    <string name="batch_remove">移出队列并保留进度</string>
+    <string name="batch_position">等待队列第 %1$d 位</string>
+    <string name="batch_pause_session">暂停整场转写</string>
+    <string name="batch_start_priority">优先开始转写</string>
+</resources>

@@ -36,12 +36,19 @@ static void select_layers(llama_model_params &params) {
     params.n_gpu_layers = devices[0] ? 99 : 0;
 }
 
+// The high length bit distinguishes an in-progress hypothesis from the window result.
+static void reply(FILE *stream, const std::string &text, bool partial = false) {
+    uint32_t size = htonl(static_cast<uint32_t>(text.size()) | (partial ? 0x80000000u : 0));
+    require_ok(fwrite(&size, sizeof(size), 1, stream) == 1 &&
+               fwrite(text.data(), 1, text.size(), stream) == text.size() && fflush(stream) == 0, "output closed");
+}
+
 // Reuse the upstream SANM encoder, adaptor, prompt and greedy decoder on Android.
 #define main funasr_cli_main
 #include "funasr-cli.cpp"
 #undef main
 
-static std::string qwen_window(asr_decoder &decoder, mtmd_context *audio, const std::vector<float> &pcm) {
+static std::string qwen_window(asr_decoder &decoder, mtmd_context *audio, const std::vector<float> &pcm, FILE *drafts) {
     llama_memory_clear(llama_get_memory(decoder.ctx), true);
     llama_sampler_reset(decoder.smpl);
     static const char prompt[] = "<|im_start|>user\n<__media__><|im_end|>\n<|im_start|>assistant\n";
@@ -61,15 +68,10 @@ static std::string qwen_window(asr_decoder &decoder, mtmd_context *audio, const 
         int size = llama_token_to_piece(decoder.vocab, token, piece, sizeof(piece), 0, true);
         require_ok(size >= 0, "invalid token");
         out.append(piece, size);
+        if (drafts && size > 0) reply(drafts, out, true);
         decode_batch(decoder.ctx, 1, &token, nullptr, 0, past, true);
     }
     throw std::runtime_error("output limit");
-}
-
-static void reply(FILE *stream, const std::string &text) {
-    uint32_t size = htonl(static_cast<uint32_t>(text.size()));
-    require_ok(fwrite(&size, sizeof(size), 1, stream) == 1 &&
-               fwrite(text.data(), 1, text.size(), stream) == text.size() && fflush(stream) == 0, "output closed");
 }
 
 int main(int argc, char **argv) {
@@ -117,7 +119,9 @@ int main(int argc, char **argv) {
         reply(wire, "ready");
         uint32_t header[2];
         while (fread(header, sizeof(header), 1, stdin) == 1) {
-            uint32_t input_rate = ntohl(header[0]), count = ntohl(header[1]);
+            uint32_t input_rate = ntohl(header[0]), flags_and_count = ntohl(header[1]);
+            FILE *drafts = flags_and_count & 0x80000000u ? wire : nullptr;
+            uint32_t count = flags_and_count & 0x7fffffffu;
             require_ok(input_rate >= 8000 && input_rate <= 96000 && count > 0 && count <= input_rate * 15, "invalid PCM window");
             std::vector<float> pcm(count);
             require_ok(fread(pcm.data(), sizeof(float), count, stdin) == count, "incomplete PCM");
@@ -129,8 +133,8 @@ int main(int argc, char **argv) {
                 resampled.resize(n);
                 pcm.swap(resampled);
             }
-            reply(wire, pcm.size() < WINLEN ? "" : fun ? asr_decode_window(decoder, pcm.data(), pcm.size(), 256)
-                                                       : qwen_window(decoder, audio, pcm));
+            reply(wire, pcm.size() < WINLEN ? "" : fun ? asr_decode_window(decoder, pcm.data(), pcm.size(), 256, drafts)
+                                                       : qwen_window(decoder, audio, pcm, drafts));
         }
     } catch (const std::exception &e) {
         fprintf(stderr, "KoeMemo ASR: %s\n", e.what());

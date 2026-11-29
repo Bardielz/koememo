@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 
 /** Decode one KoeMemo segment with bounded memory; timestamps use the saved media timeline. */
 internal object RecordingDecoder {
-    fun read(file: File, expectedHash: String, consume: (FloatArray, Int, Int) -> Unit) {
+    fun read(file: File, expectedHash: String, blockMs: Int = 15000, consume: (FloatArray, Int, Int) -> Unit) {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         try {
@@ -28,10 +28,11 @@ internal object RecordingDecoder {
             codec.start()
             val info = MediaCodec.BufferInfo()
             var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             val toc = ByteArray(2)
             var opusUs = 0L
             var inputEnded = false
-            var window = FloatArray(rate * 15)
+            var window = FloatArray(rate * blockMs / 1000)
             var count = 0
             var lastProgress = SystemClock.elapsedRealtime()
             while (!Thread.currentThread().isInterrupted) {
@@ -60,19 +61,23 @@ internal object RecordingDecoder {
                 val slot = codec.dequeueOutputBuffer(info, 10000)
                 if (slot == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                     val decoded = codec.outputFormat
-                    check(decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == 1) { "只支持单声道录音" }
+                    channels = decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    check(channels in 1..32)
                     check(decoded.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT) == AudioFormat.ENCODING_PCM_16BIT)
                     rate = decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     check(count == 0 && rate in 8000..96000)
-                    window = FloatArray(rate * 15)
+                    window = FloatArray(rate * blockMs / 1000)
                 } else if (slot >= 0) {
                     try {
                         if (info.size > 0) {
                             val data = checkNotNull(codec.getOutputBuffer(slot)).order(ByteOrder.LITTLE_ENDIAN)
                             data.position(info.offset); data.limit(info.offset + info.size)
                             val shorts = data.asShortBuffer()
+                            check(shorts.remaining() % channels == 0)
                             while (shorts.hasRemaining()) {
-                                window[count++] = shorts.get() / 32768f
+                                var sum = 0
+                                repeat(channels) { sum += shorts.get().toInt() }
+                                window[count++] = sum / (32768f * channels)
                                 if (count == window.size) {
                                     consume(window, rate, count)
                                     count = 0

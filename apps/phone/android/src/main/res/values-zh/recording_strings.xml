@@ -39,7 +39,7 @@
     <string name="empty_library">点「手机录音」开始，或从手表同步录音。</string>
     <string name="no_matches">没有匹配的录音</string>
     <string name="record_phone">手机录音</string>
-    <string name="stop_save">停止手机录音并保存</string>
+    <string name="stop_save">停止录音</string>
     <string name="stop_notification">停止并保存</string>
     <string name="record_channel">手机录音</string>
     <string name="record_notification">KoeMemo 正在录音</string>
@@ -79,7 +79,6 @@
     <string name="live_empty">本次未识别到语音</string>
     <string name="live_gap">这段实时转写未跟上，可用原音补转</string>
     <string name="live_failed">实时转写已中断，仍会保存原音</string>
-    <string name="live_title">实时文字稿</string>
     <string name="live_replay">实时文字稿 · 点一句回听</string>
     <string name="live_read_error">无法读取实时文字稿</string>
     <string name="live_audio_missing">该时间的原音尚不可用</string>
@@ -108,7 +107,8 @@
     <string name="playback_error">当前位置无法播放，可重试</string>
     <string name="no_sensor_sample">当前位置暂无传感器样本</string>
     <string name="current_clip_time">当前音频　%1$s</string>
-    <string name="offline_transcript">离线转写与发言人</string>
+    <string name="read_offline_text">查看离线转写结果</string>
+    <string name="read_recorded_captions">查看录制时字幕</string>
     <string name="batch_schedule">新转写任务的运行条件</string>
     <string name="batch_anytime">系统可用时运行</string>
     <string name="batch_charging">仅充电时运行</string>
@@ -127,4 +127,13 @@
     <string name="model_memory_low">当前可用内存不足以加载 %1$s。可选择较小模型，或释放内存后继续。</string>
     <string name="caption_timestamp">%1$d:%2$02d</string>
     <string name="open_saved_session">打开刚保存的录音</string>
+    <string name="live_download_progress">正在下载实时字幕模型 · %1$d%%</string>
+    <string name="live_download_wait">等待下载实时字幕模型（约 128 MiB）…</string>
+    <string name="live_download_error">实时字幕准备失败。请检查网络和存储空间，再点开关重试。</string>
+    <string name="live_expand">展开实时字幕</string>
+    <string name="live_collapse">收起实时字幕</string>
+    <string name="live_ready_hint">开始录音后，这里会显示实时字幕。</string>
+    <string name="live_model_choice">下次实时转写的模型</string>
+    <string name="live_model_missing">请先在文字稿设置中导入所选模型。</string>
+    <string name="asr_distant_speech">转写时增强远处人声</string>
 </resources>
