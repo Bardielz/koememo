@@ -54,6 +54,8 @@ internal class DistantSpeechEnhancer(val sampleRate: Int) {
                 gain[band] += gainStep[band]
                 mixed += value * gain[band]
             }
+            // Retain half the high-passed input to limit distortion from uncertain band estimates.
+            mixed = 0.50 * mixed + 0.50 * high
             val level = abs(mixed)
             // Soft knee above -1.9 dBFS. Quiet speech stays linear.
             pcm[i] = if (level <= 0.8) mixed.toFloat()
