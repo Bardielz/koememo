@@ -20,9 +20,11 @@ android {
 ```kotlin
 import dev.koememo.asr.streaming.GgufAsrFamily
 import dev.koememo.asr.streaming.GgufStreamingAsr
+import dev.koememo.asr.streaming.PcmFormat
 
-// 在专用推理线程上调用。pcmBlocks 按采集顺序提供 16 kHz 单声道、归一化的 FloatArray。
-GgufStreamingAsr.open(context, GgufAsrFamily.QWEN, encoderFile, decoderFile) { update ->
+// 使用录音器实际返回的客户端格式。pcmBlocks 按顺序提供交错排列的归一化浮点样本。
+val input = PcmFormat(recorder.sampleRate, recorder.channelCount)
+GgufStreamingAsr.open(context, GgufAsrFamily.QWEN, encoderFile, decoderFile, input) { update ->
     if (update.isFinal) commitCaption(update) else replaceDraft(update)
 }.use { session ->
     for (pcm in pcmBlocks) session.accept(pcm)
@@ -32,9 +34,13 @@ GgufStreamingAsr.open(context, GgufAsrFamily.QWEN, encoderFile, decoderFile) { u
 
 使用 Fun-ASR-Nano 时传入 `GgufAsrFamily.FUN` 和对应的两个权重文件。`open`、`accept`、`finish` 与结果回调在调用线程同步执行。采集端应通过有界队列送入音频。遇到采集缺口可先 `finish()` 保存尾句，再 `reset()`，并由调用方记录新的时间原点。异常或取消时 `close()` 释放推理进程。
 
+输入支持 8～96 kHz 和 1～32 个交错声道，每块包含完整的 PCM 帧。默认以等权重合成一路，可用 `selectedChannel = 1` 单独转写第二路。独立麦克风有各自声轨时，可以分别建立流并保留来源标识。浮点块用 `accept`，有符号 16 位样本用扩展函数 `acceptPcm16`。省略输入格式时按原接口接收 16 kHz 单声道。
+
+格式转换在语音活动检测与草稿修订之前进行。16 kHz 单声道直通；其他采样率使用随会话保留滤波状态的 miniaudio 重采样器，结束时补出滤波尾部。采集路由改变时以新格式建立新流，并记录新音轨的时间起点。
+
 ## 字幕与时延
 
-`startSample` 和 `endSample` 是自本次输入起点计数的采样区间，结束位置为开区间。除以 16,000 得到秒。每次临时结果替换整行草稿，定稿只追加一次。端点是录音窗口边界，达不到词级对齐精度。
+`startSample` 和 `endSample` 始终是 16 kHz 字幕时间基准下的采样区间，结束位置为开区间。除以 16,000 得到秒。每次临时结果替换整行草稿，定稿只追加一次。端点是录音窗口边界，达不到词级对齐精度。
 
 每次推理时，两个原生解码器都在生成 token 后立即发回当前文本。SDK 收齐可显示的 UTF-8 字符后推送草稿，隐藏 Qwen 的语言标记。一个 token 可能包含多个字。新音频到达后，SDK 复用模型权重，重新编码、解码尚未定稿的短句，跨修订的声学缓存和 token 缓存尚未实现。
 

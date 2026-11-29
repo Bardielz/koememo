@@ -2,10 +2,10 @@ package dev.koememo.asr.streaming
 
 import java.io.Closeable
 
-/** Sample offsets in the 16 kHz input stream. A partial replaces the preceding partial. */
+/** Sample offsets on the 16 kHz caption clock. A partial replaces the preceding partial. */
 data class AsrUpdate(val startSample: Long, val endSample: Long, val text: String, val isFinal: Boolean)
 
-/** Single-worker API. Feed normalized mono PCM off the audio capture thread. */
+/** Single-worker API. Feed normalized, interleaved PCM in the format supplied at open, off the capture thread. */
 interface PcmTranscriptStream : Closeable {
     fun accept(pcm: FloatArray)
     fun finish()

@@ -25,8 +25,13 @@ data class AsrRuntime(val executable: String, val device: String, val environmen
 object GgufStreamingAsr {
     fun open(context: Context, family: GgufAsrFamily, encoder: File, decoder: File,
              runtime: AsrRuntime = AsrRuntime.portableCpu(context), onUpdate: (AsrUpdate) -> Unit): PcmTranscriptStream {
+        return open(context, family, encoder, decoder, PcmFormat(16000), runtime, onUpdate)
+    }
+
+    fun open(context: Context, family: GgufAsrFamily, encoder: File, decoder: File, input: PcmFormat,
+             runtime: AsrRuntime = AsrRuntime.portableCpu(context), onUpdate: (AsrUpdate) -> Unit): PcmTranscriptStream {
         val worker = GgufAsrWorker(context, family, encoder, decoder, runtime)
-        return RevisingStream({ pcm, preview -> worker.transcribe(pcm, 16000, preview) }, onUpdate, worker::close)
+        return RevisingStream({ pcm, preview -> worker.transcribe(pcm, 16000, preview) }, onUpdate, worker::close).withInputFormat(input)
     }
 }
 

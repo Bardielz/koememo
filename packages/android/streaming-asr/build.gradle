@@ -2,7 +2,10 @@ plugins { id 'com.android.library'; id 'org.jetbrains.kotlin.android' }
 android {
     namespace 'dev.koememo.asr.streaming'
     compileSdk 35
-    defaultConfig { minSdk 30 }
+    defaultConfig {
+        minSdk 30
+        consumerProguardFiles 'consumer-rules.pro'
+    }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }
 }
@@ -11,7 +14,7 @@ dependencies { testImplementation 'junit:junit:4.13.2' }
 def asrBuild = layout.buildDirectory.dir('generated/asr')
 def asrScript = rootProject.file('../../../tools/asr/build_android.py')
 def buildAsr = tasks.register('buildPhoneAsr', Exec) {
-    inputs.files(asrScript, fileTree(rootProject.file('../../phone/android/src/main/cpp')))
+    inputs.files(asrScript, fileTree("src/main/cpp"), fileTree(rootProject.file('../../phone/android/src/main/cpp')))
     outputs.dir(asrBuild)
     def ndk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(
             new File(android.sdkDirectory, 'ndk/27.2.12479018').absolutePath)
@@ -23,6 +26,7 @@ def buildAsr = tasks.register('buildPhoneAsr', Exec) {
 def portable = tasks.register('preparePortableJni', Sync) {
     dependsOn(buildAsr)
     from(asrBuild.map { it.dir('jni') }) { include '**/libkoe_asr_cpu.so', '**/libkoe_portable_*.so' }
+    from(asrBuild.map { it.dir('frontend') })
     into(layout.buildDirectory.dir('generated/portable-jni'))
 }
 android.sourceSets.main.jniLibs.srcDir(portable.map { it.destinationDir })

@@ -1,6 +1,8 @@
 package dev.koememo.phone
 
 import android.content.res.Configuration
+import dev.koememo.phone.playback.infrastructure.RecordingDecoder
+import dev.koememo.sync.sha256
 import android.os.LocaleList
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
@@ -67,15 +69,23 @@ class LiveTranscriptionTest {
         val previous = LiveAsrEngine.selected(context)
         try {
             LiveAsrEngine.select(context, choice)
-            replayCapture(fixture, expectEarlyEndpoint = false)
+            replayCapture(fixture, expectEarlyEndpoint = false, stereo48k = true)
         } finally {
             LiveAsrEngine.select(context, previous)
             prefs.edit().putBoolean("enabled", enabled).commit()
         }
     }
 
-    private fun replayCapture(fixture: File, expectEarlyEndpoint: Boolean) {
-        val pcm = fixture.readBytes()
+    private fun replayCapture(fixture: File, expectEarlyEndpoint: Boolean, stereo48k: Boolean = false) {
+        val reference = fixture.readBytes()
+        // Embed the public speech only in the right channel of a 48 kHz stereo recording.
+        val pcm = if (!stereo48k) reference else ByteArray(reference.size * 6).also { output ->
+            for (i in 0 until reference.size / 2) repeat(3) { phase ->
+                val right = (i * 3 + phase) * 4 + 2
+                output[right] = reference[i * 2]
+                output[right + 1] = reference[i * 2 + 1]
+            }
+        }
         val dir = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "live-asr-").toFile()
         val updates = CopyOnWriteArrayList<LiveCaption>()
         val started = SystemClock.elapsedRealtime()
@@ -87,7 +97,8 @@ class LiveTranscriptionTest {
                 updates.add(caption)
             }.use { live ->
                 val microphone = object : PcmInput {
-                    override val sampleRate = LiveTranscription.RATE
+                    override val sampleRate = if (stereo48k) 48000 else LiveTranscription.RATE
+                    override val channels = if (stereo48k) 2 else 1
                     override val deviceSampleRate = sampleRate
                     override val bufferSizeInFrames = sampleRate
                     override val silenced = false
@@ -98,7 +109,7 @@ class LiveTranscriptionTest {
                         val count = minOf(buffer.size, pcm.size - offset)
                         pcm.copyInto(buffer, 0, offset, offset + count)
                         offset += count
-                        SystemClock.sleep(count * 1000L / (sampleRate * 2))
+                        SystemClock.sleep(count * 1000L / (sampleRate * 2 * channels))
                         return count
                     }
                 }
@@ -108,11 +119,11 @@ class LiveTranscriptionTest {
                     override fun frames(count: Int) {}
                     override fun silenced(value: Boolean) {}
                 }
-                val config = RecordingConfiguration(RecordingSource.MIC, microphone.sampleRate, RecordingEncoding.AAC, 48000, false)
+                val config = RecordingConfiguration(RecordingSource.MIC, LiveTranscription.RATE, RecordingEncoding.AAC, 48000, false)
                 val request = CaptureRequest(config, observer, RecordingDiagnostics(false, AndroidDiagnosticClock, AndroidDiagnosticTrace),
                     {}, { offset >= pcm.size })
                 SegmentWriter(dir, "run-live") {}.use {
-                    AndroidCaptureBackend(openInput = { _, _ -> live.tap(microphone) }).record(request, it)
+                    AndroidCaptureBackend(useNegotiatedInput = true, openInput = { _, _ -> live.tap(microphone) }).record(request, it)
                 }
                 if (expectEarlyEndpoint) {
                     assertTrue("No draft while recording", updates.any { it.draft.isNotBlank() })
@@ -124,8 +135,27 @@ class LiveTranscriptionTest {
             assertTrue("Unexpected sentence count or decode gap", lines.size >= (if (expectEarlyEndpoint) 2 else 1) &&
                 lines.all { it.kind == "sentence" && it.text.isNotBlank() })
             assertTrue(lines.zipWithNext().all { (a,b) -> a.end <= b.start })
-            assertTrue(lines.last().end <= pcm.size / 2)
-            assertTrue(dir.listFiles().orEmpty().any { it.extension == "aac" && it.length() > 1000 })
+            assertTrue(lines.last().end <= reference.size / 2)
+            val audio = dir.listFiles().orEmpty().single { it.extension == "aac" }
+            val media = android.media.MediaExtractor()
+            try {
+                media.setDataSource(audio.path)
+                val format = media.getTrackFormat(0)
+                assertEquals(if (stereo48k) 48000 else 16000, format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE))
+                assertEquals(if (stereo48k) 2 else 1, format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT))
+            } finally { media.release() }
+            var decodedFrames = 0L
+            var hasSpeech = false
+            val expectedRate = if (stereo48k) 48000 else 16000
+            RecordingDecoder.read(audio, audio.sha256()) { mono, rate, count ->
+                assertEquals(expectedRate, rate)
+                decodedFrames += count
+                hasSpeech = hasSpeech || mono.any { kotlin.math.abs(it) > 0.005f }
+            }
+            assertTrue(hasSpeech)
+            // AAC-LC frames can include encoder delay and padding at the edges.
+            val expectedFrames = reference.size / 2L * expectedRate / 16000
+            assertTrue(kotlin.math.abs(decodedFrames - expectedFrames) <= 3072)
             android.util.Log.i("KoeMemoLiveTest", "firstDraftMs=$firstMs sentences=${lines.size} samples=${offset/2}")
         } finally { dir.deleteRecursively() }
     }

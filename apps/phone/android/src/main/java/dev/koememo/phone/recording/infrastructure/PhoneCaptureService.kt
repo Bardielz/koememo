@@ -113,9 +113,6 @@ abstract class PhoneCaptureService : Service() {
         fun event(type: String, fields: Map<String, Any>) {
             journal.appendText(JSONObject(fields).put("event", type).toString() + "\n")
         }
-        event("run_started", mapOf("run" to run, "sample_rate" to 16000, "wall_ms" to wall,
-            "elapsed_ms" to boot, "input_type" to if (input.headset == null) "builtin" else "bluetooth",
-            "input_device" to input.headset.orEmpty()))
         val describeBackend = PhoneExperiments.enabled(this)
         val observer = object : CaptureObserver {
             override fun configured(fields: Map<String, Any>) {
@@ -132,9 +129,17 @@ abstract class PhoneCaptureService : Service() {
         var closed = 0
         val live = if (transcribe) LiveTranscription(this, dir) else null
         try {
-            val backend = AndroidCaptureBackend(openInput = { kind, hz ->
-                val mic = androidPcmInput(kind, hz, device, source)
-                if (live == null) mic else live.tap(mic)
+            val backend = AndroidCaptureBackend(useNegotiatedInput = true, openInput = { kind, _ ->
+                val mic = openPhoneMicrophone(device, kind, source)
+                try {
+                    event("run_started", mapOf("run" to run, "sample_rate" to mic.sampleRate, "channels" to mic.channels, "wall_ms" to wall,
+                        "elapsed_ms" to boot, "input_type" to if (input.headset == null) "builtin" else "bluetooth",
+                        "input_device" to input.headset.orEmpty()))
+                    live?.tap(mic) ?: mic
+                } catch (error: Throwable) {
+                    mic.release()
+                    throw error
+                }
             })
             SegmentWriter(staging, "run-$run") { segment ->
                 val target = File(dir, segment.name)

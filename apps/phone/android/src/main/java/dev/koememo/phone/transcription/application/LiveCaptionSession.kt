@@ -3,6 +3,8 @@ package dev.koememo.phone.transcription.application
 import dev.koememo.phone.transcription.domain.CaptionStatus
 import dev.koememo.phone.transcription.domain.LiveCaption
 import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.asr.streaming.PcmFormat
+import dev.koememo.asr.streaming.withInputFormat
 import dev.koememo.asr.streaming.AsrUpdate
 import dev.koememo.asr.streaming.PcmTranscriptStream
 import java.util.concurrent.ArrayBlockingQueue
@@ -12,6 +14,7 @@ internal class LiveCaptionSession(
     private val append: (LiveLine) -> Unit,
     private val publish: (LiveCaption) -> Unit,
     private val reportFailure: (Throwable) -> Unit,
+    private val input: PcmFormat = PcmFormat(RATE),
 ) : AutoCloseable {
     companion object { const val RATE = 16000 }
     private class Block(var bytes: ByteArray) {
@@ -32,7 +35,7 @@ internal class LiveCaptionSession(
     fun offer(bytes: ByteArray, count: Int) {
         if (failed || ending || count <= 0) return
         val start = produced
-        produced += count / 2
+        produced += count / (2 * input.channels)
         if (queue.remainingCapacity() <= 1) return
         val block = reusable.poll() ?: Block(ByteArray(count))
         if (block.bytes.size < count) block.bytes = ByteArray(count)
@@ -58,7 +61,7 @@ internal class LiveCaptionSession(
                 if (update.isFinal && update.text.isNotBlank())
                     save("sentence", base + update.startSample, base + update.endSample, update.text)
                 else publish(LiveCaption(recent, update.text))
-            }.use { decoder ->
+            }.withInputFormat(input).use { decoder ->
                 var scratch = FloatArray(0)
                 publish(LiveCaption(notice = CaptionStatus.LISTENING))
                 while (true) {
@@ -66,13 +69,13 @@ internal class LiveCaptionSession(
                     if (block === end) break
                     if (block.start > consumed) {
                         decoder.finish()
-                        save("gap", consumed, block.start)
+                        save("gap", input.captionSamples(consumed), input.captionSamples(block.start))
                         decoder.reset()
-                        base = block.start
+                        base = input.captionSamples(block.start)
                     }
-                    val frames = block.count / 2
-                    val endFrame = block.start + frames
-                    if (scratch.size != frames) scratch = FloatArray(frames)
+                    val samples = block.count / 2
+                    val endFrame = block.start + samples / input.channels
+                    if (scratch.size != samples) scratch = FloatArray(samples)
                     for (i in scratch.indices) {
                         val low = block.bytes[2 * i].toInt() and 255
                         val high = block.bytes[2 * i + 1].toInt() shl 8
@@ -84,13 +87,13 @@ internal class LiveCaptionSession(
                     consumed = endFrame
                 }
                 decoder.finish()
-                if (produced > consumed) save("gap", consumed, produced)
+                if (produced > consumed) save("gap", input.captionSamples(consumed), input.captionSamples(produced))
                 if (recent.isEmpty()) publish(LiveCaption(notice = CaptionStatus.EMPTY))
             }
         } catch (e: Exception) {
-            failure(consumed, e)
+            failure(input.captionSamples(consumed), e)
         } catch (e: LinkageError) {
-            failure(consumed, e)
+            failure(input.captionSamples(consumed), e)
         }
     }
     private fun failure(at: Long, error: Throwable) {
