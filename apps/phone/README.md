@@ -24,7 +24,7 @@
 
 首次从[官方模型目录](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/main)取得 `model.int8.onnx` 和 `tokens.txt`，放入同一文件夹后在应用内选择该目录。应用校验两个文件的 SHA-256，此后在手机 CPU 离线识别。点「开始／继续整场转写」处理任务执行时已经同步的片段，新到的片段可再次点按补齐。一次运行一个任务，复用同一模型。返回桌面、切换页面后可继续；系统可能延后或中断任务，允许执行时从已保存的约 15 秒窗口继续。手动暂停后由用户继续。安卓强行停止应用后需重新打开并手动继续。
 
-已保存的窗口可跨文件搜索，点文字从该窗口起点回听。长按文字可校订或恢复识别原文；校订绑定来源文件和内容哈希。固定窗可能切断词语，暂未提供逐词时间戳。模型缺失时可以查看已有结果和播放录音。音频和识别文字存放在手机应用私有目录。
+已保存的窗口可跨文件搜索，点文字从该窗口起点回听。长按文字可校订或恢复识别原文；校订绑定来源文件和内容哈希。后端返回可靠的词元时间和时长时，会保留这些证据；其余结果按窗口回听。模型缺失时可以查看已有结果和播放录音。音频和识别文字存放在手机应用私有目录。
 
 ## 选择端侧转写模型
 
@@ -53,21 +53,21 @@
 
 ## 区分发言人
 
-打开一次录音 →「文字稿」，选定转写模型后点「发言人」。首次使用时，把对应的两个文件放在同一文件夹，点「导入发言人模型」。应用校验 SHA-256。
+打开一次录音 →「文字稿」，点「发言人」即可开始分析，也可选择本次录音的自动分析或切换分人方法。首次使用时，把对应的两个文件放在同一文件夹，点「导入发言人模型」。应用校验 SHA-256。
 
-**Fun-ASR-Nano** 使用官方 FSMN-VAD 划出语音区间，CAM++ 按 1.5 秒窗口、0.75 秒步长提取声音特征。手机在本地做谱聚类，再把同一会话中匹配的声音关联到已有编号。发言人分析在 CPU 上运行，文字转写仍可选 CPU、GPU 或 NPU。按上游短音频规则，一批少于 20 个有效声纹窗口时会归为一人，短对话可能漏掉换人。[Fun-ASR 官方组合示例](https://github.com/QwenAudio/Fun-ASR#speaker-diarization) · [FunASR 聚类实现](https://github.com/modelscope/FunASR/blob/main/funasr/models/campplus/cluster_backend.py)
+**FSMN-VAD 与 CAM++ 路线**使用官方 FSMN-VAD 划出语音区间，CAM++ 按 1.5 秒窗口、0.75 秒步长提取声音特征。手机在本地做谱聚类，再把同一会话中匹配的声音关联到已有编号。发言人分析在 CPU 上运行，文字转写仍可选 CPU、GPU 或 NPU。按上游短音频规则，一批少于 20 个有效声纹窗口时会归为一人，短对话可能漏掉换人。[Fun-ASR 官方组合示例](https://github.com/QwenAudio/Fun-ASR#speaker-diarization) · [FunASR 聚类实现](https://github.com/modelscope/FunASR/blob/main/funasr/models/campplus/cluster_backend.py)
 
 - 下载 [fsmn-vad.gguf](https://huggingface.co/FunAudioLLM/fsmn-vad-GGUF/blob/6840bae4c5c92ee8c04faaf4db23dd0105098d7f/fsmn-vad.gguf)。
 - 下载 [3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx](https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx)。
 
-**SenseVoice 和 Qwen** 共用以下模型及同一会话下的既有分人结果和手动名称。
+**pyannote 与 ERes2Net 路线**使用以下模型。两套方法均可与任意转写模型搭配；同一分析方法下复用名字和区间。
 
 - 从 `sherpa-onnx-pyannote-segmentation-3-0.tar.bz2` 解压 `model.int8.onnx`。[分段模型](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models)
 - 下载 `3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx`。[声音特征模型](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
 
-点「区分本次发言人」后，手机在本地分析已收到的原音。界面显示当前文件序号、已保存段数和正在分析的秒数范围。每个最长 60 秒的窗口完成后保存，暂停或退出后可从已保存窗口继续。分析和转写可以分别进行。点发言人旁的「回听」核对，点「命名」设置本次录音内的名字。返回文字稿即可看到标签。清空名字恢复匿名编号。
+点「区分本次发言人」后，手机在本地分析已收到的原音。界面显示当前文件序号、已保存段数和正在分析的秒数范围。每个最长 60 秒的窗口完成后保存，退出页面后后台分析继续，暂停后可从已保存窗口继续。分析和转写可以分别进行。点发言人旁的「回听」核对，点「命名」设置本次录音内的名字。返回文字稿即可看到标签。清空名字恢复匿名编号。
 
-手机按最多 60 秒一批分析 16 kHz 单声道音频，在同一会话内匹配编号。Fun-ASR 使用聚类后的声音特征中心，pyannote 路线使用单人发言区间的声音特征。噪声、轮次过短、重叠或声学环境变化可能使一个人被拆为多人，或不同人被归到同组。文字按约 15 秒一窗显示，多人同窗会列出所有发言人。词级归属和真实腕录上的分人错误率仍待验证。
+手机按最多 60 秒一批分析 16 kHz 单声道音频，在同一会话内匹配编号。Fun-ASR 使用聚类后的声音特征中心，pyannote 路线使用单人发言区间的声音特征。噪声、轮次过短、重叠或声学环境变化可能使一个人被拆为多人，或不同人被归到同组。有可靠词元时序时按发言区间拆开显示；缺少细粒度时序或有重叠时会标出多种声音。真实腕录上的错误率仍待验证。
 
 一加 12 的 Fun-ASR 自测将两位说话人各自的五条不同录音交替拼接。十条录音的中点均标到了对应的同一人，静音样本没有生成发言区间。另一次将同一段双人英语录音原样循环三遍的测试产生了九个编号，重复音频可能造成过度分人。[公开语音样本](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
 
@@ -156,3 +156,12 @@ adb -s "$SERIAL" shell dumpsys batterystats dev.watchmemory
 系统给 UID 的 CPU、audio 等分类为归因估算，可能包含录音和同步并行的消耗。框架代为执行的工作也可能计入其他 UID。用应用的阶段耗时、CPU 时间、字节和系统统计交叉分析。调试内存可用 `adb -s "$SERIAL" shell dumpsys meminfo dev.watchmemory` 获取进程 PSS。系统统计字段和硬件电量监测能力依设备而异。
 
 重连时手机先处理带断点的分段，再接收缺失文件，最后核对本地完整文件。支持回执目录的手表会报告当前手机已确认的哈希。手机重新校验本地 SHA-256 后可以复用对应回执；文件缺失或校验失败时仍会接收。旧设备继续使用原通道逐段确认。界面中的序号表示本次处理顺序。
+
+
+## 上下文校订
+
+开启实验功能并导入原版 Gemma 4 E2B 后，新完成的离线转写会自动校订，现有文字稿可在「用 Gemma 校订文字稿 → 自动校订这份文字稿」运行。无需预填术语。菜单也可关闭转写后自动校订，或选择仅生成单段和上下文建议进行对照。
+
+自动模式读取目标片段及前后三段定稿。第一次生成提出改文，第二次以不同提示重新读取原文，两次都没有看到对方的答案。仅对两次一致、去声调后读音匹配的一至两个连续汉字自动应用，数词和常见否定字有额外保护。其余可定位候选供核对。阅读稿标明「已自动校订」，长按可撤销、手改或回听；同一原稿被撤销的候选在重新校订时不会自动恢复。实时字幕保留即时结果。
+
+实验还可使用 [ChFT 的带上下文纠错对](https://arxiv.org/abs/2409.07790)及 [ChineseHP 的拼音提示](https://github.com/tzyll/ChineseHP)思路生成局部建议。拼音由文字推得；多音字、人名和同音词仍可能误判。会话术语仅作可选线索，可在菜单中添加或移除。两项研究的训练数据均未随 APK 分发。

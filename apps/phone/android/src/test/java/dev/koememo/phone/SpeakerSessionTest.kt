@@ -6,20 +6,12 @@ import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
 import dev.koememo.phone.speakers.infrastructure.SpeakerStore
 import dev.koememo.phone.speakers.infrastructure.funSpeakerClusters
 import dev.koememo.phone.speakers.infrastructure.longestSolo
-import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
-import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
-import dev.koememo.phone.transcription.infrastructure.offline.AsrProcessor
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class SpeakerSessionTest {
-    @Test fun funAsrUsesItsOwnResultsAcrossProcessors() {
-        for (processor in AsrProcessor.entries) {
-            val choice = AsrChoice.from(AsrChoice(AsrFamily.FUN, processor).key)
-            assertEquals(SpeakerMethod.FUN, SpeakerMethod.forFamily(choice.family))
-        }
-        assertEquals(SpeakerMethod.DEFAULT, SpeakerMethod.forFamily(AsrFamily.QWEN))
+    @Test fun methodsHaveIsolatedVoiceSpacesAndClusterRepeatedVoices() {
         assertEquals("speaker-sessions-v1", SpeakerMethod.DEFAULT.storeRoot)
         assertNotEquals(SpeakerMethod.DEFAULT.storeRoot, SpeakerMethod.FUN.storeRoot)
         assertTrue(funSpeakerClusters(emptyList()).isEmpty())

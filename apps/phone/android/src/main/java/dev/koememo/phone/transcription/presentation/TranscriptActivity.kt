@@ -1,5 +1,10 @@
 package dev.koememo.phone.transcription.presentation
 
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
+import androidx.lifecycle.LiveData
+import dev.koememo.phone.speakers.infrastructure.SessionSpeakers
+import dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.SharedPreferences
@@ -54,6 +59,12 @@ import java.util.concurrent.Executors
 import org.json.JSONObject
 
 abstract class TranscriptActivity : AppCompatActivity() {
+    private lateinit var sessionSpeakers: SessionSpeakers
+    private lateinit var speakerStatus: TextView
+    private lateinit var reviewStatus: TextView
+    private var reviewJobs: LiveData<List<WorkInfo>>? = null
+    private var speakerRunning = false
+    private var speakerHeading = false
     private lateinit var target: File
     private lateinit var status: TextView
     private lateinit var action: Button
@@ -98,6 +109,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val root = File(filesDir, "audio").canonicalFile
         if (directory == null || directory == root || !directory.toPath().startsWith(root.toPath()) ||
             !(target.isDirectory || target.isAudioSegment())) { finish(); return }
+        sessionSpeakers = SessionSpeakers(this, directory)
         choice = OfflineTranscriptionJob.choice(this, target) ?: AsrChoice.from(modelSettings.getString("selected", null))
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusableInTouchMode = true }
         layout.setOnApplyWindowInsetsListener { view, insets ->
@@ -125,11 +137,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 startActivity(Intent(this@TranscriptActivity, TranscriptLabActivity::class.java)
                     .putExtra("directory", directory.path).putExtra("engine", choice.key))
             }
-            if (target.isDirectory) action("发言人", true) {
-                player.pauseForNavigation()
-                startActivity(Intent(this@TranscriptActivity, SpeakerActivity::class.java)
-                    .putExtra("directory", directory.path).putExtra("engine", choice.key))
-            }
+            action(getString(R.string.speaker_menu), true) { speakerMenu() }
+            if (PhoneExperiments.enabled(this@TranscriptActivity))
+                action(getString(R.string.review_menu)) { reviewMenu() }
         })
         modelAction = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
             setOnClickListener { selectModel() }
@@ -139,6 +149,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
         action = MaterialButton(this).apply { setOnClickListener { onTranscriptionAction() } }
         search = EditText(this).apply { setSingleLine(); hint = "搜索文字稿"; setText(state?.getString("query").orEmpty()) }
         layout.addView(action); layout.addView(status)
+        speakerStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
+        reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
+        layout.addView(speakerStatus)
+        layout.addView(reviewStatus)
         player = RecordingPlayer(this)
         layout.addView(search)
         list = ListView(this).apply {
@@ -153,6 +167,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     val row = getChildAt(position - firstVisiblePosition) as? TextView
                     val offset = row?.getOffsetForPosition(event.x - row.left, event.y - row.top)
                     val text = row?.text as? android.text.Spanned
+                    speakerHeading = text != null && offset != null && offset in 0 until
+                        (shown.getOrNull(position)?.firstOrNull()?.speaker?.length ?: 0)
                     touched = if (text != null && offset != null && offset in 0..text.length)
                         text.getSpans(offset, offset, TranscriptLine::class.java).lastOrNull() else null
                 }
@@ -179,6 +195,21 @@ abstract class TranscriptActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {}
         })
         setContentView(layout)
+        var lastDone = -1
+        sessionSpeakers.observe().observe(this) { jobs ->
+            val work = jobs.firstOrNull { !it.state.isFinished }
+            speakerRunning = work != null
+            val done = work?.progress?.getInt("done", 0) ?: -1
+            speakerStatus.text = when {
+                work == null -> jobs.firstOrNull()?.outputData?.getString("error")
+                work.progress.getInt("total", 0) == 0 -> getString(R.string.speaker_preparing)
+                else -> getString(R.string.speaker_progress, done, work.progress.getInt("total", 0), work.progress.getInt("ms", 0) / 1000)
+            }
+            speakerStatus.visibility = if (speakerStatus.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            if (done != lastDone && visible) load()
+            lastDone = done
+        }
+        observeReview()
         controls()
     }
     override fun onStart() {
@@ -230,7 +261,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             try {
                 val directory = if (target.isDirectory) target else target.parentFile!!
                 val session = if (changedFile == null) {
-                    val speakers = SpeakerStore(this, directory, SpeakerMethod.forFamily(selectedModel.family))
+                    val speakers = SpeakerStore(this, directory, sessionSpeakers.method())
                     speakerData = speakers.analysis()
                     speakerNames = speakers.names()
                     loadAudioSession(directory, target.takeUnless { it == directory }).also { catalog = it }
@@ -268,14 +299,30 @@ abstract class TranscriptActivity : AppCompatActivity() {
         rail.update(shown.size, list.firstVisiblePosition)
     }
     private fun chooseWindow(lines: List<TranscriptLine>, editing: Boolean) {
-        fun open(line: TranscriptLine) = if (editing) edit(line) else play(line)
+        if (speakerHeading) {
+            speakerHeading = false
+            touched = null
+            val line = lines.first()
+            val ids = line.speakers.filter { it > 0 }
+            if (ids.isEmpty()) speakerMenu() else {
+                val method = sessionSpeakers.method()
+                MaterialAlertDialogBuilder(this).setTitle(line.speaker)
+                    .setItems((listOf(getString(R.string.review_listen)) + ids.map {
+                        getString(R.string.speaker_rename, SpeakerStore.display(it, speakerNames))
+                    }).toTypedArray()) { _, i ->
+                        if (i == 0) play(line) else rename(method, ids[i - 1])
+                    }.show()
+            }
+            return
+        }
+        fun open(line: TranscriptLine) = if (editing) editOrReview(line) else play(line)
         val hit = touched
         touched = null
         if (hit != null && hit in lines) { open(hit); return }
         if (lines.size == 1) { open(lines.first()); return }
         if (!editing) { open(lines.firstOrNull { search.text.isNotBlank() && it.text.contains(search.text, true) } ?: lines.first()); return }
         MaterialAlertDialogBuilder(this).setTitle("选择要校订的原文")
-            .setItems(lines.map { time(it) + "　" + it.text }.toTypedArray()) { _, i -> edit(lines[i]) }.show()
+            .setItems(lines.map { time(it) + "　" + it.text }.toTypedArray()) { _, i -> editOrReview(lines[i]) }.show()
     }
     private fun controls() {
         val active = OfflineTranscriptionJob.active(this)
@@ -332,6 +379,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun changeModel(selected: AsrChoice) {
         if (choice == selected) return
         choice = selected
+        observeReview()
         modelSettings.edit().putString("selected", choice.key).apply()
         pages.clear()
         ready = false
@@ -349,6 +397,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
     @Deprecated("Uses platform document picker")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
+        if (request == 2 && result == RESULT_OK) {
+            val uri = data?.data ?: return
+            io.execute {
+                val outcome = runCatching { TranscriptModel.BASE.install(this, uri) }
+                ui { outcome.onSuccess { reviewMenu() }.onFailure { reviewStatus.text = it.localizedMessage; reviewStatus.visibility = View.VISIBLE } }
+            }
+            return
+        }
         if (request != 1 || result != RESULT_OK) {
             return
         }
@@ -369,12 +425,150 @@ abstract class TranscriptActivity : AppCompatActivity() {
             }
         }
     }
+    private fun speakerMenu() {
+        val methods = SpeakerMethod.entries
+        val options = arrayOf(getString(if (speakerRunning) R.string.speaker_pause else R.string.speaker_run),
+            getString(if (sessionSpeakers.automatic) R.string.speaker_auto_off else R.string.speaker_auto_on),
+            getString(R.string.speaker_engine), getString(R.string.speaker_manage))
+        fun manage() {
+            player.pauseForNavigation()
+            startActivity(Intent(this, SpeakerActivity::class.java).putExtra("directory", sessionSpeakers.directory.path))
+        }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.speaker_menu).setItems(options) { _, i ->
+            when (i) {
+                0 -> if (speakerRunning) sessionSpeakers.stop() else if (sessionSpeakers.method().directory(this).isDirectory)
+                    sessionSpeakers.start() else manage()
+                1 -> {
+                    sessionSpeakers.automatic = !sessionSpeakers.automatic
+                    if (sessionSpeakers.automatic) {
+                        if (sessionSpeakers.method().directory(this).isDirectory) sessionSpeakers.start() else manage()
+                    }
+                }
+                2 -> if (!speakerRunning) MaterialAlertDialogBuilder(this).setTitle(R.string.speaker_engine)
+                    .setSingleChoiceItems(methods.map { it.modelId }.toTypedArray(), methods.indexOf(sessionSpeakers.method())) { d, which ->
+                        sessionSpeakers.select(methods[which])
+                        d.dismiss()
+                        load()
+                    }.show() else Toast.makeText(this, R.string.speaker_pause_first, Toast.LENGTH_SHORT).show()
+                else -> manage()
+            }
+        }.show()
+    }
+
+    private fun rename(method: SpeakerMethod, id: Int) {
+        val input = EditText(this).apply { setSingleLine(); setText(speakerNames.optString(id.toString())) }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.speaker_name).setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val name = input.text.toString()
+                io.execute {
+                    val result = runCatching { SpeakerStore(this, sessionSpeakers.directory, method).rename(id, name) }
+                    ui { result.onSuccess { load() }.onFailure { status.text = it.localizedMessage } }
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun observeReview() {
+        reviewJobs?.removeObservers(this)
+        reviewJobs = WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(TranscriptReviewWorker.name(target, choice))
+        reviewJobs?.observe(this) { jobs ->
+            val work = jobs.firstOrNull { !it.state.isFinished }
+            reviewStatus.text = when {
+                work != null -> getString(R.string.review_progress, work.progress.getInt("done", 0), work.progress.getInt("total", 0))
+                jobs.firstOrNull()?.state == WorkInfo.State.SUCCEEDED -> getString(R.string.review_done)
+                else -> jobs.firstOrNull()?.outputData?.getString("error")
+            }
+            reviewStatus.visibility = if (reviewStatus.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            if (work == null && jobs.isNotEmpty() && visible) load()
+        }
+    }
+
+    private fun editGlossary() {
+        val prefs = getSharedPreferences("confirmed-transcript-terms", MODE_PRIVATE)
+        val key = sessionSpeakers.directory.path
+        val before = prefs.getStringSet(key, emptySet()).orEmpty().toSet()
+        val input = EditText(this).apply { setText(before.sorted().joinToString("\n")); minLines = 2 }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.review_glossary).setMessage(R.string.review_terms_hint).setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val terms = input.text.lines().map { it.trim().take(40) }.filter(String::isNotEmpty).toSet()
+                synchronized(termLock) {
+                    val latest = prefs.getStringSet(key, emptySet()).orEmpty()
+                    prefs.edit().putStringSet(key, (latest - (before - terms)) + terms).apply()
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun reviewMenu() {
+        val options = listOf<Pair<Int, () -> Unit>>(
+            R.string.review_auto_now to { startReview(contextual = true, automatic = true) },
+            R.string.review_changes to ::showSuggestions,
+            R.string.review_cancel to { WorkManager.getInstance(this).cancelUniqueWork(TranscriptReviewWorker.name(target, choice)); Unit },
+            (if (TranscriptReviewWorker.enabled(this)) R.string.review_auto_disable else R.string.review_auto_enable) to {
+                PhoneExperiments.prefs(this).edit().putBoolean("auto_review", !TranscriptReviewWorker.enabled(this)).apply()
+            },
+            R.string.review_context to { startReview(contextual = true) },
+            R.string.review_single to { startReview(contextual = false) },
+            R.string.review_glossary to ::editGlossary
+        )
+        MaterialAlertDialogBuilder(this).setTitle(R.string.review_menu)
+            .setItems(options.map { getString(it.first) }.toTypedArray()) { _, which -> options[which].second() }.show()
+    }
+
+    private fun startReview(contextual: Boolean, automatic: Boolean = false) {
+        if (TranscriptModel.BASE.file(this).isFile) {
+            TranscriptReviewWorker.start(this, target, choice, contextual, automatic)
+        } else MaterialAlertDialogBuilder(this).setMessage(R.string.review_import)
+            .setPositiveButton(android.R.string.ok) { _, _ -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 2) }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showSuggestions() {
+        val pending = pages.values.flatMap { it.lines }.filter { it.edit == null && it.changes.isNotEmpty() }
+        if (pending.isEmpty()) Toast.makeText(this, R.string.review_empty, Toast.LENGTH_SHORT).show()
+        else MaterialAlertDialogBuilder(this).setTitle(R.string.review_changes)
+            .setItems(pending.map { time(it) + "　" + it.original }.toTypedArray()) { _, n -> editOrReview(pending[n]) }.show()
+    }
+
+    private fun editOrReview(line: TranscriptLine) {
+        if (line.edit != null || line.changes.isEmpty()) { edit(line); return }
+        val selected = choice
+        val options = line.changes.map {
+            val label = when {
+                it.accepted -> R.string.review_undo
+                it.after.length >= 2 -> R.string.review_accept
+                else -> R.string.review_accept_only
+            }
+            getString(label, it.before, it.after)
+        } +
+            listOf(getString(R.string.review_edit), getString(R.string.review_listen))
+        MaterialAlertDialogBuilder(this).setTitle(R.string.review_changes)
+            .setItems(options.toTypedArray()) { _, i ->
+                if (i == line.changes.size) edit(line)
+                else if (i > line.changes.size) play(line)
+                else {
+                    val pair = line.changes[i]
+                    io.execute {
+                        val result = runCatching {
+                            LocalTranscription(this, line.clip, selected).decide(line.start, line.original, pair, !pair.accepted)
+                            if (!pair.accepted && pair.after.length >= 2) {
+                                val prefs = getSharedPreferences("confirmed-transcript-terms", MODE_PRIVATE)
+                                val key = sessionSpeakers.directory.path
+                                synchronized(termLock) {
+                                    prefs.edit().putStringSet(key, prefs.getStringSet(key, emptySet()).orEmpty() + pair.after).apply()
+                                }
+                            }
+                        }
+                        ui { result.onSuccess { load(line.clip.file) }.onFailure { status.text = it.localizedMessage } }
+                    }
+                }
+            }.show()
+    }
+
     private fun edit(line: TranscriptLine) {
         val selectedModel = choice
         val input = EditText(this).apply { setText(line.text) }
         fun save(replacement: String?) {
             io.execute {
-                val outcome = runCatching { LocalTranscription(this, line.clip, selectedModel).correct(line.start, replacement) }
+                val outcome = runCatching { LocalTranscription(this, line.clip, selectedModel).correct(line.start, replacement, line.original, line.end) }
                 ui { outcome.onSuccess { load(line.clip.file) }.onFailure { status.text = "保存校订失败 · ${it.localizedMessage}" } }
             }
         }
@@ -396,7 +590,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
             (row.tag as? ValueAnimator)?.cancel()
             val paragraph = shown[position]
             val first = paragraph.first()
-            val heading = first.speaker + "　" + time(first)
+            val heading = first.speaker + "　" + time(first) + if (paragraph.any { line ->
+                line.edit == null && line.changes.any { it.accepted && it.automatic }
+            }) "　" + getString(R.string.review_auto_badge) else ""
             val body = StringBuilder()
             var lastStart = 0
             val offsets = mutableListOf<Int>()
@@ -450,5 +646,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
             return row
         }
     }
+    private companion object { val termLock = Any() }
     private fun ui(block: () -> Unit) = runOnUiThread { if (!isDestroyed && !isFinishing) block() }
 }

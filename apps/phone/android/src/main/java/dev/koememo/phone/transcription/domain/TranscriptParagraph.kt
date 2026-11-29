@@ -6,8 +6,10 @@ import dev.koememo.sync.ContextWindow
 internal data class TranscriptLine(val clip: SessionClip, val start: Int, val end: Int, val original: String,
                                    val edit: String?, val speakers: List<Int>, val speaker: String,
                                    val wall: Long?, val until: Long?, val sensorWindow: ContextWindow?,
-                                   val speechStart: Int? = null, val speechEnd: Int? = null) {
-    val text get() = edit ?: original
+                                   val speechStart: Int? = null, val speechEnd: Int? = null,
+                                   val changes: List<WordChange> = emptyList()) {
+    val text get() = edit ?: TranscriptReview.render(original, changes)
+    val confirmedText get() = edit ?: TranscriptReview.render(original, changes.filterNot { it.automatic })
 }
 
 internal fun transcriptParagraphs(lines: List<TranscriptLine>): List<List<TranscriptLine>> {

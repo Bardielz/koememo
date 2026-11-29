@@ -139,7 +139,9 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 在手机文字稿中点模型名，可选 SenseVoice、Fun-ASR-Nano、Qwen3-ASR-0.6B 或 Qwen3-ASR-1.7B。Fun-ASR 与两个 Qwen 模型均可在兼容的骁龙手机上选择 CPU、Adreno GPU 或 Hexagon NPU。每种模型与处理器组合分别保存转写进度和校订。[手机模型与处理器](apps/phone/README.md#选择端侧转写模型)
 
-整场文字稿右上角的「发言人」可在手机离线区分本次录音中的不同声音。选择 Fun-ASR 时使用 FSMN-VAD 与 CAM++，选择 SenseVoice 或 Qwen 时使用 pyannote 与 ERes2Net。可以回听并手动命名，一个转写窗口里有多种声音时会一并标出。[模型导入与使用](apps/phone/README.md#区分发言人)
+文字稿按会话共用发言人时间线。点「发言人」可分析、启用本场自动分人或切换分析方法，点人物标签可回听和命名。更换转写模型会保留当前时间线和名字。若后端返回可与原文逐项匹配的时间信息，文字可按发言轮次拆开；时间证据不足的多人窗口会列出所有重叠的声音。[模型导入与使用](apps/phone/README.md#区分发言人)
+
+开启手机实验功能并导入原版 Gemma 4 E2B 后，离线转写完成会自动校订。模型读取前后文，两次独立生成一致且通过读音检查的中文局部替换会显示在阅读稿并标明「已自动校订」。长按可撤销、手改或回听原音。术语表可留空，现有文字稿也可从菜单运行。[手机校订说明](apps/phone/README.md#上下文校订)
 
 文字稿按发言人和停顿自然分段，可点原文回听，拖动刻度快速定位，并在文字稿菜单中选择导航放在左侧或右侧。开启手机实验功能后，可用同一段文字比较 Meeting Agent 和原版 Gemma 4 E2B 的纪要，也可分别用两代 EmbeddingGemma 构建离线文字索引。一加 12 的纪要与索引实验默认优先 Hexagon NPU，支持 CPU 对照及回退。[文字稿实验与模型导入](apps/phone/README.md#文字稿实验)
 
@@ -221,3 +223,17 @@ docs/                       # 设计、验证方案和变更记录
 ## 开发工作流
 
 所有后续特性从最新 `origin/master` 创建 `feature/<name>` 分支；修复使用 `fix/<name>`，维护使用 `chore/<name>`。通过 Git 提交、推送分支和 PR 合并到 `master`，不直接在主分支开发。具体步骤见 [贡献指南](CONTRIBUTING.md)。
+
+## 致谢
+
+感谢以下项目的作者、模型训练与移植团队，以及公开设备文档和测试资料的维护者。下表标明了各项工作在 KoeMemo 中的用途。随代码、模型和构建产物分发的许可及版权声明仍以各上游和仓库内的 notices 为准。
+
+| 用途 | 项目与贡献 |
+| --- | --- |
+| 手机端语音识别与模型运行 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 的 Android 绑定、[X-ASR 流式模型](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)及  csukuangfj 的模型转换；[SenseVoice](https://github.com/FunAudioLLM/SenseVoice)、[Fun-ASR / Fun-ASR-Nano](https://github.com/QwenAudio/Fun-ASR)、[FunASR / Paraformer](https://github.com/modelscope/FunASR)、[Qwen3-ASR 与 ForcedAligner](https://github.com/QwenLM/Qwen3-ASR) 的转写及对齐工作；[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) 的 GGUF 运行时、量化及移动后端；[ONNX Runtime](https://github.com/microsoft/onnxruntime) 的端侧推理。各模型的具体适配与权重来源见[手机说明](apps/phone/README.md)。 |
+| 发言人、语音区间与音频实验 | [pyannote.audio](https://github.com/pyannote/pyannote-audio) 的发言区间模型，[3D-Speaker](https://github.com/modelscope/3D-Speaker) 的 CAM++、ERes2Net，[FunASR](https://github.com/modelscope/FunASR) 的 FSMN-VAD 与谱聚类，[Silero VAD](https://github.com/snakers4/silero-vad) 的语音概率模型。[RNNoise](https://github.com/xiph/rnnoise) 用于手表降噪对照；[SpeexDSP](https://github.com/xiph/speexdsp)、[WebRTC](https://webrtc.googlesource.com/src/)、[GTCRN](https://github.com/Xiaobin-Rong/gtcrn) 用于嵌入式降噪调研，[miniaudio](https://github.com/mackron/miniaudio) 用于移动音频前端开发。 |
+| 文字理解、校订与检索 | Google 的 [DiarizationLM](https://huggingface.co/google/DiarizationLM-Gemma-4-E4B-v1) 为文本分人校订调研提供了对照。[Gemma](https://ai.google.dev/gemma) 和 [EmbeddingGemma](https://huggingface.co/google/embeddinggemma-300m)，Luigi 的[中文 Meeting Agent](https://huggingface.co/Luigi/gemma-4-E2B-meeting-agent-zh)，以及 ggml-org 发布的转换权重。感谢 Zhiyuan Tang、Dong Wang、Shen Huang、Shidong Shang 公开 [ChFT](https://huggingface.co/datasets/tzyll/ChFT) 和 [ChineseHP](https://github.com/tzyll/ChineseHP)，分别启发了带上下文的局部纠错对，以及从识别文本提取拼音提示的方法。 |
+| 转写、流式与对齐方案对照 | [Whisper](https://github.com/openai/whisper)、[whisper.cpp](https://github.com/ggml-org/whisper.cpp)、[Whisper-Streaming](https://github.com/ufal/whisper_streaming)、[WhisperX](https://github.com/m-bain/whisperX)、[Vosk Android](https://github.com/alphacep/vosk-android-demo) 和 [Kaldi](https://github.com/kaldi-asr/kaldi) 为离线识别、稳定前缀、时间对齐和轻量模型选型提供了参考。 |
+| 随身录音与同步 | [Wrist Recorder](https://github.com/tberghuis/WristRecorder)、[memrii](https://github.com/simplee-labs/memrii)、[Recly](https://github.com/rokrokss/recly) 的独立采集、断点续传和本地转写实践。[Auday](https://auday.ai/faq)、钉钉 A1、Plaud Note / Note Pro、科大讯飞 AI 录音卡和 soundcore Work 提供了产品体验与软硬件分工的对照，原始资料收录于[录音卡调研](docs/recorder-card-architecture.md)。 |
+| 阅读交互与工程组织 | [BBC React Transcript Editor](https://github.com/bbc/react-transcript-editor) 的文字与播放联动，[AndroidFastScroll](https://github.com/zhanghai/AndroidFastScroll) 与 Codex 对话刻度的长文导航交互，[Material Components for Android](https://github.com/material-components/material-components-android) 的界面组件。[Now in Android](https://github.com/android/nowinandroid)、[Android Showcase](https://github.com/igorwojda/android-showcase)、[Kotlin DDD 示例](https://github.com/ttulka/ddd-example-ecommerce-kotlin) 为功能分层和依赖方向提供了参考。另感谢从项目中抽取的 [FieldSignalKit](https://github.com/Bardielz/FieldSignalKit) 通用采集与遥测基座。 |
+| 平台能力与协处理器调研 | [Android / Wear OS](https://developer.android.com/training/wearables)、[AndroidX](https://github.com/androidx/androidx)、三星 [Galaxy Performance SDK](https://developer.samsung.com/galaxy-performance/overview.html) 和 [Health Sensor SDK](https://developer.samsung.com/health/sensor/guide/getting-started.html) 的文档和示例。AOSP CHRE 的 [audio_world](https://android.googlesource.com/platform/system/chre/+/refs/heads/main/apps/audio_world/)、Exynos ABOX/VTS 驱动、[NXP MCUXpresso SDK 示例](https://github.com/nxp-mcuxpresso/mcuxsdk-examples) 的 DSP 录音方案，以及 [Qualcomm Hexagon / QNN](https://docs.qualcomm.com/bundle/publicresource/topics/80-63442-10/htp_backend.html) 的端侧加速资料用于判断设备能力边界。 |

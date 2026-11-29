@@ -15,7 +15,7 @@ import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
-import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
+import dev.koememo.phone.speakers.infrastructure.SessionSpeakers
 import dev.koememo.phone.speakers.infrastructure.SpeakerStore
 import dev.koememo.phone.transcription.application.withPortableFallback
 import dev.koememo.phone.transcription.domain.TranscriptLine
@@ -86,7 +86,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         }
         setContentView(page)
         work("正在读取已保存的文字稿") {
-            val store = SpeakerStore(this, directory, SpeakerMethod.forFamily(engine.family))
+            val store = SpeakerStore(this, directory, SessionSpeakers(this, directory).method())
             val analysis = store.analysis(); val names = store.names()
             val windows = loadAudioSession(directory).clips.filterNot { it.hashMismatch }.flatMap { clip ->
                 val data = LocalTranscription(this, clip, engine).snapshot()

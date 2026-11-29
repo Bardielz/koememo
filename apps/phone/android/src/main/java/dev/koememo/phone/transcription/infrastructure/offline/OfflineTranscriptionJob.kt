@@ -73,7 +73,12 @@ abstract class OfflineTranscriptionJob : JobService() {
                     catch (e: Exception) { failures.add("${clip.file.name} · ${e.localizedMessage}") }
                     publish(null, clip.file)
                 }
-                if (failures.isEmpty()) "本次录音转写完成"
+                if (failures.isEmpty()) {
+                    val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory)
+                    if (!cancelled.get() && speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
+                    if (!cancelled.get()) dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker.afterTranscription(this, target, choice)
+                    "本次录音转写完成"
+                }
                 else "完成 ${clips.size - failures.size}/${clips.size} 段，首个失败片段：${failures.first()}"
             } catch (_: CancellationException) { null }
             catch (e: Exception) { "转写中断 · ${current?.name.orEmpty()} ${e.localizedMessage.orEmpty()}" }

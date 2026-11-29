@@ -1,5 +1,6 @@
 package dev.koememo.phone.transcription.infrastructure.offline
 
+import dev.koememo.phone.transcription.domain.RecognitionResult
 import android.content.Context
 import android.net.Uri
 import dev.koememo.phone.R
@@ -50,18 +51,22 @@ internal data class AsrChoice(val family: AsrFamily, val processor: AsrProcessor
 
 internal interface PhoneRecognizer : Closeable {
     fun transcribe(samples: FloatArray, rate: Int): String
+    fun recognize(samples: FloatArray, rate: Int): RecognitionResult = RecognitionResult(transcribe(samples, rate))
 }
 
 internal fun openRecognizer(context: Context, choice: AsrChoice): PhoneRecognizer {
     if (choice.family != AsrFamily.SENSE) return NativeAsr(context, choice)
     val engine = LocalTranscription.recognizer(context)
     return object : PhoneRecognizer {
-        override fun transcribe(samples: FloatArray, rate: Int): String {
+        override fun transcribe(samples: FloatArray, rate: Int) = recognize(samples, rate).text
+        override fun recognize(samples: FloatArray, rate: Int): RecognitionResult {
             val stream = engine.createStream()
             try {
                 stream.acceptWaveform(samples, rate)
                 engine.decode(stream)
-                return engine.getResult(stream).text.trim()
+                val result = engine.getResult(stream)
+                return RecognitionResult.aligned(result.text.trim(), result.tokens, result.timestamps,
+                    result.durations, (samples.size * 1000L / rate).toInt())
             } finally { stream.release() }
         }
         override fun close() = engine.release()

@@ -16,18 +16,15 @@ import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.sessions.presentation.sessionTitle
 import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
 import dev.koememo.phone.speakers.infrastructure.SpeakerStore
-import dev.koememo.phone.speakers.infrastructure.readSpeakerAudio
-import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.speakers.infrastructure.SessionSpeakers
 import dev.koememo.phone.transcription.infrastructure.offline.importModel
 import dev.koememo.sync.sha256
 import java.io.File
-import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 abstract class SpeakerLabelsActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
-    private val stop = AtomicBoolean()
+    private lateinit var session: SessionSpeakers
     private lateinit var directory: File
     private lateinit var store: SpeakerStore
     private lateinit var method: SpeakerMethod
@@ -42,7 +39,8 @@ abstract class SpeakerLabelsActivity : AppCompatActivity() {
         super.onCreate(state)
         directory = File(intent.getStringExtra("directory").orEmpty()).canonicalFile
         if (!directory.isDirectory || !directory.toPath().startsWith(File(filesDir, "audio").canonicalFile.toPath())) { finish(); return }
-        method = SpeakerMethod.forFamily(AsrChoice.from(intent.getStringExtra("engine")).family)
+        session = SessionSpeakers(this, directory)
+        method = session.method()
         store = SpeakerStore(this, directory, method)
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layout.setOnApplyWindowInsetsListener { view, insets ->
@@ -55,8 +53,8 @@ abstract class SpeakerLabelsActivity : AppCompatActivity() {
         })
         action = MaterialButton(this).apply { isEnabled = false; setOnClickListener {
             when {
-                analyzing -> { stop.set(true); isEnabled = false; status.text = "正在暂停…" }
-                method.directory(this@SpeakerLabelsActivity).isDirectory -> analyze()
+                analyzing -> { session.stop(); isEnabled = false; status.text = "正在暂停…" }
+                method.directory(this@SpeakerLabelsActivity).isDirectory -> session.start()
                 else -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
             }
         } }
@@ -68,6 +66,17 @@ abstract class SpeakerLabelsActivity : AppCompatActivity() {
         player = RecordingPlayer(this)
         layout.addView(player)
         setContentView(layout)
+        session.observe().observe(this) { jobs ->
+            val work = jobs.firstOrNull { !it.state.isFinished }
+            analyzing = work != null
+            if (work != null) {
+                val progress = work.progress
+                action.isEnabled = true
+                action.text = getString(R.string.speaker_pause)
+                status.text = getString(R.string.speaker_progress, progress.getInt("done", 0),
+                    progress.getInt("total", 0), progress.getInt("ms", 0) / 1000)
+            } else io.execute { refresh(jobs.firstOrNull()?.outputData?.getString("error").orEmpty()) }
+        }
         io.execute { refresh() }
     }
 
@@ -88,13 +97,14 @@ abstract class SpeakerLabelsActivity : AppCompatActivity() {
             val model = method.directory(this).isDirectory
             val pending = clips.firstOrNull { SpeakerStore.turns(data, it) == null }?.let { store.partial(data, it) }
             ui {
+                if (analyzing) return@ui
                 status.text = listOf(note, when {
                     clips.isEmpty() -> "等待音频同步"
                     done == clips.size && examples.isEmpty() -> "未能区分出发言人"
                     done > 0 || pending != null -> "已保存 ${done}/${clips.size} 段 · 区分出 ${examples.size} 位发言人" +
                         (pending?.let { " · 当前段已保存 ${it.getInt("endMs") / 1000} 秒" } ?: "")
                     model && method == SpeakerMethod.FUN -> "使用 FSMN-VAD 和 CAM++ 分析。短对话可能归为同一人，可回听核对。"
-                    model -> "仅分析本次录音，结果保存在手机。退出此页会暂停，已完成的音频可以接着用。"
+                    model -> "仅分析本次录音，结果保存在手机。关闭页面后仍可继续。"
                     method == SpeakerMethod.FUN -> "请选择包含 FSMN-VAD 和 CAM++ 两个模型文件的文件夹。"
                     else -> "选择包含分人模型与声音特征模型的文件夹。"
                 }).filter(String::isNotBlank).joinToString("\n")
@@ -109,65 +119,6 @@ abstract class SpeakerLabelsActivity : AppCompatActivity() {
                 examples.values.sortedBy { it.id }.forEach { addExample(it) }
             }
         } catch (e: Exception) { ui { status.text = "读取发言人失败 · ${e.localizedMessage}" } }
-    }
-
-    private fun analyze() {
-        if (!busy.compareAndSet(false, true)) { status.text = "另一项发言人分析正在运行"; return }
-        stop.set(false)
-        analyzing = true
-        action.text = "暂停分析"
-        status.text = "正在准备模型…"
-        io.execute {
-            val message = try {
-                val data = store.analysis()
-                val clips = loadAudioSession(directory).clips
-                var firstError: String? = null
-                var saved = clips.count { SpeakerStore.turns(data, it) != null }
-                method.open(this).use { engine ->
-                    for ((i, clip) in clips.withIndex()) {
-                        if (stop.get()) throw CancellationException()
-                        if (SpeakerStore.turns(data, clip) != null) continue
-                        val partial = store.partial(data, clip)
-                        val profiles = SpeakerStore.profiles(partial ?: data)
-                        val turns = partial?.let(SpeakerStore::decodeTurns).orEmpty().toMutableList()
-                        val resumeMs = partial?.getInt("endMs") ?: 0
-                        val label = "第 ${i + 1}/${clips.size} 段 · 已保存 $saved 段"
-                        fun show(step: String) {
-                            val message = listOfNotNull(firstError, label, step).joinToString("\n")
-                            ui { if (!stop.get()) status.text = message }
-                        }
-                        show("读取原音 · 已保存 ${resumeMs / 1000} 秒")
-                        try {
-                            readSpeakerAudio(clip, stop::get) { pcm, offset ->
-                                if (offset >= resumeMs) {
-                                    val endMs = offset + pcm.size / 16
-                                    show("正在区分 ${offset / 1000}–${(endMs + 999) / 1000} 秒")
-                                    turns += engine.window(pcm, offset, profiles, stop::get)
-                                    store.checkpoint(data, clip, endMs, turns, profiles)
-                                    show("当前段已保存 ${endMs / 1000} 秒")
-                                }
-                            }
-                        }
-                            catch (e: CancellationException) { throw e }
-                            catch (e: InterruptedException) { throw e }
-                            catch (e: Exception) {
-                                if (firstError == null) firstError = "第 ${i + 1} 段失败 · ${e.localizedMessage ?: "原音无法分析"}"
-                                continue
-                            }
-                        if (stop.get()) throw CancellationException()
-                        store.save(data, clip, turns, profiles)
-                        saved++
-                    }
-                }
-                firstError?.let { "部分原音尚未分析 · $it" }.orEmpty()
-            } catch (_: CancellationException) { "已暂停" }
-            catch (_: InterruptedException) { "已暂停" }
-            catch (e: Exception) { "分析中断 · ${e.localizedMessage}" }
-            catch (_: LinkageError) { "设备无法加载分人模型运行库" }
-            finally { busy.set(false) }
-            ui { analyzing = false }
-            if (!stop.get() || !isDestroyed) refresh(message)
-        }
     }
 
     private fun addExample(example: Example) {
@@ -204,15 +155,15 @@ abstract class SpeakerLabelsActivity : AppCompatActivity() {
         io.execute {
             val message = runCatching { importModel(this, tree, method.modelId, method.weights); "模型已就绪" }
                 .getOrElse { "导入失败 · ${it.localizedMessage}" }
+            if (session.automatic && method.directory(this).isDirectory) session.start()
             refresh(message)
         }
     }
     private fun ui(block: () -> Unit) = runOnUiThread { if (!isFinishing && !isDestroyed) block() }
     override fun onDestroy() {
-        stop.set(true)
-        io.shutdown() // Allow the analysis finally block to relinquish its process-wide lease.
+        io.shutdown()
         if (::player.isInitialized) player.release()
         super.onDestroy()
     }
-    companion object { private val busy = AtomicBoolean() }
+
 }

@@ -7,7 +7,6 @@ import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.speakers.application.SpeakerEngine
 import dev.koememo.phone.speakers.domain.SpeakerProfiles
 import dev.koememo.phone.speakers.domain.SpeakerTurn
-import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import java.io.File
 import java.util.concurrent.CancellationException
 import kotlin.math.roundToInt
@@ -30,9 +29,6 @@ internal enum class SpeakerMethod(val modelId: String, val weights: Map<String, 
     fun open(context: Context): SpeakerEngine = when (this) {
         DEFAULT -> SpeakerAnalysis(directory(context))
         FUN -> FunSpeakerAnalysis(directory(context))
-    }
-    companion object {
-        fun forFamily(family: AsrFamily) = if (family == AsrFamily.FUN) FUN else DEFAULT
     }
 }
 
