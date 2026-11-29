@@ -12,7 +12,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import dev.koememo.phone.sessions.domain.PHONE_SOURCE
-import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.R
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.phone.transcription.domain.LiveCaption
@@ -45,9 +44,18 @@ abstract class PhoneCaptureService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences(STATE, MODE_PRIVATE) }
     @Volatile private var stopping = false
+    private var notice: RecordingLiveNotification? = null
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) stopping = true
+        if (intent?.action == RecordingLiveNotification.DISMISS) {
+            notice?.dismissed()
+            if (!running) stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == STOP) {
+            stopping = true
+            notice?.saving()
+        }
         if (running) return START_NOT_STICKY
         if (intent?.action != START || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             stopSelf()
@@ -62,20 +70,12 @@ abstract class PhoneCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val channel = "phone_microphone"
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(channel, getString(R.string.record_channel), NotificationManager.IMPORTANCE_LOW))
-        val immutable = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(STOP), immutable)
-        val open = PendingIntent.getActivity(this, 0, Intent(this, LibraryActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), immutable)
-        val notification = Notification.Builder(this, channel).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(getString(R.string.record_notification)).setContentText(input.label(this)).setOngoing(true).setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, getString(R.string.stop_notification), stop).build()).build()
-        startForeground(3, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        val transcribe = prefs.getBoolean(LiveModel.ENABLED, false) && LiveAsrEngine.installed(this)
+        val notification = RecordingLiveNotification(this, input.label(this), transcribe)
+        notice = notification
+        startForeground(RecordingLiveNotification.ID, notification.preparing(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         stopping = false
         running = true
-        val transcribe = prefs.getBoolean(LiveModel.ENABLED, false) && LiveAsrEngine.installed(this)
         LiveTranscription.display.value = LiveCaption()
         prefs.edit().putBoolean("active", true).putString("state", "recording").putString("headset", input.headset)
             .remove("status").remove(PLAYABLE_SESSION).apply()
@@ -89,6 +89,8 @@ abstract class PhoneCaptureService : Service() {
                 null
             } catch (e: Exception) { e.localizedMessage ?: getString(R.string.record_error) }
             main.post {
+                notice?.detach()
+                notice = null
                 running = false
                 prefs.edit().putBoolean("active", false).putString("state", if (error == null) "saved" else "error")
                     .putString("detail", error).apply()
@@ -120,7 +122,14 @@ abstract class PhoneCaptureService : Service() {
                 else if (describeBackend && ("encoder" in fields || "ns_status" in fields)) event("capture_backend", fields)
             }
             override fun level(db: Double) {}
-            override fun frames(count: Int) {}
+            private var announced = false
+            override fun frames(count: Int) {
+                if (!announced && count > 0) {
+                    announced = true
+                    val firstAudio = System.currentTimeMillis()
+                    main.post { if (!stopping) notice?.started(dir, firstAudio) }
+                }
+            }
             override fun silenced(value: Boolean) { check(!value) { getString(R.string.record_muted) } }
         }
         val config = RecordingConfiguration(RecordingSource.MIC, 16000, RecordingEncoding.AAC, 48000, false)
@@ -155,9 +164,10 @@ abstract class PhoneCaptureService : Service() {
             event("error", mapOf("wall_ms" to System.currentTimeMillis()))
             throw e
         } finally {
+            main.post { notice?.saving() }
             staging.delete() // Only remove an empty staging directory.
             live?.close()
         }
     }
-    override fun onDestroy() { stopping = true; super.onDestroy() }
+    override fun onDestroy() { stopping = true; notice?.detach(); notice = null; super.onDestroy() }
 }

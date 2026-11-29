@@ -33,6 +33,7 @@ import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
 import dev.koememo.phone.presentation.roundedSurface
+import dev.koememo.phone.recording.infrastructure.RecordingLiveNotification
 import dev.koememo.phone.recording.infrastructure.PhoneCaptureService
 import dev.koememo.phone.recording.infrastructure.PhoneMicrophone
 import dev.koememo.phone.recording.infrastructure.inputLabel
@@ -271,7 +272,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 }
             }
             LiveTranscription.display.observe(this, dock::update)
-            if (state?.getBoolean("liveSheet") == true) dock.post { dock.expand() }
+            if (state?.getBoolean("liveSheet") == true || (state == null && intent.action == RecordingLiveNotification.OPEN_LIVE))
+                dock.post { dock.expand() }
         }
         search = (if (dir == null) SearchView(this, null, 0, R.style.LibrarySearch) else SearchView(this)).apply {
             isIconifiedByDefault = false

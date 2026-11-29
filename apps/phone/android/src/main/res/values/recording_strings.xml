@@ -136,4 +136,8 @@
     <string name="live_model_choice">Model for the next live recording</string>
     <string name="live_model_missing">Import the selected model in the transcript settings.</string>
     <string name="asr_distant_speech">Enhance distant speech for transcription</string>
+    <string name="notice_connecting">Connecting microphone…</string>
+    <string name="notice_saving">Saving recording…</string>
+    <string name="notice_full_text">View transcript</string>
+    <string name="notice_lock_captions">Show live captions on lock screen</string>
 </resources>
