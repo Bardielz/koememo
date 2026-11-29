@@ -384,16 +384,26 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
 
     private fun renderCapture() {
         val active = PhoneCaptureService.running
+        val savedState = captureState.getString("state", null)
+        val saving = active && savedState == PhoneCaptureService.STOPPING
+        val finishing = active && savedState == PhoneCaptureService.FINISHING_CAPTIONS
         updateCaptureDock()
+        recordAction.isEnabled = !saving && !finishing
         recordAction.setIconResource(if (active) R.drawable.ic_stop_record else R.drawable.ic_mic)
-        recordAction.text = if (active) getString(R.string.stop_save) else getString(R.string.record_phone)
+        recordAction.setText(when {
+            saving -> R.string.record_saving
+            finishing -> R.string.record_saved
+            active -> R.string.stop_save
+            else -> R.string.record_phone
+        })
         liveSwitch.isEnabled = !active && !importingLiveModel && download?.state?.isFinished != false
         liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveAsrEngine.installed(this)
-        capturePanel?.recordingState(liveSwitch.isChecked, active)
-        val savedState = captureState.getString("state", null)
-        val playable = !active && captureState.contains(PhoneCaptureService.PLAYABLE_SESSION)
+        capturePanel?.recordingState(liveSwitch.isChecked && !saving && !finishing, active && !saving && !finishing)
+        val playable = (!active || finishing) && captureState.contains(PhoneCaptureService.PLAYABLE_SESSION)
         openSaved.visibility = if (playable) View.VISIBLE else View.GONE
         recordStatus.text = when {
+            saving -> ""
+            finishing -> getString(R.string.record_finishing_captions)
             active -> getString(R.string.record_source, inputLabel(captureState.getString("headset", null)))
             download?.state == WorkInfo.State.RUNNING -> {
                 val percent = download?.progress?.getInt(LiveModelDownload.PERCENT, 0) ?: 0
@@ -425,6 +435,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
 
     private fun phoneRecording() {
         if (PhoneCaptureService.running) {
+            captureState.edit().putString("state", PhoneCaptureService.STOPPING).apply()
             startService(Intent(this, PhoneRecordingService::class.java).setAction(PhoneCaptureService.STOP))
             return
         }
