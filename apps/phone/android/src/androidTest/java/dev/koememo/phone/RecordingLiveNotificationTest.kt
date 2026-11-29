@@ -16,14 +16,17 @@ import org.junit.Assume.assumeFalse
 import org.junit.Test
 
 class RecordingLiveNotificationTest {
-    @Test fun captionsUpdateOneNotificationAndStopPreventsLateUpdates() {
+    @Test fun captionsUpdateOneNotificationAndStopPreventsLateUpdates() = verifyCaptionUpdates(false)
+    @Test fun promotedColorOsTitleShowsCaptionsOnlyInThePrivateVersion() = verifyCaptionUpdates(true)
+
+    private fun verifyCaptionUpdates(captionInTitle: Boolean) {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         val manager = ctx.getSystemService(NotificationManager::class.java)
         assumeFalse(PhoneCaptureService.running || manager.activeNotifications.any { it.id == RecordingLiveNotification.ID })
         val prefs = ctx.getSharedPreferences(PhoneCaptureService.STATE, Context.MODE_PRIVATE)
         val previous = prefs.all[RecordingLiveNotification.LOCK_CAPTIONS] as? Boolean
-        val notice = RecordingLiveNotification(ctx, "Test mic", true)
+        val notice = RecordingLiveNotification(ctx, "Test mic", true, captionInTitle)
         fun current() = manager.activeNotifications.singleOrNull { it.id == RecordingLiveNotification.ID }?.notification
         fun await(check: (Notification) -> Boolean): Notification {
             val end = SystemClock.elapsedRealtime() + 5000
@@ -44,7 +47,9 @@ class RecordingLiveNotificationTest {
             }
             val posted = await { it.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == "First sentence.\nDraft" }
             assertEquals(Build.VERSION.SDK_INT >= 36, posted.extras.getBoolean(RecordingLiveNotification.PROMOTE))
-            assertTrue(posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("Test mic"))
+            val sourceHeading = ctx.getString(R.string.notice_recording_source, "Test mic")
+            assertEquals(if (captionInTitle) "Draft" else sourceHeading, posted.extras.getCharSequence(Notification.EXTRA_TITLE))
+            assertEquals(sourceHeading, posted.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE))
             assertEquals("Draft", posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
             assertEquals("Test mic", posted.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
             assertEquals(since, posted.`when`)
@@ -54,10 +59,12 @@ class RecordingLiveNotificationTest {
             android.util.Log.i("KoeMemoNoticeTest", "sdk=${Build.VERSION.SDK_INT} flags=${posted.flags}")
             inst.runOnMainSync { LiveTranscription.display.value = LiveCaption(listOf(sentence), "Updated draft") }
             val updated = await { it.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == "First sentence.\nUpdated draft" }
+            assertEquals(if (captionInTitle) "Updated draft" else sourceHeading, updated.extras.getCharSequence(Notification.EXTRA_TITLE))
             assertEquals("Updated draft", updated.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
             val final = LiveLine("sentence", 16000, 32000, "Second sentence.")
             inst.runOnMainSync { LiveTranscription.display.value = LiveCaption(listOf(sentence, final)) }
             val committed = await { it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == final.text }
+            assertEquals(if (captionInTitle) final.text else sourceHeading, committed.extras.getCharSequence(Notification.EXTRA_TITLE))
             assertEquals(final.text, committed.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
             inst.runOnMainSync {
                 notice.saving()

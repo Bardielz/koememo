@@ -31,8 +31,13 @@ import java.io.File
 
 /** Owned by one microphone foreground service. All updates run on the main looper. */
 internal class RecordingLiveNotification(private val context: Context, private val source: String,
-                                         private val captionsEnabled: Boolean) {
+                                         private val captionsEnabled: Boolean,
+                                         private val captionInTitle: Boolean = usesColorOsCard()) {
     companion object {
+        // ColorOS displays the promoted card title alongside the system timer, omitting both body fields.
+        private fun usesColorOsCard() = Build.VERSION.SDK_INT >= 36 &&
+            listOf("OnePlus", "OPPO", "realme").any { it.equals(Build.BRAND, ignoreCase = true) }
+
         const val ID = 3
         const val CHANNEL = "phone_microphone"
         const val LOCK_CAPTIONS = "lock_screen_captions"
@@ -122,13 +127,13 @@ internal class RecordingLiveNotification(private val context: Context, private v
             latest.notice == CaptionStatus.LOADING -> R.string.live_loading
             else -> R.string.live_listening
         }
+        val line = status?.let(context::getString) ?: draft.ifEmpty { last }.lineSequence().joinToString(" ") { it.trim() }
+        builder.setContentText(line)
+        if (captionInTitle) builder.setContentTitle(line).setSubText(source)
         if (status != null) {
-            val message = context.getString(status)
-            builder.setContentText(message).setStyle(Notification.BigTextStyle().bigText(message))
+            builder.setStyle(Notification.BigTextStyle().bigText(line))
             return
         }
-        val current = draft.ifEmpty { last }
-        builder.setContentText(current.lineSequence().joinToString(" ") { it.trim() })
         val expanded = SpannableStringBuilder().apply {
             if (last.isNotEmpty() && last != draft) append(last)
             if (draft.isNotEmpty()) {
