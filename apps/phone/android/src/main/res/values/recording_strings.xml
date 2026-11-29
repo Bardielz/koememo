@@ -44,6 +44,8 @@
     <string name="record_channel">Phone recordings</string>
     <string name="record_notification">KoeMemo is recording</string>
     <string name="record_source">Recording · %1$s</string>
+    <string name="record_saving">Saving recording…</string>
+    <string name="record_finishing_captions">Finishing live captions…</string>
     <string name="record_saved">Recording saved</string>
     <string name="record_interrupted">The last recording was interrupted. Saved audio is available to play.</string>
     <string name="record_stopped">Recording stopped · %1$s</string>

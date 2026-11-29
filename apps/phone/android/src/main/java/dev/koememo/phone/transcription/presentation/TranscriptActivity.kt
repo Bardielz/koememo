@@ -725,6 +725,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     val latest = prefs.getStringSet(key, emptySet()).orEmpty()
                     prefs.edit().putStringSet(key, (latest - (before - terms)) + terms).apply()
                 }
+                if (terms != before && TranscriptModel.BASE.file(this).isFile) {
+                    TranscriptReviewWorker.start(this, target, choice, contextual = true, automatic = true,
+                        policy = androidx.work.ExistingWorkPolicy.REPLACE)
+                }
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 

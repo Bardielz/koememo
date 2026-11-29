@@ -25,7 +25,7 @@
     <string name="review_accept">Accept and remember: %1$s → %2$s</string>
     <string name="review_undo">Undo: %1$s → %2$s</string>
     <string name="review_glossary">Session terms</string>
-    <string name="review_terms_hint">One confirmed term per line.</string>
+    <string name="review_terms_hint">One confirmed term per line. Saving changes runs automatic review again when Gemma is installed.</string>
     <string name="review_requires_text">Transcribe this recording first.</string>
     <string name="review_auto_now">Automatically correct this transcript</string>
     <string name="review_auto_disable">Disable automatic correction after transcription</string>

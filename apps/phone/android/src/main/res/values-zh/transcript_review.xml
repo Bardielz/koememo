@@ -25,7 +25,7 @@
     <string name="review_accept">接受并记为会话术语：%1$s → %2$s</string>
     <string name="review_undo">撤销：%1$s → %2$s</string>
     <string name="review_glossary">本场术语</string>
-    <string name="review_terms_hint">每行一个已确认术语，可添加或移除。</string>
+    <string name="review_terms_hint">每行一个已确认术语。已安装 Gemma 时，保存更改会重新自动校对。</string>
     <string name="review_requires_text">请先生成这份录音的离线文字稿。</string>
     <string name="review_auto_now">自动校订这份文字稿</string>
     <string name="review_auto_disable">关闭转写完成后自动校订</string>

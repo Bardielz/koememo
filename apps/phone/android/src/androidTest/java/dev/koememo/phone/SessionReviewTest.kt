@@ -5,6 +5,7 @@ import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.speakers.domain.SpeakerProfiles
 import dev.koememo.phone.speakers.domain.SpeakerTurn
 import dev.koememo.phone.speakers.infrastructure.*
+import dev.koememo.phone.transcription.domain.SessionTermMatcher
 import dev.koememo.phone.transcription.domain.TranscriptReview
 import dev.koememo.phone.transcription.infrastructure.offline.*
 import dev.koememo.phone.transcription.infrastructure.transcriptLines
@@ -16,6 +17,21 @@ import java.io.File
 import java.nio.file.Files
 
 class SessionReviewTest {
+    @Test fun confirmedTermsMatchAnchoredSpeechAndLeaveAmbiguityAlone() {
+        val reading = android.icu.text.Transliterator.getInstance("Han-Latin")
+        fun match(text: String, vararg terms: String) =
+            SessionTermMatcher(terms.toList(), reading::transliterate).changes(text)
+        val original = "去北鹤村，再去北鹤村。"
+        val edits = match(original, "北壳村")
+        assertEquals("去北壳村，再去北壳村。", TranscriptReview.render(original, edits))
+        assertTrue(edits.all { it.automatic && it.accepted })
+        assertTrue(match(original, "北壳村", "北河村").isEmpty())
+        assertTrue(match(original, "北壳村", "北鹤村").isEmpty())
+        assertTrue(match("去北皮村", "北壳村").isEmpty())
+        assertTrue(match("去北五村", "北武村").isEmpty())
+        assertTrue(match("去北鹤村", "壳村").isEmpty())
+    }
+
     @Test fun legacyNamesSurviveAsrSwitchAndEditsKeepSourceAudio() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val root = File(ctx.filesDir, "audio").apply { mkdirs() }

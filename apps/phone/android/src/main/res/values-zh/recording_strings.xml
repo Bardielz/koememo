@@ -44,6 +44,8 @@
     <string name="record_channel">手机录音</string>
     <string name="record_notification">KoeMemo 正在录音</string>
     <string name="record_source">正在录音 · %1$s</string>
+    <string name="record_saving">正在保存录音…</string>
+    <string name="record_finishing_captions">正在保存最后的字幕…</string>
     <string name="record_saved">手机录音已保存</string>
     <string name="record_interrupted">上次手机录音已中断，已关闭的音频可回听</string>
     <string name="record_stopped">手机录音停止 · %1$s</string>
