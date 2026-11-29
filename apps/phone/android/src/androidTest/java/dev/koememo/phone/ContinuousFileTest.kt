@@ -48,6 +48,38 @@ class ContinuousFileTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun nextFileReplaysOnlyVerifiedLookbackOnItsOwnClock() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val fixture = File(ctx.cacheDir, "stream-validation.aac")
+        assumeTrue(fixture.isFile)
+        val dir = Files.createTempDirectory(ctx.cacheDir.toPath(), "file-seam").toFile()
+        try {
+            fixture.copyTo(File(dir, "a.aac"))
+            fixture.copyTo(File(dir, "b.aac"))
+            val clips = loadAudioSession(dir).clips
+            val engine = object : PhoneRecognizer {
+                override fun transcribe(samples: FloatArray, rate: Int) = "spoken phrase"
+                override fun close() {}
+            }
+            fun read(clip: SessionClip, prefix: AcousticContext?): Pair<JSONObject, AcousticContext?> {
+                val rows = JSONArray()
+                val data = JSONObject().put("windows", rows)
+                val context = transcribeFile(clip, data, false, engine, { false }, prefix) { u ->
+                    rows.put(JSONObject().put("text", u.text).put("start_frame", u.startSample)
+                        .put("end_frame", u.endSample).put("carry_frames", u.carrySamples))
+                }
+                return data to context
+            }
+            val (first, memory) = read(clips[0], null)
+            val carry = requireNotNull(memory)
+            val restored = requireNotNull(savedContext(clips[0], first, false) { false })
+            assertArrayEquals(carry.samples, restored.samples, 0f)
+            val next = read(clips[1], carry).first
+            assertEquals(next.toString(), read(clips[1], restored).first.toString())
+            assertEquals(0L, next.getJSONArray("windows").getJSONObject(0).getLong("start_frame"))
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun onlyContinuousVerifiedFilesShareAcousticContext() {
         val run = RunTimeline(16000, 0, 0)
         fun clip(name: String, from: Long, until: Long): SessionClip {
