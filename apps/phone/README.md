@@ -6,7 +6,7 @@
 
 **手机独立录音。** 在录音库点「手机录音」，授权后选择「手机麦克风」或已连接的通话蓝牙耳机。返回桌面或熄屏后由麦克风前台服务继续。点「停止录音」或使用系统录音通知即可停止并保存。按所选输入和 AAC 编码器的能力协商采样率；设备声明支持双声道时优先尝试立体声，否则使用单声道，约每五分钟关闭一个文件，停止时保存最后一段。系统更改输入时会结束本次采集。手机和耳机录音都在本机进入原有的回听、分人、转写和导出流程。开启实验功能后，会话日志同时保存实际编码器名、系统报告的硬件加速标志和系统降噪状态。
 
-**状态栏实时录音。** Android 16 及以上通过标准 Live Updates 请求展示；ColorOS 可将这条通知呈现为流体云。系统控制胶囊和展开卡片的布局。通知使用系统计时器，展开显示实际输入来源、最后一句定稿与当前草稿。「查看全文」打开该场文字稿，「停止并保存」结束录音。锁屏字幕默认关闭，可在实验设置更改。[Android Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update) · [ColorOS 流体云说明](https://www.coloros.com/article/A00000075/) · [FluidCapsule 的 ColorOS 实测记录](https://github.com/Venompool888/FluidCapsule/blob/main/docs/COLOROS.md)
+**状态栏实时录音。** Android 16 及以上通过标准 Live Updates 请求展示；ColorOS 可将这条通知呈现为流体云。系统控制胶囊和展开卡片的布局。通知使用系统计时器，标题显示输入来源，单行正文优先显示当前草稿，定稿后显示最新一句。支持展开长正文的系统还可同时显示上一句与草稿。「查看全文」打开该场文字稿，「停止并保存」结束录音。锁屏字幕默认关闭，可在实验设置更改。[Android Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update) · [ColorOS 流体云说明](https://www.coloros.com/article/A00000075/) · [FluidCapsule 的 ColorOS 实测记录](https://github.com/Venompool888/FluidCapsule/blob/main/docs/COLOROS.md)
 
 **边录边转写。** 在录音库开启「边录边转写」。首次点击会下载约 128 MiB 的模型包。手机显示进度，校验压缩包和四个模型文件后自动启用。以后可离线切换，下载失败可点开关重试。选好手机或耳机麦克风后，AAC 保留采集端协商的采样率与声道。实时字幕从同一批音频取样，在推理线程合并声道并连续转换成模型使用的 16 kHz 单声道。首页录音条跟随显示最新两行字幕。上拉底部半透明录音条或点右侧展开箭头，可展开歌词式字幕浮层。当前句在阅读区中部高亮，换句时轻轻上移，已说过的句子以较浅的颜色保留。上翻可停留阅读，滚回底部后继续跟随。关闭「边录边转写」会隐藏箭头并禁用上拉。说话时显示可修订的临时字幕，停顿或停止录音后保存定稿。在会话里点「文字稿」可按句回听。录制时的字幕会标出识别缺口。可在同页启动离线转写和发言人分析，有结果后可切换查看并保留原字幕。[中英 X-ASR 160 ms INT8 模型下载](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2)
 

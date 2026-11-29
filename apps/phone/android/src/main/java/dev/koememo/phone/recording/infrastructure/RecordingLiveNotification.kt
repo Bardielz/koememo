@@ -113,11 +113,23 @@ internal class RecordingLiveNotification(private val context: Context, private v
         (context.getSystemService(PowerManager::class.java).isInteractive &&
             !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
 
-    private fun preview(): CharSequence {
+    private fun addCaptionPreview(builder: Notification.Builder) {
         val last = latest.recent.lastOrNull { it.kind == "sentence" }?.text.orEmpty().trim().takeLast(240)
         val draft = latest.draft.trim().takeLast(240)
-        if (latest.notice == CaptionStatus.FAILED) return context.getString(R.string.live_failed)
-        return SpannableStringBuilder().apply {
+        val status = when {
+            latest.notice == CaptionStatus.FAILED -> R.string.live_failed
+            last.isNotEmpty() || draft.isNotEmpty() -> null
+            latest.notice == CaptionStatus.LOADING -> R.string.live_loading
+            else -> R.string.live_listening
+        }
+        if (status != null) {
+            val message = context.getString(status)
+            builder.setContentText(message).setStyle(Notification.BigTextStyle().bigText(message))
+            return
+        }
+        val current = draft.ifEmpty { last }
+        builder.setContentText(current.lineSequence().joinToString(" ") { it.trim() })
+        val expanded = SpannableStringBuilder().apply {
             if (last.isNotEmpty() && last != draft) append(last)
             if (draft.isNotEmpty()) {
                 if (isNotEmpty()) append('\n')
@@ -125,9 +137,8 @@ internal class RecordingLiveNotification(private val context: Context, private v
                 append(draft)
                 setSpan(StyleSpan(android.graphics.Typeface.BOLD), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            if (isEmpty()) append(context.getString(if (latest.notice == CaptionStatus.LOADING)
-                R.string.live_loading else R.string.live_listening))
         }
+        builder.setStyle(Notification.BigTextStyle().bigText(expanded))
     }
 
     internal fun build(): Notification {
@@ -150,7 +161,7 @@ internal class RecordingLiveNotification(private val context: Context, private v
             }
         val builder = base().setVisibility(Notification.VISIBILITY_PRIVATE)
         if (active && captionsEnabled) {
-            if (previewAllowed && canShowCaptions()) builder.setStyle(Notification.BigTextStyle().bigText(preview()))
+            if (previewAllowed && canShowCaptions()) addCaptionPreview(builder)
             transcript?.let {
                 builder.addAction(Notification.Action.Builder(null, context.getString(R.string.notice_full_text), it).build())
             }

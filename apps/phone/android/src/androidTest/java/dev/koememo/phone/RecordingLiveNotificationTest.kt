@@ -45,18 +45,26 @@ class RecordingLiveNotificationTest {
             val posted = await { it.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == "First sentence.\nDraft" }
             assertEquals(Build.VERSION.SDK_INT >= 36, posted.extras.getBoolean(RecordingLiveNotification.PROMOTE))
             assertTrue(posted.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("Test mic"))
+            assertEquals("Draft", posted.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            assertEquals("Test mic", posted.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
             assertEquals(since, posted.`when`)
             assertTrue(posted.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
             assertNull(posted.publicVersion.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
             assertEquals(2, posted.actions.size)
             android.util.Log.i("KoeMemoNoticeTest", "sdk=${Build.VERSION.SDK_INT} flags=${posted.flags}")
             inst.runOnMainSync { LiveTranscription.display.value = LiveCaption(listOf(sentence), "Updated draft") }
-            await { it.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == "First sentence.\nUpdated draft" }
+            val updated = await { it.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == "First sentence.\nUpdated draft" }
+            assertEquals("Updated draft", updated.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+            val final = LiveLine("sentence", 16000, 32000, "Second sentence.")
+            inst.runOnMainSync { LiveTranscription.display.value = LiveCaption(listOf(sentence, final)) }
+            val committed = await { it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == final.text }
+            assertEquals(final.text, committed.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
             inst.runOnMainSync {
                 notice.saving()
                 LiveTranscription.display.value = LiveCaption(listOf(sentence), "Late result")
             }
             val saved = await { !it.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) }
+            assertEquals("Test mic", saved.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
             assertNull(saved.extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
             assertFalse(saved.extras.getBoolean(RecordingLiveNotification.PROMOTE))
             assertTrue(saved.actions.isNullOrEmpty())
