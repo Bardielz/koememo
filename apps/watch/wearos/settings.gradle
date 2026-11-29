@@ -13,10 +13,7 @@ dependencyResolutionManagement.repositories.exclusiveContent {
 rootProject.name = 'KoeMemo'
 include ':app'
 
-include ':recording:domain', ':recording:application'
-project(':recording').projectDir = file('../../../packages/recording')
-project(':recording:domain').projectDir = file('../../../packages/recording/domain')
-project(':recording:application').projectDir = file('../../../packages/recording/application')
+includeBuild('../../../foundation') { name = 'field-signal-kit' }
 
 include ':phone'
 project(':phone').projectDir = file('../../phone/android')

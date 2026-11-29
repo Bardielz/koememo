@@ -78,10 +78,12 @@ RNNoise 的 GPU 对照实验使用独立的文件探针，构建与复现步骤�
 | minSdk / targetSdk | 30 / 35 |
 
 ```sh
-git clone https://github.com/Bardielz/koememo.git
+git clone --recurse-submodules https://github.com/Bardielz/koememo.git
 cd koememo
 # 设置 JAVA_HOME 与 ANDROID_HOME，或用 Android Studio 配置 SDK。
-apps/watch/wearos/gradlew -p apps/watch/wearos assembleDebug testDebugUnitTest :recording:domain:test :recording:application:test lintDebug
+apps/watch/wearos/gradlew -p apps/watch/wearos assembleDebug :streaming-asr:assembleRelease testDebugUnitTest \
+  :field-signal-kit:recording:domain:test :field-signal-kit:recording:application:test \
+  :field-signal-kit:contracts:audio:test :field-signal-kit:android:capture:testDebugUnitTest lintDebug
 python3 -m unittest discover -s tools/audio -p 'test_*.py' -v
 ```
 
@@ -172,7 +174,8 @@ apps/
     vendor/                 # 可选厂商 SDK，目前为三星性能 SDK
   phone/android/            # 手机录音、会话回听、同步、转写和发言人分析
   desktop/                  # 桌面客户端预留
-packages/
+packages/android/streaming-asr/ # 手机流式 ASR SDK，产出独立 AAR
+foundation/                 # FieldSignalKit，固定提交的 Git 子模块
   recording/domain/         # 双端录音领域模型和停止规则，纯 Kotlin/JVM
   recording/application/    # 录音用例以及采集、存储、诊断接口
   contracts/audio/          # 两端交换的音频元数据、校验和时间映射
@@ -188,7 +191,7 @@ docs/                       # 设计、验证方案和变更记录
 .github/workflows/          # CI 与发布工作流
 ```
 
-同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 构建手机 APK。两端依赖共享 JVM 模块 `:recording:application`，该模块依赖 `:recording:domain`。共享音频协议、Android 采集与遥测通过两端的源码目录引入。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
+同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 构建手机 APK。两端通过 Gradle 组合构建引用独立的 [FieldSignalKit](https://github.com/Bardielz/FieldSignalKit)。已有工作区切换到此版本后，先运行 `git submodule update --init foundation` 获取锁定的源码。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
 
 手机源码按业务和层次组织。例如 `sessions/domain` 定义录音时长与缺口，`sessions/infrastructure` 读取手机文件，`sessions/presentation` 展示录音库。[源码分层](docs/architecture.md#源码分层) · [各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
 

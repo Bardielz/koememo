@@ -30,7 +30,10 @@ gh pr create --base master
 在仓库根目录执行：
 
 ```sh
-apps/watch/wearos/gradlew -p apps/watch/wearos assembleDebug testDebugUnitTest :recording:domain:test :recording:application:test lintDebug
+git submodule update --init foundation
+apps/watch/wearos/gradlew -p apps/watch/wearos assembleDebug :streaming-asr:assembleRelease testDebugUnitTest \
+  :field-signal-kit:recording:domain:test :field-signal-kit:recording:application:test \
+  :field-signal-kit:contracts:audio:test :field-signal-kit:android:capture:testDebugUnitTest lintDebug
 python3 -m unittest discover -s tools/audio -p 'test_*.py' -v
 ```
 

@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: true
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -41,7 +42,12 @@ jobs:
       - name: Build standalone watch without Google Data Layer
         run: apps/watch/wearos/gradlew -p apps/watch/wearos --no-daemon -PwearDataLayer=false :app:assembleDebug --console=plain
       - name: Build APK, unit tests and Android Lint
-        run: apps/watch/wearos/gradlew -p apps/watch/wearos --no-daemon assembleDebug :streaming-asr:assembleRelease testDebugUnitTest :recording:domain:test :recording:application:test lintDebug --console=plain
+        run: >
+          apps/watch/wearos/gradlew -p apps/watch/wearos --no-daemon
+          assembleDebug :streaming-asr:assembleRelease testDebugUnitTest
+          :field-signal-kit:recording:domain:test :field-signal-kit:recording:application:test
+          :field-signal-kit:contracts:audio:test :field-signal-kit:android:capture:testDebugUnitTest
+          lintDebug --console=plain
       - name: Upload Android streaming ASR SDK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -73,8 +79,8 @@ jobs:
           path: |
             apps/watch/wearos/**/build/reports/
             apps/watch/wearos/**/build/test-results/
-            packages/recording/*/build/reports/
-            packages/recording/*/build/test-results/
+            foundation/**/build/reports/
+            foundation/**/build/test-results/
             packages/android/streaming-asr/build/reports/
             packages/android/streaming-asr/build/test-results/
             apps/phone/android/build/reports/

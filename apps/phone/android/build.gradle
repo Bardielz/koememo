@@ -10,6 +10,9 @@ android {
     lint { abortOnError true }
 }
 dependencies {
+    implementation 'io.github.bardielz.fieldsignalkit:capture'
+    implementation 'io.github.bardielz.fieldsignalkit:audio'
+    implementation 'io.github.bardielz.fieldsignalkit:telemetry'
     implementation 'androidx.work:work-runtime:2.10.1'
     implementation 'org.apache.commons:commons-compress:1.28.0'
     implementation 'com.google.android.material:material:1.14.0'
@@ -20,10 +23,7 @@ dependencies {
     testImplementation 'org.json:json:20240303'
 }
 
-dependencies { implementation project(':recording:application'); implementation 'com.google.android.gms:play-services-wearable:19.0.0' }
-android.sourceSets.main.java.srcDir rootProject.file('../../../packages/contracts/audio/src')
-android.sourceSets.main.java.srcDir rootProject.file('../../../packages/android/telemetry/src')
-android.sourceSets.main.java.srcDir rootProject.file('../../../packages/android/capture/src')
+dependencies { implementation 'com.google.android.gms:play-services-wearable:19.0.0' }
 
 dependencies { implementation 'com.k2fsa:sherpa-onnx:1.12.20@aar' }
 
