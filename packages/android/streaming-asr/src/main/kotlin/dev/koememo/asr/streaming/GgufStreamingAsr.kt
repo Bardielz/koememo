@@ -109,6 +109,15 @@ class GgufAsrWorker(context: Context, private val family: GgufAsrFamily, encoder
     override fun close() {
         runCatching { writer.close() }
         process.destroy()
-        runCatching { reader.close() }
+        // The next lane owner may immediately load another resident model.
+        try {
+            if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        } catch (_: InterruptedException) {
+            process.destroyForcibly()
+            Thread.currentThread().interrupt()
+        } finally { runCatching { reader.close() } }
     }
 }

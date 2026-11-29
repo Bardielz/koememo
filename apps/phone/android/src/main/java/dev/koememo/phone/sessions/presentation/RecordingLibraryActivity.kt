@@ -711,7 +711,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
 
     private fun playCaption(dir: File, run: RunTimeline?, line: LiveLine) {
-        val position = run?.takeIf { it.rate == LiveTranscription.RATE }?.locateFrame(line.start)
+        val position = run?.let { it.locateFrame(line.start * it.rate / LiveTranscription.RATE) }
         if (position is MarkPosition.Audio) playVerified(File(dir, position.file), position.offsetMs, null, position.hash)
         else message(getString(R.string.live_audio_missing))
     }

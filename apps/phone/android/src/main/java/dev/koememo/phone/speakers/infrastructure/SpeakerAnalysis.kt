@@ -2,7 +2,7 @@ package dev.koememo.phone.speakers.infrastructure
 
 import android.content.Context
 import com.k2fsa.sherpa.onnx.*
-import dev.koememo.phone.playback.infrastructure.RecordingDecoder
+import dev.koememo.phone.playback.infrastructure.readRecordingPcm
 import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.speakers.application.SpeakerEngine
 import dev.koememo.phone.speakers.domain.SpeakerProfiles
@@ -79,15 +79,14 @@ internal fun readSpeakerAudio(clip: SessionClip, cancelled: () -> Boolean, consu
         processedMs += used / 16
         used = 0
     }
-    RecordingDecoder.read(clip.file, clip.hash) { input, hz, count ->
+    readRecordingPcm(clip) { pcm ->
         if (cancelled()) throw CancellationException()
-        val outputCount = (count * rate.toLong() / hz).toInt()
-        for (i in 0 until outputCount) {
-            val start = (i.toLong() * hz / rate).toInt()
-            val end = maxOf(start + 1, ((i + 1L) * hz / rate).toInt()).coerceAtMost(count)
-            var sum = 0f
-            for (n in start until end) sum += input[n]
-            buffer[used++] = sum / (end - start)
+        var offset = 0
+        while (offset < pcm.size) {
+            val count = minOf(pcm.size - offset, buffer.size - used)
+            pcm.copyInto(buffer, used, offset, offset + count)
+            used += count
+            offset += count
             if (used == buffer.size) batch()
         }
     }

@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 
 /** Decode one KoeMemo segment with bounded memory; timestamps use the saved media timeline. */
 internal object RecordingDecoder {
-    fun read(file: File, expectedHash: String, consume: (FloatArray, Int, Int) -> Unit) {
+    fun read(file: File, expectedHash: String, blockMs: Int = 15000, consume: (FloatArray, Int, Int) -> Unit) {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         try {
@@ -32,7 +32,7 @@ internal object RecordingDecoder {
             val toc = ByteArray(2)
             var opusUs = 0L
             var inputEnded = false
-            var window = FloatArray(rate * 15)
+            var window = FloatArray(rate * blockMs / 1000)
             var count = 0
             var lastProgress = SystemClock.elapsedRealtime()
             while (!Thread.currentThread().isInterrupted) {
@@ -66,7 +66,7 @@ internal object RecordingDecoder {
                     check(decoded.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT) == AudioFormat.ENCODING_PCM_16BIT)
                     rate = decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     check(count == 0 && rate in 8000..96000)
-                    window = FloatArray(rate * 15)
+                    window = FloatArray(rate * blockMs / 1000)
                 } else if (slot >= 0) {
                     try {
                         if (info.size > 0) {

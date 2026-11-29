@@ -23,18 +23,53 @@ class RevisingStreamTest {
 
     @Test fun silenceAndContinuousSpeechBoundTheUncommittedAudio() {
         val finals = mutableListOf<AsrUpdate>()
-        RevisingStream({ pcm, _ -> assertTrue(pcm.size <= 128000); "speech" },
+        RevisingStream({ pcm, _ -> assertTrue(pcm.size <= 12 * 16000); "speech" },
             { if (it.isFinal) finals += it }, {}).use { stream ->
             stream.accept(FloatArray(32000))
             stream.accept(FloatArray(16000) { 0.15f })
             stream.accept(FloatArray(16000))
-            stream.accept(FloatArray(144000) { 0.15f })
+            stream.accept(FloatArray(244000) { 0.15f })
             stream.finish()
         }
         assertTrue(finals.size >= 3)
         assertTrue(finals.first().startSample > 0)
         assertTrue(finals.zipWithNext().all { (a,b) -> a.endSample <= b.startSample })
-        assertEquals(208000L, finals.last().endSample)
+        assertEquals(308000L, finals.last().endSample)
+    }
+
+    @Test fun longFileAndResumeHaveTheSameWordsAndFrameRanges() {
+        val rate = UtteranceStream.RATE
+        // Each second acoustically identifies a different word. Tokens on either side of
+        // 8 and 15 seconds must survive model overlaps and process recreation.
+        val audio = FloatArray(28 * rate) { ((it / rate) + 1) / 40f }
+        val decode = { pcm: FloatArray, _: (String) -> Unit ->
+            val words = pcm.toList().filterIndexed { i, v -> i == 0 || pcm[i-1] != v }
+            AsrText(words.joinToString(" ") { "word" + kotlin.math.round(it * 40).toInt() })
+        }
+        val full = mutableListOf<AsrUpdate>()
+        UtteranceStream(decode, full::add, false).use { stream ->
+            for (i in audio.indices step 9000) stream.accept(audio.copyOfRange(i, minOf(i+9000, audio.size)))
+            stream.finish()
+        }
+        assertEquals((1..28).joinToString(" ") { "word$it" }, full.joinToString(" ") { it.text })
+        val first = full.first()
+        val cursor = first.endSample.toInt()
+        val resumed = mutableListOf(first)
+        UtteranceStream(decode, resumed::add, false, previousText = first.text, startSample = first.endSample,
+            leftContext = audio.copyOfRange(cursor-first.carrySamples,cursor)).use {
+            it.accept(audio.copyOfRange(cursor, audio.size)); it.finish()
+        }
+        assertEquals(full, resumed)
+        assertTrue(full.zipWithNext().all { (a,b) -> a.endSample == b.startSample })
+        assertEquals(audio.size.toLong(), full.last().endSample)
+    }
+
+    @Test fun agreementRequiresCompleteWordsAndNewContent() {
+        assertEquals("然后继续", trimAgreedOverlap("先坐飞机", "飞机然后继续", "飞机"))
+        assertEquals("again", trimAgreedOverlap("wait just here", "Just here, again", "just here"))
+        assertNull(trimAgreedOverlap("We saw the same long sentence", "We saw the same long sentence again", "previous"))
+        assertNull(trimAgreedOverlap("inter", "international flights", "inter"))
+        assertNull(trimAgreedOverlap("再来一次", "一次", "一次"))
     }
 
     @Test fun decoderTokensAppearBeforeTheWindowCompletesAndPrefixesDoNotFlicker() {

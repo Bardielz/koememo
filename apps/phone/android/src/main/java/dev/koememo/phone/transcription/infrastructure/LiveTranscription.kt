@@ -15,13 +15,14 @@ internal class LiveTranscription(context: Context, dir: File, publish: (LiveCapt
         const val RATE = LiveCaptionSession.RATE
     }
     private val app = context.applicationContext
-    private val journal = CaptionJournal(dir)
+    private val choice = LiveAsrEngine.selected(app)
+    private val journal = CaptionJournal(dir, choice?.key ?: LiveModel.ID)
     private val onCaption = publish
     private var session: LiveCaptionSession? = null
 
     fun tap(mic: PcmInput): PcmInput {
         check(session == null)
-        val stream = LiveCaptionSession({ emit -> LiveAsrEngine.open(app, emit) }, journal::append, onCaption,
+        val stream = LiveCaptionSession({ emit -> LiveAsrEngine.open(app, emit, choice) }, journal::append, onCaption,
             { android.util.Log.w("KoeMemoLiveASR", "Streaming recognizer stopped: ${it.javaClass.simpleName}") },
             PcmFormat(mic.sampleRate, mic.channels))
         session = stream

@@ -58,8 +58,11 @@ abstract class OfflineTranscriptionJob : JobService() {
             val clips = loadAudioSession(directory, target.takeUnless { it == directory }).clips
             check(clips.isNotEmpty()) { "没有已同步的音频" }
             val failures = mutableListOf<String>()
+            var previousContext: AcousticContext? = null
             for ((index, clip) in clips.withIndex()) {
                 if (cancelled.get()) throw CancellationException()
+                val inherited = previousContext
+                previousContext = null
                 current = clip.file
                 // Identical audio hashes can occur in two different recordings.
                 val lock = clipLocks[(clip.hash.hashCode() and Int.MAX_VALUE) % clipLocks.size]
@@ -72,7 +75,11 @@ abstract class OfflineTranscriptionJob : JobService() {
                         if (!data.optBoolean("complete")) {
                             publish("正在转写 ${index + 1}/${clips.size} · ${clip.file.name}")
                             val engine = recognizer ?: load(choice, cancelled).also { recognizer = it }
-                            transcript.run(data, engine, cancelled::get) { publish(null, clip.file) }
+                            val prior = clips.getOrNull(index - 1)
+                            val context = if (prior != null && contiguousFiles(prior, clip) && data.getJSONArray("windows").length() == 0) {
+                                inherited ?: restoreContext(prior, choice, PhoneExperiments.distantSpeech(this), cancelled)
+                            } else null
+                            previousContext = transcript.run(data, engine, cancelled::get, context) { publish(null, clip.file) }
                             transcribed = true
                         }
                     } catch (e: CancellationException) { throw e }
@@ -111,6 +118,19 @@ abstract class OfflineTranscriptionJob : JobService() {
                 } else TranscriptionQueue.reconcile(this)
                 notifyChange(null)
             }
+        }
+    }
+
+    private fun restoreContext(prior: dev.koememo.phone.sessions.domain.SessionClip, choice: AsrChoice,
+                               enhanced: Boolean, cancelled: AtomicBoolean): AcousticContext? {
+        return try {
+            val previous = LocalTranscription(this, prior, choice).snapshot()
+            if (!previous.optBoolean("complete") || previous.optBoolean(PhoneExperiments.DISTANT_SPEECH) != enhanced) return null
+            savedContext(prior, previous, enhanced, cancelled::get)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            android.util.Log.w("KoeMemoASR", "Previous clip context unavailable: ${e.javaClass.simpleName}")
+            null
         }
     }
 
