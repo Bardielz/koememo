@@ -20,6 +20,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.koememo.phone.R
+import dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue
 import dev.koememo.phone.sessions.presentation.description
 import dev.koememo.phone.SpeakerActivity
 import dev.koememo.phone.TranscriptLabActivity
@@ -120,6 +121,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             subtitle = if (target.isDirectory) RecordingNames(this@TranscriptActivity).get(target)
                 ?: sessionTitle(target, resources.configuration.locales[0]) else target.name
             action("段落导航位置") { chooseRailSide() }
+            action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             action(getString(R.string.batch_schedule)) {
                 MaterialAlertDialogBuilder(this@TranscriptActivity)
                     .setTitle(R.string.batch_schedule)
@@ -215,6 +217,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (isFinishing) return
+        TranscriptionQueue.reconcile(this)
         visible = true
         player.resumeUpdates()
         OfflineTranscriptionJob.listeners.add(changed)
@@ -325,24 +328,31 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setItems(lines.map { time(it) + "　" + it.text }.toTypedArray()) { _, i -> editOrReview(lines[i]) }.show()
     }
     private fun controls() {
-        val active = OfflineTranscriptionJob.active(this)
-        val mine = active == target.path
+        val queue = TranscriptionQueue.tasks(this)
+        val task = queue.firstOrNull { it.covers(target.path) && it.engine == choice.key }
+        val mine = task != null
+        val admitted = TranscriptionQueue.plan(this, queue)
+        val waiting = task != null && task !in admitted
         val complete = pages.isNotEmpty() && pages.values.all { it.complete }
         modelAction.text = choice.label
         modelAction.contentDescription = "选择转写模型和处理器，当前 ${choice.label}"
         modelAction.isEnabled = !mine && !importing
         val model = choice.family.directory(this).isDirectory
         action.text = when {
+            waiting -> getString(R.string.batch_prioritize)
+            mine && task?.path != target.path -> getString(R.string.batch_pause_session)
             mine -> "暂停转写"
-            active != null -> "其他录音正在转写"
             complete -> "已完成转写"
             !model -> "导入 ${choice.family.label} 模型"
+            queue.isNotEmpty() -> getString(R.string.batch_start_priority)
             target.isDirectory -> "开始／继续整场转写"
             else -> "开始／继续本段转写"
         }
-        action.isEnabled = !importing && (mine || (active == null && ready && pages.isNotEmpty() && !complete))
-        val last = OfflineTranscriptionJob.status(this, target.path, choice)
+        action.isEnabled = !importing && (mine || (ready && pages.isNotEmpty() && !complete))
+        val last = OfflineTranscriptionJob.status(this, task?.path ?: target.path, choice)
         val detail = when {
+            waiting -> getString(R.string.batch_position, queue.filterNot { it in admitted }.indexOf(task) + 1)
+            task != null && !OfflineTranscriptionJob.running(task.token) -> getString(if (task.charging) R.string.batch_wait_charger else R.string.batch_scheduled)
             mine || last.isEmpty() -> last
             last.startsWith("正在转写") || last == "等待系统调度" || last.startsWith("系统暂缓") -> "任务已中断，可继续转写"
             else -> "上次任务 · $last"
@@ -389,7 +399,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     private fun onTranscriptionAction() {
         try {
-            if (OfflineTranscriptionJob.active(this) == target.path) OfflineTranscriptionJob.pause(this, target)
+            val queue = TranscriptionQueue.tasks(this)
+            val task = queue.firstOrNull { it.covers(target.path) && it.engine == choice.key }
+            if (task != null && task in TranscriptionQueue.plan(this, queue)) TranscriptionQueue.remove(this, task.token)
             else if (choice.family.directory(this).isDirectory) OfflineTranscriptionJob.start(this, target, choice)
             else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
         } catch (e: Exception) { status.text = e.localizedMessage }

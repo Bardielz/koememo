@@ -1,0 +1,20 @@
+<resources>
+    <string name="batch_pick">Batch transcription</string>
+    <string name="batch_queue">Transcription queue</string>
+    <string name="batch_pick_title">Select recordings · %1$s</string>
+    <string name="batch_enqueue">Add to queue</string>
+    <string name="batch_select_all">Select / deselect all</string>
+    <string name="batch_no_recordings">No recordings with audio in this list</string>
+    <string name="batch_needs_model">Import %1$s from a transcript first</string>
+    <string name="batch_added">Added %1$d recordings</string>
+    <string name="batch_empty">Transcription queue is empty</string>
+    <string name="batch_running">Transcribing</string>
+    <string name="batch_scheduled">Waiting for Android</string>
+    <string name="batch_wait_charger">Scheduled · requires charging</string>
+    <string name="batch_waiting">Queued</string>
+    <string name="batch_prioritize">Transcribe next with priority</string>
+    <string name="batch_remove">Remove from queue and keep progress</string>
+    <string name="batch_position">Queue position %1$d</string>
+    <string name="batch_pause_session">Pause transcription for this recording</string>
+    <string name="batch_start_priority">Start with priority</string>
+</resources>

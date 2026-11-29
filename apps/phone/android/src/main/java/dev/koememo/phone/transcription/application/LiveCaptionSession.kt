@@ -24,7 +24,7 @@ internal class LiveCaptionSession(
     private var produced = 0L // Only the capture thread writes this; ending publishes its final value.
     // Bound the live reading window. The journal retains the entire recording.
     private var recent = emptyList<LiveLine>()
-    private val worker = Thread(::recognize, "KoeMemoLiveASR").apply { start() }
+    private val worker = Thread({ AsrLanes.live { recognize() } }, "KoeMemoLiveASR").apply { start() }
 
     /** Called on the capture thread. The recorder reuses its source buffer. */
     fun offer(bytes: ByteArray, count: Int) {

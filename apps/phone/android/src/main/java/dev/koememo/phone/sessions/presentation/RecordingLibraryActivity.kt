@@ -21,6 +21,9 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.PhoneRecordingService
 import dev.koememo.phone.R
+import dev.koememo.phone.transcription.presentation.pickTranscriptionBatch
+import dev.koememo.phone.transcription.presentation.showTranscriptionQueue
+import dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue
 import dev.koememo.phone.SyncService
 import dev.koememo.phone.TranscriptionActivity
 import dev.koememo.phone.bootstrap.PhoneInference
@@ -208,6 +211,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         if (dir == null) {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (RecordingSyncService.running) pauseSync() else startSync() }
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
+            toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown.filter { it.hasAudio }.map { it.file }) }
+            toolbar.action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             toolbar.action(getString(R.string.experimental)) {
                 showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null)
             }
@@ -476,6 +481,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         if (isFinishing) return
+        TranscriptionQueue.reconcile(this)
         player.resumeUpdates()
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         if (directory == null) {
@@ -541,8 +547,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 val rows = if (dir == null) {
                     root.walkTopDown().filter { it.isAudioSegment() || it.name == SyncCatalogFile.FILE }
                         .groupBy { it.parentFile!! }.map { (session, files) ->
-                            val availability = getString(if (files.any { it.name != SyncCatalogFile.FILE }) R.string.available_audio else R.string.await_audio)
-                            sessionRow(session, "${sourceName(session)} · $availability", resources.configuration.locales[0], recordingNames.get(session))
+                            val hasAudio = files.any { it.name != SyncCatalogFile.FILE }
+                            val availability = getString(if (hasAudio) R.string.available_audio else R.string.await_audio)
+                            sessionRow(session, "${sourceName(session)} · $availability", resources.configuration.locales[0], recordingNames.get(session)).copy(hasAudio = hasAudio)
                         }
                         .sortedWith(compareByDescending<BrowserRow> { it.keywords }.thenBy { it.file.path })
                 } else {
