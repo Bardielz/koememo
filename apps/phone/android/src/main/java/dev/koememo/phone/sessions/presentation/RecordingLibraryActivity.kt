@@ -608,7 +608,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         super.onStart()
         if (isFinishing) return
         TranscriptionQueue.reconcile(this)
-        player.resumeUpdates()
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         if (directory == null) {
             if (!returningFromSession && !RecordingSyncService.running && syncState.contains(RecordingSyncService.PENDING))
@@ -624,7 +623,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         refreshHandler.removeCallbacks(refreshAfterTransfer)
         refreshPending = false
         playRequest++
-        if (::player.isInitialized) player.suspendUpdates()
         syncState.unregisterOnSharedPreferenceChangeListener(syncListener)
         captureState.unregisterOnSharedPreferenceChangeListener(captureListener)
         super.onStop()

@@ -258,7 +258,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
         if (isFinishing) return
         TranscriptionQueue.reconcile(this)
         visible = true
-        player.resumeUpdates()
         OfflineTranscriptionJob.listeners.add(changed)
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         load()
@@ -267,7 +266,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
         OfflineTranscriptionJob.listeners.remove(changed)
         syncState.unregisterOnSharedPreferenceChangeListener(syncListener)
         visible = false
-        if (::player.isInitialized) player.suspendUpdates()
         super.onStop()
     }
     override fun onDestroy() {

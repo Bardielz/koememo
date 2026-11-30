@@ -111,6 +111,10 @@
     <string name="at_source">%1$s · %2$s · %3$s</string>
     <string name="playback_position">播放进度</string>
     <string name="this_recording">本次录音</string>
+    <string name="skip_back_15_short">−15 秒</string>
+    <string name="skip_forward_15_short">+15 秒</string>
+    <string name="skip_back_15">后退 15 秒</string>
+    <string name="skip_forward_15">前进 15 秒</string>
     <string name="play_audio">播放这次录音</string>
     <string name="resume_playback">继续播放</string>
     <string name="pause_playback">暂停播放</string>

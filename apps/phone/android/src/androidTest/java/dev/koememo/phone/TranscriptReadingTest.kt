@@ -292,7 +292,7 @@ class TranscriptReadingTest {
             }
             await {
                 views(screen.window.decorView).filterIsInstance<android.widget.Button>()
-                    .any { it.text == ctx.getString(R.string.pause_playback) }
+                    .any { it.contentDescription == ctx.getString(R.string.pause_playback) }
             }
             assertEquals(listOf(gap, tail), journal.read())
         } finally {
