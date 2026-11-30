@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import dev.koememo.phone.transcription.domain.PlaybackReading
 import dev.koememo.phone.transcription.domain.ReadingCue
+import dev.koememo.phone.transcription.domain.speakerIds
+import dev.koememo.phone.transcription.presentation.reading.SpeakerLegendView
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -82,12 +84,23 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var reviewStatus: TextView
     private var reviewJobs: LiveData<List<WorkInfo>>? = null
     private var speakerRunning = false
-    private val speakerHeadingRange = Any()
-    private var speakerHeading = false
     private lateinit var target: File
     private lateinit var status: TextView
     private lateinit var action: Button
     private lateinit var originalCaptions: android.view.MenuItem
+    private lateinit var noMatches: TextView
+    private var beforeSearchKey: String? = null
+    private var beforeSearchTop = 0
+    private val closeSearchOnBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { toggleSearch() }
+    }
+    private lateinit var legend: SpeakerLegendView
+    private var activeSpeaker: Int? = null
+    private var rowVoices = emptyList<List<Int>>()
+    private var speakerEntries = emptyList<SpeakerLegendView.Entry>()
+    private lateinit var transcribeMenu: android.view.MenuItem
+    private var restoreKey: String? = null
+    private var restoreTop = 0
     private lateinit var modelAction: android.view.MenuItem
     private var choice = AsrChoice.legacy
     private val modelSettings by lazy { getSharedPreferences("asr-model", MODE_PRIVATE) }
@@ -143,6 +156,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
         if (directory == null || directory == root || !directory.toPath().startsWith(root.toPath()) ||
             !(target.isDirectory || target.isAudioSegment())) { finish(); return }
         pendingGap = state?.getString("pending_gap")
+        beforeSearchKey = state?.getString("before_search_key")
+        beforeSearchTop = state?.getInt("before_search_top") ?: 0
+        activeSpeaker = state?.getInt("reader_speaker")?.takeIf { it > 0 }
+        restoreKey = state?.getString("reading_key")
+        restoreTop = state?.getInt("reading_top") ?: 0
         sessionSpeakers = SessionSpeakers(this, directory)
         choice = OfflineTranscriptionJob.choice(this, target) ?: AsrChoice.from(modelSettings.getString("selected", null))
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusableInTouchMode = true }
@@ -150,13 +168,15 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom); insets
         }
-        layout.addView(navigationBar(if (target.isDirectory) "整场文字稿" else "本段文字稿", back = true).apply {
+        layout.addView(navigationBar(getString(R.string.transcript), back = true).apply {
             subtitle = if (target.isDirectory) RecordingNames(this@TranscriptActivity).get(target)
                 ?: sessionTitle(target, resources.configuration.locales[0]) else target.name
+            action(getString(R.string.reader_search), true, ::toggleSearch).setIcon(android.R.drawable.ic_menu_search)
+            transcribeMenu = action(getString(R.string.improve_transcript)) { onTranscriptionAction() }
             originalCaptions = action(getString(R.string.recorded_wording)) { showRecordedWording() }
             originalCaptions.isVisible = false
             modelAction = action(getString(R.string.transcript_model)) { selectModel() }
-            action("段落导航位置") { chooseRailSide() }
+            action(getString(R.string.reader_rail_side)) { chooseRailSide() }
             action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             action(getString(R.string.batch_schedule)) {
                 MaterialAlertDialogBuilder(this@TranscriptActivity)
@@ -175,20 +195,38 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 startActivity(Intent(this@TranscriptActivity, TranscriptLabActivity::class.java)
                     .putExtra("directory", directory.path).putExtra("engine", choice.key))
             }
-            action(getString(R.string.speaker_menu), true) { speakerMenu() }
+            action(getString(R.string.speaker_menu)) { speakerMenu() }
             if (PhoneExperiments.enabled(this@TranscriptActivity))
                 action(getString(R.string.review_menu)) { reviewMenu() }
         })
         status = TextView(this).apply { setPadding(dp(16), dp(4), dp(16), dp(4)) }
+        status.setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+        status.setTextColor(MaterialColors.getColor(status, MaterialR.attr.colorOnSurfaceVariant))
+        status.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                status.visibility = if (s.isNullOrBlank()) View.GONE else View.VISIBLE
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
         action = MaterialButton(this).apply { setOnClickListener { onTranscriptionAction() } }
-        search = EditText(this).apply { setSingleLine(); hint = "搜索文字稿"; setText(state?.getString("query").orEmpty()) }
+        search = EditText(this).apply {
+            setSingleLine()
+            setHint(R.string.reader_search)
+            setText(state?.getString("query").orEmpty())
+            visibility = if (text.isNotEmpty() || state?.getBoolean("search_open") == true) View.VISIBLE else View.GONE
+        }
         layout.addView(action); layout.addView(status)
         speakerStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         layout.addView(speakerStatus)
         layout.addView(reviewStatus)
         player = RecordingPlayer(this)
+        closeSearchOnBack.isEnabled = search.visibility == View.VISIBLE
+        onBackPressedDispatcher.addCallback(this, closeSearchOnBack)
         layout.addView(search)
+        legend = SpeakerLegendView(this)
+        layout.addView(legend)
         list = ListView(this).apply {
             divider = null
             transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
@@ -211,18 +249,21 @@ abstract class TranscriptActivity : AppCompatActivity() {
             setOnTouchListener { _, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
                     val position = pointToPosition(event.x.toInt(), event.y.toInt())
-                    val row = getChildAt(position - firstVisiblePosition) as? TextView
-                    val offset = row?.getOffsetForPosition(event.x - row.left, event.y - row.top)
-                    val text = row?.text as? android.text.Spanned
-                    speakerHeading = text != null && offset != null && offset in 0 until
-                        text.getSpanEnd(speakerHeadingRange)
+                    val row = getChildAt(position - firstVisiblePosition) as? CaptionRow
+                    val y = event.y - (row?.top ?: 0)
+                    val label = if (row == null) null else if (y < row.words.top) row.time else row.words
+                    val offset = label?.getOffsetForPosition(event.x - (row?.left ?: 0) - label.left, y - label.top)
+                    val text = label?.text as? android.text.Spanned
                     touched = if (text != null && offset != null && offset in 0..text.length)
                         text.getSpans(offset, offset, TranscriptLine::class.java).lastOrNull() else null
                 }
                 false
             }
         }
-        rail = ParagraphRail(this) { index -> pauseFollowing(); list.setSelectionFromTop(index, 0) }.apply { visibility = View.GONE }
+        rail = ParagraphRail(this) { index -> pauseFollowing(); list.setSelectionFromTop(index, 0) }.apply {
+            visibility = View.GONE
+            previewText = ::readingPreview
+        }
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView, state: Int) {
                 if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) pauseFollowing()
@@ -237,6 +278,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         placeRail(readingSettings.getBoolean("rail_right", false))
         val readingFrame = FrameLayout(this).apply { addView(readingArea, FrameLayout.LayoutParams(-1, -1)) }
+        noMatches = TextView(this).apply {
+            setText(R.string.reader_no_matches)
+            setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+            setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+            gravity = android.view.Gravity.CENTER
+            visibility = View.GONE
+        }
+        readingFrame.addView(noMatches, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER))
         layout.addView(readingFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         resumeReading = Button(this).apply {
             setText(R.string.transcript_return_playback)
@@ -300,12 +349,20 @@ abstract class TranscriptActivity : AppCompatActivity() {
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
         state.putString("pending_gap", pendingGap)
-        if (::search.isInitialized) state.putString("query", search.text.toString())
+        if (::search.isInitialized) {
+            state.putString("query", search.text.toString())
+            state.putString("before_search_key", beforeSearchKey)
+            state.putInt("before_search_top", beforeSearchTop)
+            state.putInt("reader_speaker", activeSpeaker ?: 0)
+            state.putBoolean("search_open", search.visibility == View.VISIBLE)
+            state.putString("reading_key", shown.getOrNull(list.firstVisiblePosition)?.let(::readingKey) ?: restoreKey)
+            state.putInt("reading_top", list.getChildAt(0)?.top ?: restoreTop)
+        }
     }
 
     private fun chooseRailSide() {
-        MaterialAlertDialogBuilder(this).setTitle("段落导航位置")
-            .setSingleChoiceItems(arrayOf("左侧", "右侧"), if (readingSettings.getBoolean("rail_right", false)) 1 else 0) { dialog, index ->
+        MaterialAlertDialogBuilder(this).setTitle(R.string.reader_rail_side)
+            .setSingleChoiceItems(arrayOf(getString(R.string.reader_left), getString(R.string.reader_right)), if (readingSettings.getBoolean("rail_right", false)) 1 else 0) { dialog, index ->
                 val right = index == 1
                 readingSettings.edit().putBoolean("rail_right", right).apply()
                 placeRail(right)
@@ -417,7 +474,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val first = audio.firstOrNull()
             val wall = first?.clip?.run?.timeAt(first.clip.file.name, first.fromUs / 1000)
             SavedCaption(line, audio, note?.opt("edit") as? String,
-                note?.opt(repairKey(audio)) as? String, speaker, speakerId, wall)
+                note?.opt(repairKey(audio)) as? String, speaker, speakerId, wall, audio.flatMap { slice ->
+                    turns[slice.clip].orEmpty().filter { turn ->
+                        turn.end * 1000L > slice.fromUs && turn.start * 1000L < slice.untilUs
+                    }.map { it.id }
+                }.distinct())
         }
     }
 
@@ -427,6 +488,12 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val top = list.getChildAt(0)?.top ?: 0
         manuscript = manuscriptRows(clockRun, pages.values.flatMap { it.lines }, captions,
             pages.values.flatMap { it.processed }, pages.values.flatMap { it.speech })
+        rowVoices = manuscript.map { it.speakerIds() }
+        speakerEntries = rowVoices.flatten().distinct().sorted().map { id ->
+            SpeakerLegendView.Entry(id, SpeakerStore.display(id, speakerNames), speakerColor(legend, id))
+        }
+        if (ready && speakerEntries.none { it.id == activeSpeaker }) activeSpeaker = null
+        bindLegend()
         filter()
         if (anchor != null) {
             fun location(item: ManuscriptRow): Long? = when (item) {
@@ -457,36 +524,81 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun captionText(caption: SavedCaption): String =
         caption.edited ?: caption.repair?.ifBlank { getString(R.string.gap_no_speech) } ?: caption.line.label(this)
 
-    private fun filter() {
-        val term = search.text.toString().trim()
-        shown = if (term.isEmpty()) manuscript else manuscript.filter { item ->
-            when (item) {
-                is ManuscriptRow.Caption -> captionText(item.value).contains(term, true) || item.value.speaker.contains(term, true)
-                is ManuscriptRow.Paragraph -> item.parts.any { it.text.contains(term, true) || it.line.speaker.contains(term, true) }
+    private fun readingPreview(index: Int): String {
+        val row = shown.getOrNull(index) ?: return ""
+        val (label, text) = when (row) {
+            is ManuscriptRow.Caption -> {
+                val caption = row.value
+                val time = caption.wall?.let { clock.format(Date(it)) } ?: sourceTime(
+                    (caption.line.start * 1000 / LiveCaptionSession.RATE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                listOf(caption.speaker, time).filter(String::isNotBlank).joinToString(" · ") to captionText(caption)
+            }
+            is ManuscriptRow.Paragraph -> {
+                val first = row.parts.first().line
+                val speakers = row.parts.map { it.line.speaker }.distinct().filter(String::isNotBlank)
+                (speakers + time(first)).joinToString(" · ") to row.parts.joinToString("") { it.text }
             }
         }
+        val excerpt = text.replace(Regex("\\s+"), " ").trim()
+        val limit = excerpt.offsetByCodePoints(0, minOf(48, excerpt.codePointCount(0, excerpt.length)))
+        return label + "\n" + excerpt.take(limit) + if (limit < excerpt.length) "…" else ""
+    }
+
+    private fun toggleSearch() {
+        val open = search.visibility != View.VISIBLE
+        closeSearchOnBack.isEnabled = open
+        search.visibility = if (open) View.VISIBLE else View.GONE
+        val ime = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        if (open) {
+            beforeSearchKey = shown.getOrNull(list.firstVisiblePosition)?.let(::readingKey)
+            beforeSearchTop = list.getChildAt(0)?.top ?: 0
+            search.requestFocus()
+            ime.showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        } else {
+            ime.hideSoftInputFromWindow(search.windowToken, 0)
+            restoreKey = beforeSearchKey
+            restoreTop = beforeSearchTop
+            beforeSearchKey = null
+            search.setText("")
+            list.requestFocus()
+        }
+    }
+
+    private fun bindLegend() {
+        legend.bind(speakerEntries, activeSpeaker, { id ->
+            activeSpeaker = id
+            bindLegend()
+            pauseFollowing()
+            filter()
+            list.setSelection(0)
+        }, { id -> rename(sessionSpeakers.method(), id) })
+    }
+
+    private fun readingKey(row: ManuscriptRow): String = when (row) {
+        is ManuscriptRow.Caption -> "caption/${row.value.line.start}/${row.value.line.end}"
+        is ManuscriptRow.Paragraph -> row.parts.first().let { "${it.line.clip.hash}/${it.line.start}/${it.sourceOffset}" }
+    }
+
+    private fun filter() {
+        val term = search.text.toString().trim()
+        shown = manuscript.filterIndexed { index, item ->
+            (activeSpeaker == null || activeSpeaker in rowVoices[index]) && (term.isEmpty() || when (item) {
+                is ManuscriptRow.Caption -> captionText(item.value).contains(term, true) || item.value.speaker.contains(term, true)
+                is ManuscriptRow.Paragraph -> item.parts.any { it.text.contains(term, true) || it.line.speaker.contains(term, true) }
+            })
+        }
+        noMatches.visibility = if (manuscript.isNotEmpty() && shown.isEmpty()) View.VISIBLE else View.GONE
         playbackReading = PlaybackReading(shown)
         cue = player.currentFile?.let { playbackReading.at(it, playingHash, player.currentOffset) }
         adapter.notifyDataSetChanged()
+        restoreKey?.let { key ->
+            val index = shown.indexOfFirst { readingKey(it) == key }
+            if (index >= 0) { list.setSelectionFromTop(index, restoreTop); restoreKey = null }
+            else if (ready) restoreKey = null
+        }
         rail.update(shown.size, list.firstVisiblePosition)
     }
     private fun chooseWindow(lines: List<TranscriptLine>, editing: Boolean) {
-        if (speakerHeading) {
-            speakerHeading = false
-            touched = null
-            val line = lines.first()
-            val ids = lines.flatMap { it.speakers }.distinct().filter { it > 0 }
-            if (ids.isEmpty()) speakerMenu() else {
-                val method = sessionSpeakers.method()
-                MaterialAlertDialogBuilder(this).setTitle(lines.map { it.speaker }.distinct().joinToString(" / "))
-                    .setItems((listOf(getString(R.string.review_listen)) + ids.map {
-                        getString(R.string.speaker_rename, SpeakerStore.display(it, speakerNames))
-                    }).toTypedArray()) { _, i ->
-                        if (i == 0) play(line) else rename(method, ids[i - 1])
-                    }.show()
-            }
-            return
-        }
         fun open(line: TranscriptLine) = if (editing) editOrReview(line) else play(line)
         val hit = touched
         touched = null
@@ -516,6 +628,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
             else -> "开始／继续本段转写"
         }
         action.isEnabled = !repairing && !importing && (mine || (ready && pages.isNotEmpty() && !complete))
+        action.visibility = if (mine || (manuscript.isEmpty() && ready && action.isEnabled)) View.VISIBLE else View.GONE
+        transcribeMenu.isVisible = action.visibility != View.VISIBLE && action.isEnabled
+        transcribeMenu.title = action.text
         val last = OfflineTranscriptionJob.status(this, task?.path ?: target.path, choice)
         val detail = when {
             waiting -> getString(R.string.batch_position, queue.filterNot { it in admitted }.indexOf(task) + 1)
@@ -527,14 +642,15 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val progress = when {
             !ready -> "正在读取录音…"
             repairing -> getString(R.string.gap_repairing)
-            captions.isNotEmpty() && !mine -> getString(R.string.manuscript_hint)
-            pages.isEmpty() -> "等待音频同步"
-            target.isDirectory && !complete -> "完整转写进度 ${100L * pages.values.count { it.complete } / pages.size}% · 点文字回听，长按校订"
-            else -> "点文字回听，长按校订"
+            pages.isEmpty() -> getString(R.string.reader_wait_audio)
+            mine && target.isDirectory -> getString(R.string.reader_progress, pages.values.count { it.complete }, pages.size)
+            manuscript.isEmpty() -> getString(if (complete) R.string.reader_no_speech else R.string.reader_no_transcript)
+            else -> null
         }
-        status.text = listOfNotNull((if (mine && detail.startsWith("正在转写")) "正在转写" else detail).takeIf { it.isNotEmpty() },
+        status.text = listOfNotNull(detail.takeIf { it.isNotEmpty() && (!complete || mine) },
             pages.values.firstNotNullOfOrNull { it.error }?.let { "读取失败 · $it" },
             getString(R.string.live_read_error).takeIf { captionReadFailed }, progress).joinToString("\n")
+
     }
     private val backends by lazy { PhoneInference.capabilities(this) }
 
@@ -704,6 +820,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
                 2 -> if (!speakerRunning) MaterialAlertDialogBuilder(this).setTitle(R.string.speaker_engine)
                     .setSingleChoiceItems(methods.map { it.modelId }.toTypedArray(), methods.indexOf(sessionSpeakers.method())) { d, which ->
+                        activeSpeaker = null
                         sessionSpeakers.select(methods[which])
                         d.dismiss()
                         load()
@@ -891,9 +1008,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val view = list.getChildAt(position - list.firstVisiblePosition)
         val label = if (view is CaptionRow) view.words else view as? TextView
         val layout = label?.layout
-        val start = if (view is CaptionRow) 0 else label?.text?.indexOf('\n')?.plus(1) ?: 0
         val localY = if (layout == null) 0 else {
-            val index = (start + (cue?.from ?: 0)).coerceIn(0, layout.text.length)
+            val index = (cue?.from ?: 0).coerceIn(0, layout.text.length)
             (if (view is CaptionRow) label.top else 0) + label.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(index))
         }
         if (!jump && view != null && view.top + localY in 0..(list.height - (label?.lineHeight ?: 0))) return
@@ -927,10 +1043,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val body = label.text as? android.text.Spannable ?: return
         body.getSpans(0, body.length, SoundingText::class.java).forEach(body::removeSpan)
         val active = cue?.takeIf { it.row == position } ?: return
-        val start = if (view is CaptionRow) 0 else body.indexOf('\n') + 1
-        val end = start + minOf(active.until, body.length - start)
-        if (start + active.from < end) body.setSpan(SoundingText(MaterialColors.getColor(label, androidx.appcompat.R.attr.colorPrimary)),
-            start + active.from, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val end = minOf(active.until, body.length)
+        if (active.from < end) body.setSpan(SoundingText(MaterialColors.getColor(label, androidx.appcompat.R.attr.colorPrimary)),
+            active.from, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private inner class Lines : BaseAdapter() {
@@ -946,7 +1061,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 val caption = item.value
                 val seconds = caption.line.start / LiveCaptionSession.RATE
                 val stamp = caption.wall?.let { clock.format(Date(it)) } ?: getString(R.string.caption_timestamp, seconds / 60, seconds % 60)
-                row.time.text = listOf(caption.speaker, stamp).filter { it.isNotBlank() }.joinToString("　")
+                row.time.text = stamp
+                row.contentDescription = listOf(caption.speaker, stamp, captionText(caption)).filter(String::isNotBlank).joinToString(" · ")
                 row.words.setText(android.text.SpannableStringBuilder(captionText(caption)).apply {
                     if (caption.line.kind == "sentence" || !caption.repair.isNullOrBlank())
                         highlightSentences(row, 0, length, caption.speakerId)
@@ -954,23 +1070,18 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 markPlayback(row, position)
                 return row
             }
-            val row = (convertView as? TextView) ?: TextView(this@TranscriptActivity).apply {
-                textSize = 16f
-                val pad = (12 * resources.displayMetrics.density).toInt()
-                setPadding(pad, pad, pad, pad)
-            }
+            val row = convertView as? CaptionRow ?: CaptionRow(this@TranscriptActivity)
             row.animate().cancel()
             row.alpha = 1f
             val paragraph = (item as ManuscriptRow.Paragraph).parts
             val first = paragraph.first().line
-            row.setTextColor(MaterialColors.getColor(row, MaterialR.attr.colorOnSurface))
             val labels = paragraph.map { it.line.speaker }.distinct()
             val voices = paragraph.flatMap { it.line.speakers }.distinct()
             val speakerLabel = if (labels.size == 1 || voices.isEmpty()) labels.joinToString(" / ")
                 else voices.joinToString("  ") { id -> "● " + SpeakerStore.display(id, speakerNames) }
-            val heading = speakerLabel + "　" + time(first) + if (paragraph.any { (line, _) ->
+            val heading = time(first) + if (paragraph.any { (line, _) ->
                 line.edit == null && line.changes.any { it.accepted && it.automatic }
-            }) "　" + getString(R.string.review_auto_badge) else ""
+            }) " · " + getString(R.string.review_auto_badge) else ""
             val body = StringBuilder()
             val offsets = mutableListOf<Int>()
             for (part in paragraph) {
@@ -992,29 +1103,12 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
             }
             val context = paragraph.mapNotNull { it.line.sensorWindow?.description() }.distinct().joinToString(" · ")
-            val rendered = android.text.SpannableStringBuilder(heading).apply {
-                setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
-                setSpan(android.text.style.RelativeSizeSpan(0.84f), 0, length, 0)
-                setSpan(speakerHeadingRange, 0, speakerLabel.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                if (labels.size > 1 && voices.isNotEmpty()) {
-                    var dot = 0
-                    for (id in voices) {
-                        if (id > 0) setSpan(android.text.style.ForegroundColorSpan(speakerColor(row, id)), dot, dot + 1,
-                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        dot += 4 + SpeakerStore.display(id, speakerNames).length
-                    }
-                }
-                append("\n")
-                append(styledBody)
-                if (context.isNotBlank()) {
-                    val at = length
-                    append("\n").append(context)
-                    setSpan(android.text.style.RelativeSizeSpan(0.8f), at, length, 0)
-                }
-            }
-            row.setText(rendered, TextView.BufferType.SPANNABLE)
+            row.time.text = heading
+            row.contentDescription = listOf(speakerLabel, heading, body.toString(), context).filter(String::isNotBlank).joinToString(" · ")
+            row.words.setText(styledBody, TextView.BufferType.SPANNABLE)
+            row.sensorSummary.text = context
+            row.sensorSummary.visibility = if (context.isBlank()) View.GONE else View.VISIBLE
             markPlayback(row, position)
-            row.contentDescription = row.text.toString()
             val last = paragraph.last()
             if (last.line === animate && visible && ((shown.getOrNull(position + 1) as? ManuscriptRow.Paragraph)?.parts?.firstOrNull()?.line !== last.line)) {
                 animate = null

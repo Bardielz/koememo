@@ -12,6 +12,19 @@ class PlaybackReadingTest {
         alignedWords = listOf(AlignedWord(0, 1, 130, 350, null), AlignedWord(1, 2, 480, 800, null)))
     private fun row(line: TranscriptLine) = ManuscriptRow.Paragraph(listOf(ReadingPart(line, line.text)))
 
+    @Test fun speakerFilterUsesIdsOfTheDisplayedWordsAndKeepsMixedPassagesWhole() {
+        val mixed = source.copy(speakers = listOf(4, 7), alignedWords = listOf(
+            AlignedWord(0, 1, 130, 350, 4), AlignedWord(1, 2, 480, 800, 7)))
+        assertEquals(listOf(4, 7), row(mixed).speakerIds())
+        val second = ManuscriptRow.Paragraph(listOf(ReadingPart(mixed, "乙", 1)))
+        assertEquals(listOf(7), second.speakerIds())
+        assertEquals(listOf(4, 7), row(mixed.copy(edit = "校订原文")).speakerIds())
+        assertTrue(row(source.copy(speakers = listOf(0))).speakerIds().isEmpty())
+        val caption = SavedCaption(LiveLine("sentence", 0, 100, "甲乙"), emptyList(), null, null, "同名",
+            speakerIds = listOf(4, 7, 4))
+        assertEquals(listOf(4, 7), ManuscriptRow.Caption(caption).speakerIds())
+    }
+
     @Test fun followsVerifiedIntervalsOnlyAndSchedulesTheirBoundaries() {
         val reading = PlaybackReading(listOf(row(source)))
         fun at(ms: Int) = reading.at(clip.file, clip.hash, ms)

@@ -129,6 +129,15 @@
     <string name="live_download_progress">Downloading live captions · %1$d%%</string>
     <string name="live_download_wait">Waiting to download live captions (128 MiB)…</string>
     <string name="live_download_error">Could not prepare live captions. Check your connection and storage, then tap the switch to retry.</string>
+    <string name="reader_search">Search transcript</string>
+    <string name="reader_wait_audio">Waiting for audio to sync</string>
+    <string name="reader_progress">Transcribed %1$d of %2$d files</string>
+    <string name="reader_no_speech">No speech was recognized</string>
+    <string name="reader_no_matches">No matching passages</string>
+    <string name="reader_no_transcript">No transcript yet</string>
+    <string name="reader_rail_side">Paragraph navigator position</string>
+    <string name="reader_left">Left</string>
+    <string name="reader_right">Right</string>
     <string name="transcript_return_playback">Back to playback</string>
     <string name="live_return_to_latest">Back to live captions</string>
     <string name="live_expand">Expand live captions</string>

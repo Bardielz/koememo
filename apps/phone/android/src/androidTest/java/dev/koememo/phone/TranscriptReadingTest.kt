@@ -3,6 +3,7 @@ package dev.koememo.phone
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.content.Intent
+import dev.koememo.phone.transcription.presentation.CaptionRow
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.AtomicFile
@@ -83,9 +84,9 @@ class TranscriptReadingTest {
             while (SystemClock.uptimeMillis() < deadline && observed.size < 2) {
                 inst.runOnMainSync {
                     val list = views(rootView).filterIsInstance<ListView>().single()
-                    val view = list.getChildAt(0) as? TextView ?: return@runOnMainSync
+                    val view = list.getChildAt(0) as? CaptionRow ?: return@runOnMainSync
                     if (!started) { started = true; list.performItemClick(view, 0, 0) }
-                    val text = view.text as? android.text.Spanned ?: return@runOnMainSync
+                    val text = view.words.text as? android.text.Spanned ?: return@runOnMainSync
                     text.getSpans(0, text.length, android.text.style.CharacterStyle::class.java)
                         .filter { it.javaClass.simpleName == "SoundingText" }.forEach {
                             observed.add(text.subSequence(text.getSpanStart(it), text.getSpanEnd(it)).toString())
@@ -226,19 +227,33 @@ class TranscriptReadingTest {
             inst.runOnMainSync {
                 assertEquals(41, list.count)
                 val search = views(root).filterIsInstance<EditText>().single()
+                assertEquals(View.GONE, search.visibility)
+                val toolbar = views(root).filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single()
+                val searchAction = views(toolbar).first { it.contentDescription == ctx.getString(R.string.reader_search) }
+                searchAction.performClick()
+                assertTrue(search.isShown)
+
                 search.setText("Earlier live words")
                 assertEquals(0, list.count)
                 search.setText("Still reading")
                 assertEquals(1, list.count)
                 assertEquals("Still reading this sentence", (list.adapter.getItem(0) as ManuscriptRow.Caption).value.line.text)
-                search.setText("")
+                searchAction.performClick()
+                assertEquals(View.GONE, search.visibility)
+                val legend = views(root).filterIsInstance<dev.koememo.phone.transcription.presentation.reading.SpeakerLegendView>().single()
+                fun selectSpeaker() = views(legend).filterIsInstance<android.widget.RadioButton>().first { it.text.contains("乙") }.performClick()
+                selectSpeaker()
+                assertEquals(20, list.count)
+                assertTrue((0 until list.count).all { ((list.adapter.getItem(it) as ManuscriptRow.Paragraph).parts.first().line.speakers) == listOf(2) })
+                selectSpeaker()
+                assertEquals(41, list.count)
             }
             inst.waitForIdleSync()
             inst.runOnMainSync {
                 fun tint(i: Int): Int {
-                    val text = (list.getChildAt(i) as TextView).text as Spanned
+                    val text = (list.getChildAt(i) as CaptionRow).words.text as Spanned
                     val span = text.getSpans(0, text.length, BackgroundColorSpan::class.java).single()
-                    assertTrue(text.getSpanStart(span) > text.indexOf('\n'))
+                    assertTrue(text.getSpanStart(span) >= 0)
                     return span.backgroundColor
                 }
                 assertNotEquals(tint(0), tint(1))
@@ -252,12 +267,16 @@ class TranscriptReadingTest {
             inst.waitForIdleSync()
             inst.runOnMainSync {
                 assertEquals(19, list.firstVisiblePosition)
-                assertTrue((list.getChildAt(0) as TextView).text.startsWith("乙"))
+                val activeRow = list.getChildAt(0) as CaptionRow
+                assertFalse(activeRow.time.text.contains("乙"))
+                assertTrue(activeRow.contentDescription.contains("乙"))
+                assertEquals(android.graphics.Typeface.SERIF, activeRow.words.typeface)
+                assertTrue(activeRow.words.lineSpacingMultiplier > 1f)
                 val toolbar = views(root).filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().first()
                 toolbar.showOverflowMenu()
             }
-            clickAccessibleText("段落导航位置")
-            clickAccessibleText("右侧")
+            clickAccessibleText(ctx.getString(R.string.reader_rail_side))
+            clickAccessibleText(ctx.getString(R.string.reader_right))
             inst.waitForIdleSync()
             inst.runOnMainSync {
                 val rail = views(root).filterIsInstance<ParagraphRail>().single()
@@ -302,9 +321,9 @@ class TranscriptReadingTest {
                 var checked = false
                 inst.runOnMainSync {
                     val list = views(screen.window.decorView).filterIsInstance<ListView>().single()
-                    val styled = (list.getChildAt(0) as? TextView)?.text as? Spanned ?: return@runOnMainSync
+                    val styled = (list.getChildAt(0) as? CaptionRow)?.words?.text as? Spanned ?: return@runOnMainSync
                     assertEquals(1, list.count)
-                    assertEquals(text, styled.toString().substringAfter('\n'))
+                    assertEquals(text, styled.toString())
                     val colors = styled.getSpans(0, styled.length, BackgroundColorSpan::class.java)
                         .associate { styled.subSequence(styled.getSpanStart(it), styled.getSpanEnd(it)).toString() to it.backgroundColor }
                     assertEquals(setOf("甲说", "乙答。"), colors.keys)
