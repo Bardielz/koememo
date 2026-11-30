@@ -57,6 +57,52 @@ class PlaybackExitTest {
             }
         } finally { wav.delete() }
     }
+    @Test fun collapsedPlayerCanPauseWithoutOpeningAndExpandAgain() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val clip = wav(12)
+        try {
+            ActivityScenario.launch(LibraryActivity::class.java).use { scenario ->
+                lateinit var player: RecordingPlayer
+                fun control(label: Int): View {
+                    val matches = arrayListOf<View>()
+                    player.findViewsWithText(matches, player.context.getString(label), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    return matches.single { it.isShown }
+                }
+                scenario.onActivity {
+                    player = RecordingPlayer(it, showSeekBar = false)
+                    it.setContentView(player)
+                    player.bind(SessionPlayback(listOf(AudioTrack(clip, 12000, null))))
+                    player.setCollapsible(true)
+                    assertNull(player.preparedFile)
+                    assertTrue(control(R.string.play_audio).performClick())
+                    assertTrue(control(R.string.collapse_player).performClick())
+                    assertTrue(player.isCollapsed)
+                }
+                var position = 0
+                val until = SystemClock.elapsedRealtime() + 5000
+                while (position < 100 && SystemClock.elapsedRealtime() < until) {
+                    scenario.onActivity { position = player.currentOffset }
+                    SystemClock.sleep(30)
+                }
+                assertTrue(position >= 100)
+                scenario.onActivity {
+                    assertTrue(control(R.string.pause_playback).performClick())
+                    assertEquals(clip, player.preparedFile)
+                    position = player.currentOffset
+                    assertTrue(player.isCollapsed)
+                }
+                SystemClock.sleep(250)
+                scenario.onActivity {
+                    assertEquals(position, player.currentOffset)
+                    assertTrue(control(R.string.expand_player).performClick())
+                    assertFalse(player.isCollapsed)
+                    assertTrue(control(R.string.resume_playback).isEnabled)
+                    player.release()
+                }
+            }
+        } finally { clip.delete() }
+    }
+
     @Test fun skipButtonsCrossKnownTrackBoundariesAndClampToTheCurrentClipOtherwise() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val first = wav(20)
