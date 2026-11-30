@@ -4,6 +4,8 @@
 
 手机点击“从手表同步”。已关闭片段保存在手机应用私有目录。点一次录音即可进入回听页。手机前台服务负责同步。返回桌面或重新打开页面可以继续当前任务。允许通知后也可从通知暂停。临时断线后，手机按 2、4、8 秒间隔重试，接着已有临时文件继续下载；主动暂停后需手动继续。手表保留源文件。第一版由用户在手机前台发起，支持一台可达手表。
 
+同步通知用系统进度条显示这批清单中已处理的位置，范围涵盖所有日期。查找手表、读取清单或等待重试时显示不定进度。点通知打开录音库，点「暂停同步」可中断传输。录音通知保留系统计时与「停止并保存」；如果实时字幕出现缺口，会提示该时段可用原音补转。字幕恢复后显示新内容。实现参考 [AndroidX Media3 下载通知](https://github.com/androidx/media/blob/8c6678b657ede1e7883fc164ef73ed483c7796c3/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/offline/DownloadNotificationHelper.java) 及 [Simple Voice Recorder 录音通知](https://github.com/SimpleMobileTools/Simple-Voice-Recorder/blob/db0d3e30b7088b9bff5b385c32a22b432673c351/app/src/main/kotlin/com/simplemobiletools/voicerecorder/services/RecorderService.kt)。
+
 **手机独立录音。** 在录音库点「手机录音」，授权后选择「手机麦克风」或已连接的通话蓝牙耳机。返回桌面或熄屏后由麦克风前台服务继续。点「停止录音」或使用系统录音通知即可停止并保存。按所选输入和 AAC 编码器的能力协商采样率；设备声明支持双声道时优先尝试立体声，否则使用单声道，约每五分钟关闭一个文件，停止时保存最后一段。系统更改输入时会结束本次采集。手机和耳机录音都在本机进入原有的回听、分人、转写和导出流程。开启实验功能后，会话日志同时保存实际编码器名、系统报告的硬件加速标志和系统降噪状态。
 
 **状态栏实时录音。** Android 16 及以上通过标准 Live Updates 请求展示；ColorOS 可将这条通知呈现为流体云。系统控制胶囊和展开卡片的布局。通知使用系统计时器，单行字幕优先显示当前草稿，定稿后显示最新一句。一加 12 的流体云展开卡片在标题行显示这句字幕，其他使用标准布局的设备可在正文中显示字幕。支持展开长正文的系统还可同时显示上一句与草稿。「查看全文」打开该场文字稿，「停止并保存」结束录音。锁屏字幕默认关闭，可在实验设置更改。[Android Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update) · [ColorOS 流体云说明](https://www.coloros.com/article/A00000075/) · [FluidCapsule 的 ColorOS 实测记录](https://github.com/Venompool888/FluidCapsule/blob/main/docs/COLOROS.md)

@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.koememo.phone.recording.infrastructure.PhoneCaptureService
 import dev.koememo.phone.recording.infrastructure.RecordingLiveNotification
+import dev.koememo.phone.transcription.domain.CaptionStatus
 import dev.koememo.phone.transcription.domain.LiveCaption
 import dev.koememo.phone.transcription.domain.LiveLine
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
@@ -66,6 +67,16 @@ class RecordingLiveNotificationTest {
             val committed = await { it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == final.text }
             assertEquals(if (captionInTitle) final.text else sourceHeading, committed.extras.getCharSequence(Notification.EXTRA_TITLE))
             assertEquals(final.text, committed.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
+            val gap = LiveLine("gap", 32000, 48000, "")
+            inst.runOnMainSync { LiveTranscription.display.value = LiveCaption(listOf(final, gap)) }
+            val missed = ctx.getString(R.string.live_gap)
+            val gapNotice = await { it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == missed }
+            assertEquals(missed, gapNotice.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
+            if (captionInTitle) assertEquals(missed, gapNotice.extras.getCharSequence(Notification.EXTRA_TITLE))
+            inst.runOnMainSync { LiveTranscription.display.value = LiveCaption(listOf(final, gap), "New words") }
+            await { it.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() == "New words" }
+            inst.runOnMainSync { LiveTranscription.display.value = LiveCaption(notice = CaptionStatus.EMPTY) }
+            await { it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == ctx.getString(R.string.live_empty) }
             inst.runOnMainSync {
                 notice.saving()
                 LiveTranscription.display.value = LiveCaption(listOf(sentence), "Late result")
