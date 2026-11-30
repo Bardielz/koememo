@@ -1,0 +1,17 @@
+<resources>
+    <string name="action_items">会话待办</string>
+    <string name="action_items_empty">当前文字稿中还没有找到可关联原音的明确承诺。</string>
+    <string name="action_item_confirmed">已确认</string>
+    <string name="action_item_suggested">待确认</string>
+    <string name="action_item_play">回听这句原话</string>
+    <string name="action_item_task">待办内容</string>
+    <string name="action_item_owner">负责人（选填）</string>
+    <string name="action_item_due">约定时间（选填）</string>
+    <string name="action_item_calendar">去日历设置提醒</string>
+    <string name="action_item_no_calendar">没有可用的日历应用。</string>
+    <string name="action_item_remove">移除</string>
+    <string name="action_item_dismiss">忽略</string>
+    <string name="action_item_save">保存</string>
+    <string name="action_item_confirm">确认待办</string>
+    <string name="action_items_error">读取或保存会话待办失败。</string>
+</resources>

@@ -155,6 +155,8 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 开启手机实验功能并导入原版 Gemma 4 E2B 后，离线转写完成会自动校订。模型读取前后文，两次独立生成一致且通过读音检查的中文局部替换会显示在阅读稿并标明「已自动校订」。长按可撤销、手改或回听原音。术语表可留空，现有文字稿也可从菜单运行。[手机校订说明](apps/phone/README.md#上下文校订)
 
+在整场文字稿的菜单打开「会话待办」，可从中英文的明确承诺中查看候选，回听来源，修改事项、负责人和约定时间，确认后可交给系统日历设置提醒。
+
 文字稿在正文中按词或句标出发言人底色，重叠或无法可靠归属的文字保持中性。段落结合句末与可测停顿划分，可点原文回听，拖动刻度快速定位，并在文字稿菜单中选择导航放在左侧或右侧。开启手机实验功能后，可用同一段文字比较 Meeting Agent 和原版 Gemma 4 E2B 的纪要，也可分别用两代 EmbeddingGemma 构建离线文字索引。一加 12 的纪要与索引实验默认优先 Hexagon NPU，支持 CPU 对照及回退。[文字稿实验与模型导入](apps/phone/README.md#文字稿实验)
 
 
@@ -252,6 +254,7 @@ docs/                       # 设计、验证方案和变更记录
 | 回听时的文字呈现 | [Apple Music 同步歌词](https://support.apple.com/en-us/105076)、[iPhone 语音备忘录文稿](https://support.apple.com/guide/iphone/iph00953a982/ios) 和 [减弱动态效果](https://support.apple.com/guide/iphone/iph0b691d3ed/ios) 的时间定位与阅读交互。 |
 | 发言人、语音区间与音频实验 | [pyannote.audio](https://github.com/pyannote/pyannote-audio) 的发言区间模型，[3D-Speaker](https://github.com/modelscope/3D-Speaker) 的 CAM++、ERes2Net，[FunASR](https://github.com/modelscope/FunASR) 的 FSMN-VAD 与谱聚类，[Silero VAD](https://github.com/snakers4/silero-vad) 的语音概率模型。[RNNoise](https://github.com/xiph/rnnoise) 用于手表降噪对照；[SpeexDSP](https://github.com/xiph/speexdsp)、[WebRTC](https://webrtc.googlesource.com/src/)、[GTCRN](https://github.com/Xiaobin-Rong/gtcrn) 用于嵌入式降噪调研，[miniaudio](https://github.com/mackron/miniaudio) 用于移动音频前端开发。 |
 | 文字理解、校订与检索 | Google 的 [DiarizationLM](https://huggingface.co/google/DiarizationLM-Gemma-4-E4B-v1) 为文本分人校订调研提供了对照。[Gemma](https://ai.google.dev/gemma) 和 [EmbeddingGemma](https://huggingface.co/google/embeddinggemma-300m)，Luigi 的[中文 Meeting Agent](https://huggingface.co/Luigi/gemma-4-E2B-meeting-agent-zh)，以及 ggml-org 发布的转换权重。感谢 Zhiyuan Tang、Dong Wang、Shen Huang、Shidong Shang 公开 [ChFT](https://huggingface.co/datasets/tzyll/ChFT) 和 [ChineseHP](https://github.com/tzyll/ChineseHP)，分别启发了带上下文的局部纠错对，以及从识别文本提取拼音提示的方法。 |
+| 会话待办与原音回听 | [饭耳 FanEar](https://fanear.fandao.dev/faq/) 的待办卡可回听原话，为会话内确认承诺的交互提供了参考。 |
 | 会话热词与文字后处理 | [haoone-app](https://github.com/minghe36/haoone-app) 的术语与常见错词配置、转录后校订和语义拆行流程为本场术语设计提供了参考。 |
 | 文字稿组句和段落 | [stable-ts](https://github.com/jianfch/stable-ts) 将标点、停顿和长度作为可组合的分段条件。[WhisperX](https://github.com/m-bain/whisperX/blob/main/whisperx/SubtitlesProcessor.py) 使用词级时间与标点选择字幕断点。手机阅读页参考两者处理跨识别窗口的长句，并参考 [WhisperX 的逐词归属](https://github.com/m-bain/whisperX/blob/main/whisperx/diarize.py) 比较词时间和发言区间的交集。 |
 | 转写、流式与对齐方案对照 | [Whisper](https://github.com/openai/whisper)、[whisper.cpp](https://github.com/ggml-org/whisper.cpp)、[Whisper-Streaming](https://github.com/ufal/whisper_streaming)、[WhisperX](https://github.com/m-bain/whisperX)、[Vosk Android](https://github.com/alphacep/vosk-android-demo) 和 [Kaldi](https://github.com/kaldi-asr/kaldi) 为离线识别、稳定前缀、时间对齐和轻量模型选型提供了参考。 |
