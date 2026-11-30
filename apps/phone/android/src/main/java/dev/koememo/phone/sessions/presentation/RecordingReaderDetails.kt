@@ -1,0 +1,120 @@
+package dev.koememo.phone.sessions.presentation
+
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.google.android.material.appbar.MaterialToolbar
+import dev.koememo.phone.LibraryActivity
+import dev.koememo.phone.R
+import dev.koememo.phone.playback.domain.SessionPlayback
+import dev.koememo.phone.playback.presentation.RecordingPlayer
+import dev.koememo.phone.presentation.action
+import dev.koememo.phone.presentation.dp
+import dev.koememo.phone.sessions.domain.SessionClip
+import dev.koememo.phone.sessions.domain.isPhoneSession
+import dev.koememo.phone.sessions.infrastructure.RecordingNames
+import dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker
+import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import java.util.concurrent.Executor
+
+internal class RecordingReaderDetails(
+    private val screen: AppCompatActivity,
+    private val directory: File,
+    private val player: () -> RecordingPlayer,
+    private val choice: () -> AsrChoice,
+    private val io: Executor,
+    private val message: (String) -> Unit,
+    private val playAt: (File, Int, String) -> Unit,
+    state: Bundle?,
+) {
+    val summary = RecordingOverviewPanel(screen, showDetailsHeading = false).apply {
+        setPaddingRelative(dp(16), dp(8), dp(16), 0)
+    }
+    private val names = RecordingNames(screen)
+    private lateinit var toolbar: MaterialToolbar
+    private val overviewListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
+    private var playlist: SessionPlayback? = null
+    private var restored = state?.getString("detail_file")?.let(::File)
+    private var offset = state?.getInt("detail_offset") ?: 0
+
+    fun attach(bar: MaterialToolbar) = with(screen) {
+        toolbar = bar
+        bar.action(getString(R.string.rename_recording)) {
+            editRecordingName(names.manualName(directory)) { name -> names.save(directory, name); refresh() }
+        }
+        bar.action(getString(R.string.audio_files)) {
+            player().pauseForNavigation()
+            startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", directory.path).putExtra("files", true))
+        }
+        bar.action(getString(R.string.overview_generate)) {
+            val job = RecordingOverviewWorker.enqueue(this, directory, choice(), automatic = false)
+            if (job == null) message(getString(R.string.overview_needs_model))
+            else WorkManager.getInstance(this).getWorkInfoByIdLiveData(job).observe(this) { info ->
+                if (info != null) message(when (info.state) {
+                    WorkInfo.State.FAILED -> info.outputData.getString("error") ?: getString(R.string.overview_insufficient)
+                    WorkInfo.State.SUCCEEDED, WorkInfo.State.CANCELLED -> ""
+                    else -> getString(R.string.overview_generating)
+                })
+            }
+        }
+        bar.action(getString(R.string.recording_details)) { showRecordingDetails(directory, io) }
+        bar.action(getString(R.string.dual_timeline)) { showRecordingAlignment(player(), io, message) }
+        if (!directory.isPhoneSession()) {
+            bar.action(getString(R.string.session_marks)) { showRecordingMarks(directory, message, playAt) }
+            bar.action(getString(R.string.session_motion)) { showRecordingContext(directory, message, playAt) }
+        }
+        refresh()
+    }
+
+    fun start() {
+        names.overviews.registerOnSharedPreferenceChangeListener(overviewListener)
+        refresh()
+    }
+
+    fun stop() = names.overviews.unregisterOnSharedPreferenceChangeListener(overviewListener)
+
+    private fun refresh() {
+        val saved = names.overview(directory, null)
+        val name = names.manualName(directory) ?: saved?.value?.title
+        val date = sessionTitle(directory, screen.resources.configuration.locales[0]).takeUnless { it == directory.name }
+            ?: directory.lastModified().takeIf { it > 0 }?.let {
+                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, screen.resources.configuration.locales[0]).format(Date(it))
+            }
+        val source = screen.sourceName(directory)
+        toolbar.title = name ?: date ?: source
+        toolbar.subtitle = when {
+            name != null && date != null -> "$date · $source"
+            name != null || date != null -> source
+            else -> null
+        }
+        summary.bind(saved)
+    }
+
+    fun bind(audio: SessionPlayback, clips: List<SessionClip>) {
+        val transport = player()
+        if (playlist?.tracks != audio.tracks) {
+            val current = transport.currentFile
+            transport.bind(audio, current ?: restored, if (current == null) offset else transport.currentOffset)
+            restored = null
+        }
+        playlist = audio
+        val intent = screen.intent
+        intent.getStringExtra("alignedFile")?.let { name ->
+            val match = clips.firstOrNull { !it.hashMismatch && it.file.name == name && it.hash == intent.getStringExtra("alignedHash") }
+            if (match != null) playAt(match.file, intent.getIntExtra("alignedMs", 0), match.hash)
+            else message(screen.getString(R.string.audio_integrity_error))
+            intent.removeExtra("alignedFile")
+        }
+    }
+
+    fun save(state: Bundle) {
+        state.putString("detail_file", player().currentFile?.path ?: restored?.path)
+        state.putInt("detail_offset", if (player().currentFile == null) offset else player().currentOffset)
+    }
+}

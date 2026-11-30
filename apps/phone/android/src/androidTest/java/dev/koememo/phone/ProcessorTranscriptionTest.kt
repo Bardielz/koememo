@@ -51,7 +51,7 @@ class ProcessorTranscriptionTest(private val engineKey: String) {
         session = dir
         val screen = instrumentation.startActivitySync(Intent(context, LibraryActivity::class.java)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            .putExtra("segments", dir.path))
+            .putExtra("segments", dir.path).putExtra("files", true))
         activity = screen
         instrumentation.runOnMainSync { screen.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         val deadline = SystemClock.elapsedRealtime() + 5_000

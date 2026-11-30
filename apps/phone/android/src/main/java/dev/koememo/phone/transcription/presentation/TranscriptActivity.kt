@@ -35,6 +35,8 @@ import dev.koememo.phone.SpeakerActivity
 import dev.koememo.phone.TranscriptLabActivity
 import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
+import dev.koememo.phone.playback.infrastructure.sessionPlayback
+import dev.koememo.phone.sessions.presentation.RecordingReaderDetails
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
@@ -65,6 +67,8 @@ import dev.koememo.phone.transcription.infrastructure.captionRepairKey
 import dev.koememo.phone.transcription.infrastructure.manuscriptPage
 import dev.koememo.phone.transcription.infrastructure.savedCaptions
 import dev.koememo.phone.transcription.presentation.reading.ParagraphRail
+import dev.koememo.phone.transcription.presentation.reading.ParagraphExcerpt
+import dev.koememo.phone.transcription.presentation.reading.ParagraphRailLayout
 import dev.koememo.phone.transcription.application.LiveCaptionSession
 import dev.koememo.phone.transcription.domain.sentenceEnds
 import dev.koememo.phone.transcription.domain.intervalSpeaker
@@ -122,6 +126,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private val modelSettings by lazy { getSharedPreferences("asr-model", MODE_PRIVATE) }
     private lateinit var search: EditText
     private lateinit var player: RecordingPlayer
+    private var recording: RecordingReaderDetails? = null
+    private var trackHashes = emptyMap<File, String>()
     private val io = Executors.newSingleThreadExecutor()
     private var catalog: AudioSession? = null // Owned by io.
     private lateinit var speakerData: JSONObject
@@ -145,6 +151,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var readingArea: LinearLayout
     private lateinit var rail: ParagraphRail
     private lateinit var list: ListView
+    private val firstManuscriptPosition get() = list.firstVisiblePosition - list.headerViewsCount
     private var manuscript = emptyList<ManuscriptRow>()
     private var shown = emptyList<ManuscriptRow>()
     private var playbackReading = PlaybackReading(emptyList())
@@ -176,6 +183,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
         restoreKey = state?.getString("reading_key")
         restoreTop = state?.getInt("reading_top") ?: 0
         sessionSpeakers = SessionSpeakers(this, directory)
+        if (target.isDirectory && intent.getBooleanExtra("recordingDetail", false)) {
+            recording = RecordingReaderDetails(this, target, { player }, { choice }, io,
+                { text -> status.text = text }, { file, offset, hash ->
+                    io.execute {
+                        catalog?.clips?.firstOrNull { it.file == file && it.hash == hash }?.let { playVerified(it, offset) }
+                    }
+                }, state)
+        }
         choice = OfflineTranscriptionJob.choice(this, target) ?: AsrChoice.from(modelSettings.getString("selected", null))
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusableInTouchMode = true }
         layout.setOnApplyWindowInsetsListener { view, insets ->
@@ -186,6 +201,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
             subtitle = if (target.isDirectory) RecordingNames(this@TranscriptActivity).get(target)
                 ?: sessionTitle(target, resources.configuration.locales[0]) else target.name
+            recording?.attach(this)
             action(getString(R.string.reader_search), true, ::toggleSearch).setIcon(R.drawable.ic_search_recordings)
             transcribeMenu = action(getString(R.string.improve_transcript)) { onTranscriptionAction() }
             originalCaptions = action(getString(R.string.recorded_wording)) { showRecordedWording() }
@@ -237,7 +253,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         layout.addView(speakerStatus)
         layout.addView(reviewStatus)
-        player = RecordingPlayer(this, showSeekBar = false)
+        player = RecordingPlayer(this, showSeekBar = recording != null)
         closeSearchOnBack.isEnabled = search.visibility == View.VISIBLE
         onBackPressedDispatcher.addCallback(this, closeSearchOnBack)
         onBackPressedDispatcher.addCallback(this, closeExcerptOnBack)
@@ -245,18 +261,21 @@ abstract class TranscriptActivity : AppCompatActivity() {
         legend = SpeakerLegendView(this)
         layout.addView(legend)
         list = ListView(this).apply {
+            recording?.summary?.let { addHeaderView(it, null, false) }
             divider = null
             isVerticalScrollBarEnabled = false
             transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
             adapter = this@TranscriptActivity.adapter
-            setOnItemClickListener { _, _, index, _ ->
+            setOnItemClickListener { _, _, position, _ ->
+                val index = position - headerViewsCount
                 when (val item = shown[index]) {
                     is ManuscriptRow.Caption -> if (item.value.line.kind == "gap" && item.value.repair == null)
                         gapMenu(item.value) else playCaption(item.value.line)
                     is ManuscriptRow.Paragraph -> chooseWindow(item.parts.map { it.line }, false)
                 }
             }
-            setOnItemLongClickListener { _, _, index, _ ->
+            setOnItemLongClickListener { _, _, position, _ ->
+                val index = position - headerViewsCount
                 when (val item = shown[index]) {
                     is ManuscriptRow.Caption -> if (item.value.line.kind == "sentence" || item.value.repair != null)
                         editCaption(item.value) else gapMenu(item.value)
@@ -281,10 +300,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 false
             }
         }
-        rail = ParagraphRail(this) { index -> pauseFollowing(); list.setSelectionFromTop(index, 0) }.apply {
+        rail = ParagraphRail(this) { index -> pauseFollowing(); list.setSelectionFromTop(index + list.headerViewsCount, 0) }.apply {
             visibility = View.GONE
-            previewText = ::readingPreview
-            positionLabel = ::readingPosition
+            excerptFor = ::readingPreview
+            positionLabel = { readingPosition(it) }
+            minuteLabel = { readingPosition(it, precise = false) }
             onPinned = { closeExcerptOnBack.isEnabled = it }
             isBookmarked = { index -> shown.getOrNull(index) in bookmarkedRows }
             toggleBookmark = ::toggleParagraphBookmark
@@ -295,10 +315,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
             }
             override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
                 val bottom = first > 0 && first + visible == total && !view.canScrollVertically(1)
-                rail.update(total, if (bottom) total - 1 else first)
+                rail.update(total - list.headerViewsCount, ((if (bottom) total - 1 else first) - list.headerViewsCount).coerceAtLeast(0))
             }
         })
-        readingArea = LinearLayout(this).apply {
+        readingArea = ParagraphRailLayout(this, rail, list).apply {
             addView(list, LinearLayout.LayoutParams(0, -1, 1f))
         }
         placeRail(readingSettings.getBoolean("rail_right", false))
@@ -353,11 +373,13 @@ abstract class TranscriptActivity : AppCompatActivity() {
         if (isFinishing) return
         TranscriptionQueue.reconcile(this)
         visible = true
+        recording?.start()
         OfflineTranscriptionJob.listeners.add(changed)
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         load()
     }
     override fun onStop() {
+        recording?.stop()
         OfflineTranscriptionJob.listeners.remove(changed)
         syncState.unregisterOnSharedPreferenceChangeListener(syncListener)
         visible = false
@@ -371,6 +393,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
+        recording?.save(state)
         state.putString("pending_gap", pendingGap)
         if (::search.isInitialized) {
             state.putString("query", search.text.toString())
@@ -378,7 +401,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             state.putInt("before_search_top", beforeSearchTop)
             state.putInt("reader_speaker", activeSpeaker ?: 0)
             state.putBoolean("search_open", search.visibility == View.VISIBLE)
-            state.putString("reading_key", shown.getOrNull(list.firstVisiblePosition)?.let(::readingKey) ?: restoreKey)
+            state.putString("reading_key", shown.getOrNull(firstManuscriptPosition)?.let(::readingKey) ?: restoreKey)
             state.putInt("reading_top", list.getChildAt(0)?.top ?: restoreTop)
         }
     }
@@ -460,7 +483,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                             getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                                 .hideSoftInputFromWindow(search.windowToken, 0)
                         }
-                        list.setSelectionFromTop(position, 0)
+                        list.setSelectionFromTop(position + list.headerViewsCount, 0)
                     }
                 }
             }
@@ -515,6 +538,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     speakerNames = speakers.names()
                     loadAudioSession(directory, target.takeUnless { it == directory }).also { catalog = it }
                 } else catalog ?: return@execute
+                if (recording != null && changedFile == null) {
+                    val audio = sessionPlayback(directory, session)
+                    val hashes = session.clips.filterNot { it.hashMismatch }.associate { it.file to it.hash }
+                    ui {
+                        trackHashes = hashes
+                        recording?.bind(audio, session.clips)
+                    }
+                }
                 val live = journal?.mapCatching { savedCaptions(target, session, it, speakerData, speakerNames) }
                 val changedHash = session.clips.firstOrNull { it.file == changedFile }?.hash
                 val selected = session.clips.filter { (target == directory || it.file == target) &&
@@ -542,7 +573,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
     }
     private fun rebuild() {
-        val position = list.firstVisiblePosition
+        val position = firstManuscriptPosition
         val anchor = shown.getOrNull(position)?.takeIf { position > 0 }
         val top = list.getChildAt(0)?.top ?: 0
         manuscript = manuscriptRows(clockRun, pages.values.flatMap { it.lines }, captions,
@@ -566,7 +597,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val time = location(anchor)
             val index = if (exact >= 0) exact else if (time == null) -1 else
                 shown.indexOfLast { item -> location(item)?.let { it <= time } == true }
-            if (index >= 0 && index != position) list.setSelectionFromTop(index, top)
+            if (index >= 0 && index != position) list.setSelectionFromTop(index + list.headerViewsCount, top)
         }
     }
 
@@ -587,12 +618,17 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private val railClock by lazy {
         java.text.SimpleDateFormat("HH:mm:ss", resources.configuration.locales[0])
     }
+    private val railMinuteClock by lazy {
+        java.text.SimpleDateFormat("HH:mm", resources.configuration.locales[0])
+    }
 
-    private fun readingPosition(index: Int): String {
+    private fun readingPosition(index: Int, precise: Boolean = true): String {
+        val clock = if (precise) railClock else railMinuteClock
+        fun elapsed(ms: Int): String = if (precise) sourceTime(ms) else getString(R.string.rail_elapsed_minutes, ms / 60_000)
         val row = shown.getOrNull(index)
         val location = when (row) {
             is ManuscriptRow.Caption -> row.value.audio.firstOrNull()?.let { slice ->
-                row.value.wall?.let { railClock.format(Date(it)) } ?: sourceTime((slice.fromUs / 1000).toInt())
+                row.value.wall?.let { clock.format(Date(it)) } ?: elapsed((slice.fromUs / 1000).toInt())
             }
             is ManuscriptRow.Paragraph -> row.parts.firstOrNull()?.let { part ->
                 val line = part.line
@@ -602,28 +638,21 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
                 val ms = word?.startMs ?: if (part.sourceOffset <= 0) line.speechStart ?: line.start else return@let null
                 val wall = line.clip.run?.timeAt(line.clip.file.name, ms.toLong())
-                wall?.let { railClock.format(Date(it)) } ?: sourceTime(ms)
+                wall?.let { clock.format(Date(it)) } ?: elapsed(ms)
             }
             null -> null
         }
         return location ?: getString(R.string.rail_paragraph, index + 1)
     }
 
-    private fun readingPreview(index: Int): String {
-        val row = shown.getOrNull(index) ?: return ""
+    private fun readingPreview(index: Int): ParagraphExcerpt {
+        val row = shown.getOrNull(index) ?: return ParagraphExcerpt("")
         val (speakers, text) = when (row) {
             is ManuscriptRow.Caption -> row.value.speaker to captionText(row.value)
             is ManuscriptRow.Paragraph -> row.parts.map { it.line.speaker }.filter(String::isNotBlank).distinct()
                 .joinToString(" · ") to row.parts.joinToString("") { it.text }
         }
-        val excerpt = text.replace(Regex("\\s+"), " ").trim()
-        val ends = sentenceEnds(excerpt)
-        val sentences = (listOf(0) + ends).zip(ends) { start, end -> excerpt.substring(start, end).trim() }
-        val sentence = sentences.firstOrNull { it.count(Char::isLetterOrDigit) >= 6 }
-            ?: sentences.firstOrNull() ?: excerpt
-        val end = sentence.offsetByCodePoints(0, minOf(64, sentence.codePointCount(0, sentence.length)))
-        return listOf(readingPosition(index), speakers, getString(R.string.rail_excerpt)).filter(String::isNotBlank)
-            .joinToString(" · ") + "\n" + sentence.take(end) + if (end < sentence.length) "…" else ""
+        return ParagraphExcerpt.from(text, speakers)
     }
 
     private fun toggleSearch() {
@@ -632,7 +661,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         search.visibility = if (open) View.VISIBLE else View.GONE
         val ime = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
         if (open) {
-            beforeSearchKey = shown.getOrNull(list.firstVisiblePosition)?.let(::readingKey)
+            beforeSearchKey = shown.getOrNull(firstManuscriptPosition)?.let(::readingKey)
             beforeSearchTop = list.getChildAt(0)?.top ?: 0
             search.requestFocus()
             ime.showSoftInput(search, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
@@ -676,10 +705,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
         restoreKey?.let { key ->
             val index = shown.indexOfFirst { readingKey(it) == key }
-            if (index >= 0) { list.setSelectionFromTop(index, restoreTop); restoreKey = null }
+            if (index >= 0) { list.setSelectionFromTop(index + list.headerViewsCount, restoreTop); restoreKey = null }
             else if (ready) restoreKey = null
         }
-        rail.update(shown.size, list.firstVisiblePosition)
+        rail.update(shown.size, firstManuscriptPosition)
     }
     private fun chooseWindow(lines: List<TranscriptLine>, editing: Boolean) {
         fun open(line: TranscriptLine) = if (editing) editOrReview(line) else play(line)
@@ -878,7 +907,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (valid) {
                 playingHash = clip.hash
                 followPlayback = true
-                player.play(clip.file, offset, clip.span, "这段原话")
+                if (recording != null) player.playFrom(clip.file, offset)
+                else player.play(clip.file, offset, clip.span, "这段原话")
             }
             else status.text = "原音缺失或校验失败，请重新同步"
         }
@@ -1087,7 +1117,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         if (!followPlayback || search.text.isNotEmpty()) return
         val exploring = getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
         if (exploring && !jump) return
-        val view = list.getChildAt(position - list.firstVisiblePosition)
+        val view = list.getChildAt(position - firstManuscriptPosition)
         val label = if (view is CaptionRow) view.words else view as? TextView
         val layout = label?.layout
         val localY = if (layout == null) 0 else {
@@ -1097,18 +1127,19 @@ abstract class TranscriptActivity : AppCompatActivity() {
         if (!jump && view != null && view.top + localY in 0..(list.height - (label?.lineHeight ?: 0))) return
         val top = list.height / 4 - localY
         if (jump || exploring || !ValueAnimator.areAnimatorsEnabled() ||
-            position !in list.firstVisiblePosition - 1..list.lastVisiblePosition + 1)
-            list.setSelectionFromTop(position, top)
-        else list.smoothScrollToPositionFromTop(position, top, 180)
+            position !in firstManuscriptPosition - 1..(list.lastVisiblePosition - list.headerViewsCount) + 1)
+            list.setSelectionFromTop(position + list.headerViewsCount, top)
+        else list.smoothScrollToPositionFromTop(position + list.headerViewsCount, top, 180)
     }
 
     private fun playbackPosition(file: File?, ms: Int): Long? {
+        if (file != null && recording != null) playingHash = trackHashes[file].orEmpty()
         val active = file?.let { playbackReading.at(it, playingHash, ms) }
         val previous = cue
         if (active != previous) {
             cue = active
             for (index in listOfNotNull(previous?.row, active?.row).distinct()) {
-                list.getChildAt(index - list.firstVisiblePosition)?.let { markPlayback(it, index) }
+                list.getChildAt(index - firstManuscriptPosition)?.let { markPlayback(it, index) }
             }
             if (active != null) followRow(active.row)
         }

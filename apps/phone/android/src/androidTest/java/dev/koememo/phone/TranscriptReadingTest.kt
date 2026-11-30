@@ -144,15 +144,11 @@ class TranscriptReadingTest {
         val dir = Files.createTempDirectory(audio.toPath(), "captions").toFile()
         CaptionJournal(dir).append(LiveLine("sentence", 0, 16000, "A recorded sentence"))
         CaptionJournal(dir).append(LiveLine("gap", 16000, 32000, ""))
-        val library = inst.startActivitySync(Intent(ctx, LibraryActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("segments", dir.path))
         val monitor = inst.addMonitor(TranscriptionActivity::class.java.name, null, false)
         var reader: android.app.Activity? = null
         try {
-            inst.runOnMainSync {
-                views(library.window.decorView).filterIsInstance<android.widget.Button>()
-                    .single { it.text == ctx.getString(R.string.transcript) }.performClick()
-            }
+            ctx.startActivity(Intent(ctx, LibraryActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("segments", dir.path))
             val activity = requireNotNull(inst.waitForMonitorWithTimeout(monitor, 5000))
             reader = activity
             val root = activity.window.decorView
@@ -160,20 +156,20 @@ class TranscriptReadingTest {
             inst.runOnMainSync { list = views(root).filterIsInstance<ListView>().single() }
             for (i in 0 until 100) {
                 var loaded = false
-                inst.runOnMainSync { loaded = list.count == 2 }
+                inst.runOnMainSync { loaded = list.count - list.headerViewsCount == 2 }
                 if (loaded) break
                 SystemClock.sleep(50)
             }
             inst.runOnMainSync {
-                assertEquals(2, list.count)
-                assertEquals("gap", (list.adapter.getItem(1) as ManuscriptRow.Caption).value.line.kind)
+                assertEquals(2, list.count - list.headerViewsCount)
+                assertEquals("gap", (list.adapter.getItem(list.headerViewsCount + 1) as ManuscriptRow.Caption).value.line.kind)
                 views(root).filterIsInstance<EditText>().single().setText("recorded")
-                assertEquals(1, list.count)
-                assertEquals("A recorded sentence", (list.adapter.getItem(0) as ManuscriptRow.Caption).value.line.text)
+                assertEquals(1, list.count - list.headerViewsCount)
+                assertEquals("A recorded sentence", (list.adapter.getItem(list.headerViewsCount) as ManuscriptRow.Caption).value.line.text)
             }
         } finally {
             inst.removeMonitor(monitor)
-            inst.runOnMainSync { reader?.finish(); library.finish() }
+            inst.runOnMainSync { reader?.finish() }
             dir.deleteRecursively()
         }
     }
@@ -290,9 +286,8 @@ class TranscriptReadingTest {
                 val single = views(root).filterIsInstance<ParagraphRail>().single()
                 assertEquals(View.VISIBLE, single.visibility)
                 assertTrue(single.performClick())
-                assertTrue(views(root).filterIsInstance<android.widget.TextView>().any {
-                    it.isShown && it.text.contains(ctx.getString(R.string.rail_excerpt)) && it.text.contains("段落 19")
-                })
+                val excerpt = views(root).filterIsInstance<dev.koememo.phone.transcription.presentation.reading.ParagraphExcerptCard>().single()
+                assertTrue(views(excerpt).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text.contains("段落 19") })
                 (activity as androidx.activity.ComponentActivity).onBackPressedDispatcher.onBackPressed()
                 assertFalse(activity.isFinishing)
                 assertFalse(single.dismissPreview())

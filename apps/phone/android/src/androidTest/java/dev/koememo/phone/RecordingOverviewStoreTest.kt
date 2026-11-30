@@ -25,38 +25,85 @@ class RecordingOverviewStoreTest {
         }
     }
 
-    @Test fun aNewOverviewAppearsAboveDetailsInTheSameScrollingPage() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val ctx = instrumentation.targetContext
-        val dir = File(ctx.filesDir, "audio/test-overview/" + UUID.randomUUID())
-        assertTrue(dir.mkdirs())
+    @Test fun libraryOpensOnePageWithEditableManuscriptAndScrollableOverview() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val parent = File(ctx.filesDir, "audio/" + dev.koememo.phone.sessions.domain.PHONE_SOURCE).apply { mkdirs() }
+        val dir = java.nio.file.Files.createTempDirectory(parent.toPath(), "reader").toFile()
         val names = RecordingNames(ctx)
+        val title = "Reader-" + dir.name
         val value = RecordingOverview("东岸散步", listOf("旧车站"), "周六约在旧车站见面，再沿东岸散步。")
-        val intent = Intent(ctx, LibraryActivity::class.java).putExtra("segments", dir.path)
+        val monitor = inst.addMonitor(TranscriptionActivity::class.java.name, null, false)
+        var reader: android.app.Activity? = null
         try {
-            ActivityScenario.launch<LibraryActivity>(intent).use { screen ->
-                screen.onActivity { activity ->
-                    val root = activity.findViewById<ViewGroup>(android.R.id.content)
-                    val headings = root.descendants().filterIsInstance<TextView>()
-                    assertFalse(headings.any { it.text == ctx.getString(R.string.overview_heading) && it.isShown })
+            names.save(dir, title)
+            File(dir, "fixture.aac").writeText("test audio")
+            val journal = dev.koememo.phone.transcription.infrastructure.CaptionJournal(dir)
+            repeat(48) { index ->
+                journal.append(dev.koememo.phone.transcription.domain.LiveLine("sentence", index * 16000L,
+                    (index + 1) * 16000L, "Saved sentence $index."))
+            }
+            ActivityScenario.launch(LibraryActivity::class.java).use { library ->
+                library.onActivity { screen ->
+                    val views = screen.window.decorView.descendants()
+                    val menu = views.filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single().menu
+                    (0 until menu.size()).map(menu::getItem).single { it.title == ctx.getString(R.string.find_session) }.expandActionView()
+                    views.filterIsInstance<android.widget.SearchView>().single().setQuery(title, false)
+                }
+                var tapped = false
+                val until = android.os.SystemClock.elapsedRealtime() + 8_000
+                while (!tapped && android.os.SystemClock.elapsedRealtime() < until) {
+                    library.onActivity { screen ->
+                        val entry = screen.window.decorView.descendants().firstOrNull {
+                            it.isShown && it.isClickable && it.contentDescription?.contains(title) == true
+                        }
+                        tapped = entry?.performClick() == true
+                    }
+                    if (!tapped) android.os.SystemClock.sleep(50)
+                }
+                assertTrue("library row opens the reader", tapped)
+                val screen = requireNotNull(inst.waitForMonitorWithTimeout(monitor, 5000))
+                reader = screen
+                val root = screen.window.decorView
+                lateinit var list: android.widget.ListView
+                fun await(condition: () -> Boolean) {
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 8000
+                    do {
+                        var done = false
+                        inst.runOnMainSync { done = condition() }
+                        if (done) return
+                        android.os.SystemClock.sleep(50)
+                    } while (android.os.SystemClock.elapsedRealtime() < deadline)
+                    fail("Reader did not reach the expected state")
+                }
+                await {
+                    list = root.descendants().filterIsInstance<android.widget.ListView>().single()
+                    list.count == 49 && root.descendants().filterIsInstance<TextView>().any { it.text.contains("Saved sentence 0.") }
                 }
                 names.saveOverview(dir, null, SavedOverview(value, false, "test"))
-                instrumentation.waitForIdleSync()
-                screen.onActivity { activity ->
-                    val root = activity.findViewById<ViewGroup>(android.R.id.content)
-                    val scroll = root.descendants().filterIsInstance<ScrollView>().single()
-                    val text = scroll.descendants().filterIsInstance<TextView>()
+                await { list.descendants().filterIsInstance<TextView>().any { it.isShown && it.text == value.summary } }
+                inst.runOnMainSync {
+                    val text = list.descendants().filterIsInstance<TextView>()
                         .filter { it.isShown }.map { it.text.toString() }.toList()
-                    val heading = text.indexOf(ctx.getString(R.string.overview_heading))
                     val summary = text.indexOf(value.summary)
-                    val source = text.indexOfFirst { it.contains(ctx.getString(R.string.overview_from_transcript)) && it.contains("旧车站") }
-                    val details = text.indexOf(ctx.getString(R.string.overview_recording_details))
-                    assertTrue(heading >= 0 && summary > heading && source > summary && details > source)
-                    assertTrue(text.indexOf(ctx.getString(R.string.transcript)) > details)
+                    val keyword = text.indexOfFirst { it.contains("旧车站") && it.contains(ctx.getString(R.string.overview_from_transcript)) }
+                    assertTrue(summary >= 0 && keyword > summary && text.indexOfFirst { it.contains("Saved sentence 0.") } > keyword)
+                    assertEquals(title, root.descendants().filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single().title)
+                    assertEquals(1, root.descendants().filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().count())
+                    list.setSelection(35)
+                }
+                await { list.firstVisiblePosition >= 30 && list.descendants().filterIsInstance<TextView>().none { it.isShown && it.text == value.summary } }
+                inst.runOnMainSync { (screen as TranscriptionActivity).onBackPressedDispatcher.onBackPressed() }
+                inst.waitForIdleSync()
+                library.onActivity {
+                    assertEquals(title, it.window.decorView.descendants().filterIsInstance<android.widget.SearchView>().single().query.toString())
                 }
             }
         } finally {
-            names.overviews.edit().remove("test-overview/${dir.name}").commit()
+            inst.removeMonitor(monitor)
+            inst.runOnMainSync { reader?.finish() }
+            names.save(dir, "")
+            names.overviews.edit().remove(dir.relativeTo(File(ctx.filesDir, "audio")).invariantSeparatorsPath).commit()
             dir.deleteRecursively()
         }
     }

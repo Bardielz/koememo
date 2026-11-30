@@ -5,6 +5,7 @@ import dev.koememo.phone.playback.domain.AudioTrack
 import dev.koememo.phone.playback.domain.SessionPlayback
 import dev.koememo.phone.sessions.infrastructure.WatchRecordingRun
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
+import dev.koememo.phone.sessions.domain.AudioSession
 import dev.koememo.phone.sessions.infrastructure.localSegments
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
 import dev.koememo.sync.PlaybackSpan
@@ -14,6 +15,10 @@ import java.io.File
 internal fun loadSessionPlayback(dir: File, run: WatchRecordingRun? = null): SessionPlayback {
     val session = if (run != null || File(dir, TimelineJournal.FILE).exists() || File(dir, SyncCatalogFile.FILE).exists())
         loadAudioSession(dir, run = run) else null
+    return sessionPlayback(dir, session)
+}
+
+internal fun sessionPlayback(dir: File, session: AudioSession?): SessionPlayback {
     val tracks = session?.clips?.filterNot { it.hashMismatch }?.map { track(it.file, it.span) }
         ?: localSegments(dir).map { track(it, null) }
     val notes = buildList {

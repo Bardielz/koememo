@@ -10,7 +10,7 @@ import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.sessions.infrastructure.SavedOverview
 
-internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) {
+internal class RecordingOverviewPanel(context: Context, showDetailsHeading: Boolean = true) : LinearLayout(context) {
     private val body = TextView(context).apply {
         setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
         setLineSpacing(0f, 1.12f)
@@ -36,7 +36,7 @@ internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) 
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             setBackgroundColor(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
         }, LayoutParams(-1, dp(1)).apply { topMargin = dp(12) })
-        addView(TextView(context).apply {
+        if (showDetailsHeading) addView(TextView(context).apply {
             setText(R.string.overview_recording_details)
             setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleMedium)
             setPadding(0, dp(12), 0, 0)
