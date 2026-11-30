@@ -151,4 +151,7 @@
     <string name="notice_saving">正在保存录音…</string>
     <string name="notice_full_text">查看全文</string>
     <string name="notice_lock_captions">锁屏显示实时字幕</string>
+    <string name="sync_route_wear">Wear 系统通道</string>
+    <string name="sync_route_wifi">Wi-Fi 直连</string>
+    <string name="sync_route_progress">%1$s · %2$d/%3$d</string>
 </resources>

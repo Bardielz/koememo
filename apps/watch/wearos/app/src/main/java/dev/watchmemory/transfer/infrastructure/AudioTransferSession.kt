@@ -1,7 +1,8 @@
 package dev.watchmemory.transfer.infrastructure
 
 import android.content.Context
-import dev.watchmemory.transfer.TransferChannel
+import io.github.bardielz.fieldsignal.peer.*
+import dev.watchmemory.transfer.P2P_CHANNEL
 import dev.koememo.sync.*
 import dev.koememo.telemetry.SyncMetrics
 import dev.koememo.telemetry.TelemetrySource
@@ -37,13 +38,15 @@ class AudioTransferSession(private val context: Context, private val diagnostics
         output.flush()
     }
 
-    fun serve(channel: TransferChannel) {
+    fun serve(channel: PeerChannel) {
         val timer = java.util.Timer(true)
         val progress = TransferProgress(android.os.SystemClock::elapsedRealtime)
-        val withContext = channel.path.startsWith("$CONTEXT_CHANNEL/")
+        val upgrade = channel.path.startsWith("$P2P_CHANNEL/")
+        val lan = java.util.concurrent.atomic.AtomicReference<PeerStream?>()
+        val withContext = upgrade || channel.path.startsWith("$CONTEXT_CHANNEL/")
         val withTimeline = withContext || channel.path.startsWith("$TIMELINE_CHANNEL/")
         val withReceipts = withTimeline || channel.path.startsWith("$RECEIPTS_CHANNEL/")
-        val prefix = when { withContext -> CONTEXT_CHANNEL; withTimeline -> TIMELINE_CHANNEL; withReceipts -> RECEIPTS_CHANNEL; else -> CHANNEL }
+        val prefix = when { upgrade -> P2P_CHANNEL; withContext -> CONTEXT_CHANNEL; withTimeline -> TIMELINE_CHANNEL; withReceipts -> RECEIPTS_CHANNEL; else -> CHANNEL }
         val session = channel.path.removePrefix("$prefix/").takeIf {
             it.matches(Regex("[0-9a-f-]{36}"))
         }
@@ -58,14 +61,14 @@ class AudioTransferSession(private val context: Context, private val diagnostics
                     android.util.Log.w("KoeMemoSync", "${details()} reason=idle_timeout")
                     timedOut.set(true)
                     cancel()
-                    channel.close()
+                    try { lan.get()?.close() } finally { channel.close() }
                 }
             }
         }, 5_000L, 5_000L)
         try {
             require(channel.path == CHANNEL || session != null && channel.path == "$prefix/$session")
-            val output = DataOutputStream(channel.output().buffered())
-            val input = DataInputStream(channel.input().buffered())
+            var output = DataOutputStream(channel.output().buffered())
+            var input = DataInputStream(channel.input().buffered())
             metrics?.enter("catalog")
             progress.enter("catalog")
             val entries = catalog()
@@ -76,6 +79,15 @@ class AudioTransferSession(private val context: Context, private val diagnostics
                 if (withReceipts) output.writeBoolean(receipts.getBoolean(channel.nodeId + "/" + entry.hash, false))
             }
             output.flush()
+            if (upgrade) {
+                val recording = context.getSharedPreferences("recording", Context.MODE_PRIVATE).getBoolean("recording", false)
+                WifiPeer.join(context, input, output, permitted = !recording)?.let { peer ->
+                    lan.set(peer)
+                    input = DataInputStream(peer.input().buffered())
+                    output = DataOutputStream(peer.output().buffered())
+                    metrics?.enter("wifi_direct")
+                }
+            }
             while (true) {
                 metrics?.enter("request")
                 progress.enter("request")
@@ -117,7 +129,7 @@ class AudioTransferSession(private val context: Context, private val diagnostics
             android.util.Log.w("KoeMemoSync","${details()} reason=${e.javaClass.simpleName}", e)
         } finally {
             timer.cancel()
-            try { channel.close() } finally {
+            try { try { lan.get()?.close() } finally { channel.close() } } finally {
                 metrics?.finish(if (timedOut.get()) "idle_timeout" else outcome)
             }
         }

@@ -4,8 +4,9 @@ import android.app.*
 import android.content.Intent
 import android.os.IBinder
 import android.util.Log
-import com.google.android.gms.tasks.Tasks
-import com.google.android.gms.wearable.*
+import io.github.bardielz.fieldsignal.peer.*
+import dev.watchmemory.transfer.P2P_CHANNEL
+import dev.watchmemory.transfer.P2P_CAPABILITY
 import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.R
 import dev.koememo.phone.SyncService
@@ -15,7 +16,6 @@ import dev.koememo.telemetry.SyncMetrics
 import java.io.*
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
@@ -32,9 +32,10 @@ abstract class RecordingSyncService : Service() {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private val stopped = CountDownLatch(1)
-    @Volatile private var active: ChannelClient.Channel? = null
+    @Volatile private var active: PeerChannel? = null
     private val prefs by lazy { getSharedPreferences("sync_state", MODE_PRIVATE) }
     private lateinit var session: String
+    @Volatile private var lan: PeerStream? = null
     private var stage = "discover"
     private var segment = "-"
     private var bytes = 0L
@@ -90,8 +91,12 @@ abstract class RecordingSyncService : Service() {
     private fun checkActive() = check(stopped.count != 0L) { "已暂停" }
     private fun stopTransfer() {
         stopped.countDown()
-        active?.let { Wearable.getChannelClient(this).close(it) }
+        closeChannels()
     }
+    private fun closeChannels() {
+        try { lan?.close() } finally { active?.close() }
+    }
+
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.w("KoeMemoSync", "session=$session reason=system_time_limit")
         stopTransfer()
@@ -115,19 +120,19 @@ abstract class RecordingSyncService : Service() {
                 stage = "discover"
                 segment = "-"
                 bytes = 0
-                val count = receive(session, metrics)
+                val count = receive(session, metrics, tryWifi = attempt == 0)
                 outcome = "completed"
                 message = "同步完成，已校验 ${count} 段"
                 Log.i("KoeMemoSync", "session=$session side=phone reason=completed count=$count")
                 break
             } catch (e: Exception) {
-                val cause = if (e is ExecutionException) e.cause ?: e else e
-                val retry = cause is WatchUnavailable || cause is ChannelIOException ||
-                    cause is EOFException || cause is TimeoutException || cause is com.google.android.gms.common.api.ApiException
+                val cause = e
+                val retry = cause is WatchUnavailable || cause is PeerConnectionException ||
+                    cause is EOFException || cause is TimeoutException || cause is java.net.SocketException ||
+                    cause is java.net.SocketTimeoutException || cause is javax.net.ssl.SSLException || WearPeers.isChannelFailure(cause)
                 val paused = stopped.count == 0L
                 val reason = when {
                     paused -> "paused"
-                    cause is ChannelIOException -> "channel_closed(code=${cause.closeReason},app=${cause.appSpecificErrorCode})"
                     else -> cause.message ?: cause.javaClass.simpleName
                 }
                 Log.w("KoeMemoSync", "session=$session side=phone reason=$reason stage=$stage segment=$segment bytes=$bytes attempt=$attempt", e)
@@ -163,20 +168,7 @@ abstract class RecordingSyncService : Service() {
         }
     }
 
-    // Poll only asynchronous setup calls so Pause also works before a channel exists.
-    private fun <T> awaitSetup(task: com.google.android.gms.tasks.Task<T>): T {
-        val deadline = android.os.SystemClock.elapsedRealtime() + 30_000L
-        while (true) {
-            checkActive()
-            try {
-                return Tasks.await(task, 500, TimeUnit.MILLISECONDS)
-            } catch (e: TimeoutException) {
-                if (android.os.SystemClock.elapsedRealtime() >= deadline) throw e
-            }
-        }
-    }
-
-    private fun receive(session: String, metrics: SyncMetrics?): Int {
+    private fun receive(session: String, metrics: SyncMetrics?, tryWifi: Boolean): Int {
         val progress = TransferProgress(android.os.SystemClock::elapsedRealtime)
         fun enter(phase: String) {
             progress.enter(phase)
@@ -184,17 +176,18 @@ abstract class RecordingSyncService : Service() {
             metrics?.enter(phase)
         }
         enter("discover")
-        val capabilities = awaitSetup(Wearable.getCapabilityClient(this).getAllCapabilities(CapabilityClient.FILTER_REACHABLE))
-        val nodes = capabilities[CAPABILITY]?.nodes.orEmpty()
+        val peers = WearPeers(this, ::checkActive)
+        val capabilities = peers.capabilities()
+        val nodes = capabilities[CAPABILITY].orEmpty()
         if (nodes.isEmpty()) throw WatchUnavailable()
         val watch = nodes.singleOrNull() ?: error("请仅连接一台手表")
-        val client = Wearable.getChannelClient(this)
-        checkActive()
-        val withSession = capabilities[SESSION_CAPABILITY]?.nodes.orEmpty().any { it.id == watch.id }
-        val withContext = capabilities[CONTEXT_CAPABILITY]?.nodes.orEmpty().any { it.id == watch.id }
-        val withTimeline = withContext || capabilities[TIMELINE_CAPABILITY]?.nodes.orEmpty().any { it.id == watch.id }
-        val withReceipts = withTimeline || capabilities[RECEIPTS_CAPABILITY]?.nodes.orEmpty().any { it.id == watch.id }
+        val upgrade = tryWifi && watch in capabilities[P2P_CAPABILITY].orEmpty()
+        val withContext = upgrade || watch in capabilities[CONTEXT_CAPABILITY].orEmpty()
+        val withTimeline = withContext || watch in capabilities[TIMELINE_CAPABILITY].orEmpty()
+        val withReceipts = withTimeline || watch in capabilities[RECEIPTS_CAPABILITY].orEmpty()
+        val withSession = watch in capabilities[SESSION_CAPABILITY].orEmpty()
         val path = when {
+            upgrade -> "$P2P_CHANNEL/$session"
             withContext -> "$CONTEXT_CHANNEL/$session"
             withTimeline -> "$TIMELINE_CHANNEL/$session"
             withReceipts -> "$RECEIPTS_CHANNEL/$session"
@@ -202,13 +195,7 @@ abstract class RecordingSyncService : Service() {
             else -> CHANNEL
         }
         enter("open")
-        val opening = client.openChannel(watch.id, path)
-        val channel = try {
-            awaitSetup(opening)
-        } catch (e: Exception) {
-            opening.addOnSuccessListener { lateChannel -> client.close(lateChannel) }
-            throw e
-        }
+        val channel = peers.open(watch, path)
         active = channel
         val watchdog = java.util.Timer("sync-channel-progress", true)
         val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -221,22 +208,36 @@ abstract class RecordingSyncService : Service() {
                         cancel()
                         timedOut.set(true)
                         Log.w("KoeMemoSync", "session=$session side=phone idle_timeout phase=${progress.stage}")
-                        client.close(channel)
+                        closeChannels()
                     }
                 }
             }, 10_000L, 10_000L)
-            val input = DataInputStream(awaitSetup(client.getInputStream(channel)).buffered())
-            val output = DataOutputStream(awaitSetup(client.getOutputStream(channel)).buffered())
+            var input = DataInputStream(channel.input().buffered())
+            var output = DataOutputStream(channel.output().buffered())
             enter("catalog_header")
             val count = input.readInt(); require(count in 0..100000)
             enter("catalog_entries")
-            val nodeDirectory = File(File(filesDir, "audio"), watch.id.toByteArray().joinToString("") { "%02x".format(it) })
+            val nodeDirectory = File(File(filesDir, "audio"), watch.toByteArray().joinToString("") { "%02x".format(it) })
             val entries = List(count) { index ->
                 val item = Segment.read(input)
                 val acknowledged = withReceipts && input.readBoolean()
                 progress.advanced(0)
                 PendingSegment(index, item, nodeDirectory, acknowledged)
             }.sortedBy { it.priority }
+            var route = getString(R.string.sync_route_wear)
+            if (upgrade) {
+                enter("negotiate")
+                val remainingBytes = entries.sumOf { it.remainingBytes }
+                val peer = WifiPeer.host(this, input, output, remainingBytes >= 8L * 1024 * 1024)
+                if (peer != null) {
+                    lan = peer
+                    checkActive()
+                    input = DataInputStream(peer.input().buffered())
+                    output = DataOutputStream(peer.output().buffered())
+                    route = getString(R.string.sync_route_wifi)
+                }
+            }
+            Log.i("KoeMemoSync", "session=$session route=$route attemptWifi=$tryWifi")
             val observedMs = System.currentTimeMillis()
             entries.map { it.item }.groupBy { it.session }.forEach { (id, segments) ->
                 try { SyncCatalogFile.save(File(nodeDirectory, id), segments, observedMs) }
@@ -266,7 +267,7 @@ abstract class RecordingSyncService : Service() {
                 bytes = offset
                 if (position == 0) Log.i("KoeMemoSync", "session=$session first_request=${entry.index} offset=$offset")
                 enter("receive")
-                publish("正在同步 ${position+1}/$count")
+                publish(getString(R.string.sync_route_progress, route, position + 1, count))
                 output.writeInt(entry.index); output.writeLong(offset); output.flush()
                 if (!done) {
                     check(dir.usableSpace > item.size-offset) { "手机存储空间不足" }
@@ -314,8 +315,9 @@ abstract class RecordingSyncService : Service() {
             throw e
         } finally {
             watchdog.cancel()
-            client.close(channel)
+            closeChannels()
             active = null
+            lan = null
         }
     }
 }

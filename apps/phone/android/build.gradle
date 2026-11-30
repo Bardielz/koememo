@@ -23,7 +23,7 @@ dependencies {
     testImplementation 'org.json:json:20240303'
 }
 
-dependencies { implementation 'com.google.android.gms:play-services-wearable:19.0.0' }
+dependencies { implementation project(':transfer:contract'); implementation 'io.github.bardielz.fieldsignalkit:wear-peer' }
 
 dependencies { implementation 'com.k2fsa:sherpa-onnx:1.12.20@aar' }
 
