@@ -58,6 +58,19 @@ class ParagraphRailGestureTest {
                 assertEquals(40, jumps.last())
                 touch(MotionEvent.ACTION_CANCEL, 719f)
                 rail.update(1, 0)
+                assertEquals(View.VISIBLE, rail.visibility)
+                // A tap pins the excerpt, a second tap on the same mark dismisses it.
+                touch(MotionEvent.ACTION_DOWN, 360f)
+                touch(MotionEvent.ACTION_UP, 360f)
+                assertEquals(2, host.childCount)
+                assertTrue(host.getChildAt(1).isImportantForAccessibility)
+                touch(MotionEvent.ACTION_DOWN, 360f)
+                touch(MotionEvent.ACTION_UP, 360f)
+                assertEquals(1, host.childCount)
+                assertTrue(rail.performClick())
+                assertEquals(2, host.childCount)
+                rail.update(0, 0)
+                assertEquals(1, host.childCount)
                 assertEquals(View.GONE, rail.visibility)
             }
         }

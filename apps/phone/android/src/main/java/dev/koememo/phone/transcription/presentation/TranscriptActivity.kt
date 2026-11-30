@@ -1,6 +1,7 @@
 package dev.koememo.phone.transcription.presentation
 
 import androidx.work.WorkManager
+import dev.koememo.phone.presentation.phoneColors
 import androidx.work.WorkInfo
 import androidx.lifecycle.LiveData
 import dev.koememo.phone.speakers.infrastructure.SessionSpeakers
@@ -94,6 +95,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private val closeSearchOnBack = object : androidx.activity.OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { toggleSearch() }
     }
+    private val closeExcerptOnBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { rail.dismissPreview() }
+    }
     private lateinit var legend: SpeakerLegendView
     private var activeSpeaker: Int? = null
     private var rowVoices = emptyList<List<Int>>()
@@ -169,6 +173,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom); insets
         }
         layout.addView(navigationBar(getString(R.string.transcript), back = true).apply {
+            setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
             subtitle = if (target.isDirectory) RecordingNames(this@TranscriptActivity).get(target)
                 ?: sessionTitle(target, resources.configuration.locales[0]) else target.name
             action(getString(R.string.reader_search), true, ::toggleSearch).setIcon(android.R.drawable.ic_menu_search)
@@ -221,14 +226,16 @@ abstract class TranscriptActivity : AppCompatActivity() {
         reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         layout.addView(speakerStatus)
         layout.addView(reviewStatus)
-        player = RecordingPlayer(this)
+        player = RecordingPlayer(this, showSeekBar = false)
         closeSearchOnBack.isEnabled = search.visibility == View.VISIBLE
         onBackPressedDispatcher.addCallback(this, closeSearchOnBack)
+        onBackPressedDispatcher.addCallback(this, closeExcerptOnBack)
         layout.addView(search)
         legend = SpeakerLegendView(this)
         layout.addView(legend)
         list = ListView(this).apply {
             divider = null
+            isVerticalScrollBarEnabled = false
             transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
             adapter = this@TranscriptActivity.adapter
             setOnItemClickListener { _, _, index, _ ->
@@ -246,7 +253,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
                 true
             }
+            var dismissingExcerpt = false
             setOnTouchListener { _, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) dismissingExcerpt = rail.dismissPreview()
+                if (dismissingExcerpt) return@setOnTouchListener true
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
                     val position = pointToPosition(event.x.toInt(), event.y.toInt())
                     val row = getChildAt(position - firstVisiblePosition) as? CaptionRow
@@ -263,6 +273,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
         rail = ParagraphRail(this) { index -> pauseFollowing(); list.setSelectionFromTop(index, 0) }.apply {
             visibility = View.GONE
             previewText = ::readingPreview
+            positionLabel = ::readingPosition
+            onPinned = { closeExcerptOnBack.isEnabled = it }
         }
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView, state: Int) {
@@ -372,7 +384,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         if (rail.parent === readingArea) readingArea.removeView(rail)
         val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         readingArea.addView(rail, if (right != rtl) 1 else 0,
-            LinearLayout.LayoutParams(rail.dp(48), ViewGroup.LayoutParams.MATCH_PARENT))
+            LinearLayout.LayoutParams(rail.preferredWidth, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     private fun load(changedFile: File? = null) {
@@ -522,24 +534,46 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun captionText(caption: SavedCaption): String =
         caption.edited ?: caption.repair?.ifBlank { getString(R.string.gap_no_speech) } ?: caption.line.label(this)
 
+    private val railClock by lazy {
+        java.text.SimpleDateFormat("HH:mm:ss", resources.configuration.locales[0])
+    }
+
+    private fun readingPosition(index: Int): String {
+        val row = shown.getOrNull(index)
+        val location = when (row) {
+            is ManuscriptRow.Caption -> row.value.audio.firstOrNull()?.let { slice ->
+                row.value.wall?.let { railClock.format(Date(it)) } ?: sourceTime((slice.fromUs / 1000).toInt())
+            }
+            is ManuscriptRow.Paragraph -> row.parts.firstOrNull()?.let { part ->
+                val line = part.line
+                if (line.clip.hashMismatch) return@let null
+                val word = line.displayWords.firstOrNull {
+                    it.until > part.sourceOffset && it.from < part.sourceOffset + part.text.length
+                }
+                val ms = word?.startMs ?: if (part.sourceOffset <= 0) line.speechStart ?: line.start else return@let null
+                val wall = line.clip.run?.timeAt(line.clip.file.name, ms.toLong())
+                wall?.let { railClock.format(Date(it)) } ?: sourceTime(ms)
+            }
+            null -> null
+        }
+        return location ?: getString(R.string.rail_paragraph, index + 1)
+    }
+
     private fun readingPreview(index: Int): String {
         val row = shown.getOrNull(index) ?: return ""
-        val (label, text) = when (row) {
-            is ManuscriptRow.Caption -> {
-                val caption = row.value
-                val time = caption.wall?.let { clock.format(Date(it)) } ?: sourceTime(
-                    (caption.line.start * 1000 / LiveCaptionSession.RATE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                listOf(caption.speaker, time).filter(String::isNotBlank).joinToString(" · ") to captionText(caption)
-            }
-            is ManuscriptRow.Paragraph -> {
-                val first = row.parts.first().line
-                val speakers = row.parts.map { it.line.speaker }.distinct().filter(String::isNotBlank)
-                (speakers + time(first)).joinToString(" · ") to row.parts.joinToString("") { it.text }
-            }
+        val (speakers, text) = when (row) {
+            is ManuscriptRow.Caption -> row.value.speaker to captionText(row.value)
+            is ManuscriptRow.Paragraph -> row.parts.map { it.line.speaker }.filter(String::isNotBlank).distinct()
+                .joinToString(" · ") to row.parts.joinToString("") { it.text }
         }
         val excerpt = text.replace(Regex("\\s+"), " ").trim()
-        val limit = excerpt.offsetByCodePoints(0, minOf(48, excerpt.codePointCount(0, excerpt.length)))
-        return label + "\n" + excerpt.take(limit) + if (limit < excerpt.length) "…" else ""
+        val ends = sentenceEnds(excerpt)
+        val sentences = (listOf(0) + ends).zip(ends) { start, end -> excerpt.substring(start, end).trim() }
+        val sentence = sentences.firstOrNull { it.count(Char::isLetterOrDigit) >= 6 }
+            ?: sentences.firstOrNull() ?: excerpt
+        val end = sentence.offsetByCodePoints(0, minOf(64, sentence.codePointCount(0, sentence.length)))
+        return listOf(readingPosition(index), speakers, getString(R.string.rail_excerpt)).filter(String::isNotBlank)
+            .joinToString(" · ") + "\n" + sentence.take(end) + if (end < sentence.length) "…" else ""
     }
 
     private fun toggleSearch() {
@@ -578,6 +612,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
 
     private fun filter() {
+        rail.dismissPreview()
         val term = search.text.toString().trim()
         shown = manuscript.filterIndexed { index, item ->
             (activeSpeaker == null || activeSpeaker in rowVoices[index]) && (term.isEmpty() || when (item) {
@@ -964,8 +999,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setNeutralButton("恢复识别原文") { _, _ -> save(null) }.setNegativeButton("取消", null).show()
     }
 
-    private val speakerTints by lazy { resources.getIntArray(R.array.transcript_speaker_tints) }
-    private val speakerSwatches by lazy { resources.getIntArray(R.array.transcript_speaker_swatches) }
+    private val speakerTints by lazy { resources.phoneColors(R.array.transcript_speaker_tints) }
+    private val speakerSwatches by lazy { resources.phoneColors(R.array.transcript_speaker_swatches) }
 
     private fun android.text.SpannableStringBuilder.highlight(row: View, from: Int, until: Int, id: Int?) {
         if (id == null || id <= 0) return
@@ -1051,9 +1086,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (item is ManuscriptRow.Caption) {
                 val row = convertView as? CaptionRow ?: CaptionRow(this@TranscriptActivity)
                 val caption = item.value
-                val seconds = caption.line.start / LiveCaptionSession.RATE
-                val stamp = caption.wall?.let { clock.format(Date(it)) } ?: getString(R.string.caption_timestamp, seconds / 60, seconds % 60)
-                row.time.text = stamp
+                val stamp = readingPosition(position)
+                row.time.visibility = View.GONE
                 row.contentDescription = listOf(caption.speaker, stamp, captionText(caption)).filter(String::isNotBlank).joinToString(" · ")
                 row.words.setText(android.text.SpannableStringBuilder(captionText(caption)).apply {
                     if (caption.line.kind == "sentence" || !caption.repair.isNullOrBlank())
@@ -1066,14 +1100,13 @@ abstract class TranscriptActivity : AppCompatActivity() {
             row.animate().cancel()
             row.alpha = 1f
             val paragraph = (item as ManuscriptRow.Paragraph).parts
-            val first = paragraph.first().line
             val labels = paragraph.map { it.line.speaker }.distinct()
             val voices = paragraph.flatMap { it.line.speakers }.distinct()
             val speakerLabel = if (labels.size == 1 || voices.isEmpty()) labels.joinToString(" / ")
                 else voices.joinToString("  ") { id -> "● " + SpeakerStore.display(id, speakerNames) }
-            val heading = time(first) + if (paragraph.any { (line, _) ->
+            val badge = if (paragraph.any { (line, _) ->
                 line.edit == null && line.changes.any { it.accepted && it.automatic }
-            }) " · " + getString(R.string.review_auto_badge) else ""
+            }) getString(R.string.review_auto_badge) else ""
             val body = StringBuilder()
             val offsets = mutableListOf<Int>()
             for (part in paragraph) {
@@ -1095,8 +1128,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
             }
             val context = paragraph.mapNotNull { it.line.sensorWindow?.description() }.distinct().joinToString(" · ")
-            row.time.text = heading
-            row.contentDescription = listOf(speakerLabel, heading, body.toString(), context).filter(String::isNotBlank).joinToString(" · ")
+            row.time.text = badge
+            row.time.visibility = if (badge.isEmpty()) View.GONE else View.VISIBLE
+            row.contentDescription = listOf(speakerLabel, readingPosition(position), badge, body.toString(), context).filter(String::isNotBlank).joinToString(" · ")
             row.words.setText(styledBody, TextView.BufferType.SPANNABLE)
             row.sensorSummary.text = context
             row.sensorSummary.visibility = if (context.isBlank()) View.GONE else View.VISIBLE

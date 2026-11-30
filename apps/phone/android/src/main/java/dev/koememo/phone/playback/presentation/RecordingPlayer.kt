@@ -25,7 +25,7 @@ import dev.koememo.sync.sha256
 import java.io.File
 
 /** One set of transport controls for a recording or a verified excerpt. */
-internal class RecordingPlayer(activity: ComponentActivity) : LinearLayout(activity) {
+internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean = true) : LinearLayout(activity) {
     private val lifecycle = activity.lifecycle
     private val visibleOwner get() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     private val title = TextView(context)
@@ -77,7 +77,7 @@ internal class RecordingPlayer(activity: ComponentActivity) : LinearLayout(activ
         visibility = View.GONE
         addView(title)
         addView(contextLabel)
-        addView(seek, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        if (showSeekBar) addView(seek, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
