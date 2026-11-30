@@ -126,8 +126,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var exporting: File? = null
     private var anchorPath: String? = null
     private var anchorTop = 0
-    private var todayWatchAction: MaterialButton? = null
-    private var todayWatchRow: BrowserRow? = null
+    private var recentWatchAction: MaterialButton? = null
+    private var recentWatchRow: BrowserRow? = null
     private lateinit var status: TextView
     private lateinit var heading: TextView
     private lateinit var syncAction: MenuItem
@@ -320,9 +320,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         }
         layout.addView(status)
         if (dir == null) {
-            todayWatchAction = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            recentWatchAction = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 visibility = View.GONE
-                setOnClickListener { todayWatchRow?.let { enterSession(it.file, it) } }
+                setOnClickListener { recentWatchRow?.let { enterSession(it.file, it) } }
                 layout.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
             }
         }
@@ -537,18 +537,18 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             syncState.getBoolean("active", false) && !running -> getString(R.string.sync_interrupted)
             else -> saved
         })
-        showTodayWatchAction()
+        showRecentWatchAction()
     }
 
-    private fun showTodayWatchAction() {
-        val action = todayWatchAction ?: return
-        val row = todayWatchRow
+    private fun showRecentWatchAction() {
+        val action = recentWatchAction ?: return
+        val row = recentWatchRow
         val start = row?.recordedAt
-        if (!RecordingSyncService.running || start == null || start.toLocalDate() != java.time.LocalDate.now()) {
+        if (!RecordingSyncService.running || start == null) {
             action.visibility = View.GONE
             return
         }
-        action.text = getString(R.string.open_today_watch, start.format(dates.time))
+        action.text = getString(R.string.open_recent_watch, dates.heading(row, null), start.format(dates.time))
         action.visibility = View.VISIBLE
     }
     private fun message(value: String) {
@@ -672,10 +672,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                     if (request != generation || isFinishing || isDestroyed) return@runOnUiThread
                     all = rows; hashes = expected; spans = mapped
                     if (dir == null) {
-                        todayWatchRow = rows.firstOrNull {
-                            it.runId != null && it.hasAudio && it.recordedAt?.toLocalDate() == java.time.LocalDate.now()
+                        recentWatchRow = rows.firstOrNull {
+                            it.runId != null && it.hasAudio && it.recordedAt != null
                         }
-                        showTodayWatchAction()
+                        showRecentWatchAction()
                     }
                     loadedDirectoryStamp = stamp
                     filter(reset = false)

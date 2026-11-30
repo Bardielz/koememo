@@ -96,7 +96,7 @@
     <string name="sync_read_timeline">正在整理录音日期</string>
     <string name="sync_all_dates">手表同步（所有日期） · %1$s</string>
     <string name="sync_interrupted">同步已中断，可继续同步</string>
-    <string name="open_today_watch">打开今天 %1$s 的手表录音</string>
+    <string name="open_recent_watch">打开%1$s %2$s 的手表录音</string>
     <string name="watch_run_missing">这次录音的时间轴已不可用。</string>
     <string name="audio_unavailable">本次录音暂无可回听的原音</string>
     <string name="audio_not_ready">原音尚未就绪，请稍后重试</string>
