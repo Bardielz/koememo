@@ -281,7 +281,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
             recording?.summary?.let { addHeaderView(it, null, false) }
             divider = null
             isVerticalScrollBarEnabled = false
-            transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
+            // Initial captions and offline pages arrive asynchronously. Keep a newly opened
+            // recording at its summary and first paragraph; playback has its own follow logic.
+            transcriptMode = if (recording != null) AbsListView.TRANSCRIPT_MODE_DISABLED else AbsListView.TRANSCRIPT_MODE_NORMAL
             adapter = this@TranscriptActivity.adapter
             setOnItemClickListener { _, _, position, _ ->
                 val index = position - headerViewsCount
@@ -586,8 +588,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val clearance = if (collapsed) height else 0
         if (list.paddingBottom != clearance) list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, clearance)
         val follow = resumeReading.layoutParams as FrameLayout.LayoutParams
-        if (follow.bottomMargin != height + dp(4)) {
-            follow.bottomMargin = height + dp(4)
+        val followMargin = height + readingFrame.dp(4)
+        if (follow.bottomMargin != followMargin) {
+            follow.bottomMargin = followMargin
             resumeReading.layoutParams = follow
         }
     }

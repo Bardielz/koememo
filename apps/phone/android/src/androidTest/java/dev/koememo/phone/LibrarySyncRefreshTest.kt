@@ -133,7 +133,7 @@ class LibrarySyncRefreshTest {
         try {
             waitUntil {
                 val views = screen.window.decorView.descendants()
-                views.filterIsInstance<android.widget.TextView>().any { it.isShown && it.text == context.getString(R.string.watch_run_wait_timeline) } &&
+                views.filterIsInstance<android.widget.TextView>().any { it.isShown && it.text.toString() == screen.getString(R.string.watch_run_wait_timeline) } &&
                     views.filterIsInstance<RecordingPlayer>().single().currentFile == null
             }
         } finally {
