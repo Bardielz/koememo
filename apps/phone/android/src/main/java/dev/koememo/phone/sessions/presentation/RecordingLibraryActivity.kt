@@ -735,13 +735,15 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                                     run.files.size -> getString(R.string.watch_run_ready)
                                     else -> getString(R.string.watch_run_available, received, run.files.size)
                                 }
-                                sessionRow(session, "$source · $progress", locale, recordingNames.get(session, run.id),
-                                    run.startedAt(), run.id).copy(hasAudio = received > 0)
+                                val digest = recordingNames.overview(session, run.id)?.value
+                                sessionRow(session, "$source · $progress", locale, recordingNames.manualName(session, run.id) ?: digest?.title,
+                                    run.startedAt(), run.id, digest?.keywords.orEmpty()).copy(hasAudio = received > 0)
                             }
                             if (!listing.needsArchive) rows else {
                                 val availability = getString(if (local.isEmpty()) R.string.await_audio else R.string.available_audio)
-                                val name = recordingNames.get(session) ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
-                                rows + sessionRow(session, "$source · $availability", locale, name).copy(hasAudio = local.isNotEmpty())
+                                val digest = recordingNames.overview(session, null)?.value
+                                val name = recordingNames.manualName(session) ?: digest?.title ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
+                                rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty()).copy(hasAudio = local.isNotEmpty())
                             }
                         }.sortedWith(compareByDescending<BrowserRow> { it.recordedAt }.thenBy { it.key })
                 } else {
