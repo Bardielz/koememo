@@ -90,7 +90,11 @@
     <string name="await_audio">Waiting for audio to sync</string>
     <string name="watch_archive">Watch recording archive</string>
     <string name="watch_full_archive">Open full archive and transcript</string>
-    <string name="watch_run_available">%1$d of %2$d audio files available</string>
+    <string name="watch_run_available">Partially playable · %1$d/%2$d files</string>
+    <string name="watch_run_ready">Ready to play in full</string>
+    <string name="sync_all_dates">Watch sync (all dates) · %1$s</string>
+    <string name="sync_interrupted">Sync interrupted · Retry available</string>
+    <string name="open_today_watch">Open today’s %1$s watch recording</string>
     <string name="watch_run_missing">This recording’s timeline is no longer available.</string>
     <string name="audio_unavailable">No audio is available for playback</string>
     <string name="audio_not_ready">Audio is still loading. Try again shortly.</string>

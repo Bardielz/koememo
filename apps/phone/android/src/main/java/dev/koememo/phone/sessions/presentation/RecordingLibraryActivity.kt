@@ -126,6 +126,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var exporting: File? = null
     private var anchorPath: String? = null
     private var anchorTop = 0
+    private var todayWatchAction: MaterialButton? = null
+    private var todayWatchRow: BrowserRow? = null
     private lateinit var status: TextView
     private lateinit var heading: TextView
     private lateinit var syncAction: MenuItem
@@ -317,6 +319,13 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         layout.addView(status)
+        if (dir == null) {
+            todayWatchAction = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                visibility = View.GONE
+                setOnClickListener { todayWatchRow?.let { enterSession(it.file, it) } }
+                layout.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+            }
+        }
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, dp(8), 0) }
         heading = TextView(this).apply { text = if (dir == null) getString(R.string.sessions) else getString(R.string.clips); textSize = 16f }
         tools.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
@@ -523,7 +532,24 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         syncAction.title = when { running -> getString(R.string.sync_pause); pending -> getString(R.string.sync_retry); else -> getString(R.string.sync_watch) }
         pausePending.isVisible = pending && !running
         val saved = syncState.getString("status", "").orEmpty()
-        message(if (!running && syncState.getBoolean("active", false)) "同步已中断，可继续同步" else saved)
+        message(when {
+            running && saved.isNotBlank() -> getString(R.string.sync_all_dates, saved)
+            syncState.getBoolean("active", false) && !running -> getString(R.string.sync_interrupted)
+            else -> saved
+        })
+        showTodayWatchAction()
+    }
+
+    private fun showTodayWatchAction() {
+        val action = todayWatchAction ?: return
+        val row = todayWatchRow
+        val start = row?.recordedAt
+        if (!RecordingSyncService.running || start == null || start.toLocalDate() != java.time.LocalDate.now()) {
+            action.visibility = View.GONE
+            return
+        }
+        action.text = getString(R.string.open_today_watch, start.format(dates.time))
+        action.visibility = View.VISIBLE
     }
     private fun message(value: String) {
         status.text = value
@@ -611,7 +637,11 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                             val source = sourceName(session)
                             val listing = watchRecordingListing(runs, local)
                             val rows = listing.entries.map { (run, received) ->
-                                val progress = getString(R.string.watch_run_available, received, run.files.size)
+                                val progress = when (received) {
+                                    0 -> getString(R.string.await_audio)
+                                    run.files.size -> getString(R.string.watch_run_ready)
+                                    else -> getString(R.string.watch_run_available, received, run.files.size)
+                                }
                                 sessionRow(session, "$source · $progress", locale, recordingNames.get(session, run.id),
                                     run.startedAt(), run.id).copy(hasAudio = received > 0)
                             }
@@ -641,6 +671,12 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (request != generation || isFinishing || isDestroyed) return@runOnUiThread
                     all = rows; hashes = expected; spans = mapped
+                    if (dir == null) {
+                        todayWatchRow = rows.firstOrNull {
+                            it.runId != null && it.hasAudio && it.recordedAt?.toLocalDate() == java.time.LocalDate.now()
+                        }
+                        showTodayWatchAction()
+                    }
                     loadedDirectoryStamp = stamp
                     filter(reset = false)
                 }

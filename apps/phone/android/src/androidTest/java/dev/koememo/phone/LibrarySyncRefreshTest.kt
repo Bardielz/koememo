@@ -42,12 +42,14 @@ class LibrarySyncRefreshTest {
         val archive = File(source, "20261120-005346-49f298d3").apply { mkdirs() }
         val early = File(archive, "run-earlier-0001.ogg").apply { writeText("earlier fixture") }
         val today = File(archive, "run-today-0001.ogg")
+        val next = File(archive, "run-today-0002.ogg")
         val part = File(archive, today.name + ".hash.part").apply { writeText("later fixture") }
         File(archive, TimelineJournal.FILE).writeText("""
             {"event":"run_started","run":"earlier","elapsed_ms":1,"sample_rate":16000,"wall_ms":1795107227077}
             {"event":"segment_closed","run":"earlier","file":"${early.name}"}
             {"event":"run_started","run":"today","elapsed_ms":2,"sample_rate":16000,"wall_ms":1796018160000}
             {"event":"segment_closed","run":"today","file":"${today.name}"}
+            {"event":"segment_closed","run":"today","file":"${next.name}"}
         """.trimIndent())
         val library = instrumentation.startActivitySync(Intent(context, LibraryActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as LibraryActivity
@@ -58,10 +60,13 @@ class LibrarySyncRefreshTest {
         }
         var detail: LibraryActivity? = null
         try {
-            waitUntil { row()?.hasAudio == false }
+            waitUntil { row()?.subtitle?.contains(context.getString(R.string.await_audio)) == true }
             assertTrue(part.renameTo(today))
             RecordingSyncService.libraryChanged.postValue(Unit)
-            waitUntil { row()?.hasAudio == true }
+            waitUntil { row()?.subtitle?.contains(context.getString(R.string.watch_run_available, 1, 2)) == true }
+            next.writeText("second fixture")
+            RecordingSyncService.libraryChanged.postValue(Unit)
+            waitUntil { row()?.subtitle?.contains(context.getString(R.string.watch_run_ready)) == true }
             instrumentation.runOnMainSync {
                 val list = library.window.decorView.descendants().filterIsInstance<ListView>().first()
                 list.setSelection((0 until list.count).first { list.getItemAtPosition(it) == row() })
