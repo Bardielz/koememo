@@ -26,6 +26,7 @@
     <string name="num_rows">%1$s  ·  %2$d</string>
     <string name="loading">正在读取录音…</string>
     <string name="find_session">搜索录音名称或日期</string>
+    <string name="clear_recording_filters">显示全部录音</string>
     <string name="recording_at">%1$s 的录音</string>
     <string name="phone_recording_title">手机录音</string>
     <string name="watch_recording_title">手表录音</string>
@@ -36,9 +37,9 @@
     <string name="no_received_files">这条录音还没有已同步的音频文件</string>
     <string name="no_motion_samples">这条录音暂无运动或心率数据</string>
     <string name="find_clip">按时间、片段号或文件名查找</string>
-    <string name="empty_library">点「手机录音」开始，或从手表同步录音。</string>
+    <string name="empty_library">点「录音」开始，或从手表同步录音。</string>
     <string name="no_matches">没有匹配的录音</string>
-    <string name="record_phone">手机录音</string>
+    <string name="record_phone">录音</string>
     <string name="stop_save">停止录音</string>
     <string name="stop_notification">停止并保存</string>
     <string name="record_channel">手机录音</string>
@@ -140,6 +141,7 @@
     <string name="live_download_wait">等待下载实时字幕模型（约 128 MiB）…</string>
     <string name="live_download_error">实时字幕准备失败。请检查网络和存储空间，再点开关重试。</string>
     <string name="live_expand">展开实时字幕</string>
+    <string name="live_sheet_title">实时字幕</string>
     <string name="live_collapse">收起实时字幕</string>
     <string name="live_ready_hint">开始录音后，这里会显示实时字幕。</string>
     <string name="live_model_choice">下次实时转写的模型</string>

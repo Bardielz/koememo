@@ -26,6 +26,7 @@
     <string name="num_rows">%1$s  ·  %2$d</string>
     <string name="loading">Loading recording…</string>
     <string name="find_session">Search by date or name</string>
+    <string name="clear_recording_filters">Show all recordings</string>
     <string name="recording_at">Recording at %1$s</string>
     <string name="phone_recording_title">Phone recording</string>
     <string name="watch_recording_title">Watch recording</string>
@@ -140,6 +141,7 @@
     <string name="live_download_wait">Waiting to download live captions (128 MiB)…</string>
     <string name="live_download_error">Could not prepare live captions. Check your connection and storage, then tap the switch to retry.</string>
     <string name="live_expand">Expand live captions</string>
+    <string name="live_sheet_title">Live captions</string>
     <string name="live_collapse">Collapse live captions</string>
     <string name="live_ready_hint">Start a recording to see live captions here.</string>
     <string name="live_model_choice">Model for the next live recording</string>

@@ -129,6 +129,8 @@ class LiveRecordingDockTest {
                 swipeUp(dock)
                 assertFalse("Disabled switch still expanded the dock", dock.expanded)
                 dock.recordingState(true, false)
+                assertEquals(View.GONE, dock.expandButton.visibility)
+                dock.recordingState(true, true)
                 assertEquals(View.VISIBLE, dock.expandButton.visibility)
                 dock.expandButton.performClick()
                 assertTrue(dock.expanded)
