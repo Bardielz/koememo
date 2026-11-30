@@ -16,5 +16,9 @@ internal class PendingSegment(val index: Int, val item: Segment, nodeDirectory: 
         else -> 2
     }
 
+    // Routing hint only. A same-size target still undergoes SHA-256 verification.
+    val remainingBytes: Long get() = if (target.isFile && target.length() == item.size) 0L
+        else item.size - (part.length().takeIf { it in 0..item.size } ?: 0L)
+
     fun verified() = target.isFile && target.length() == item.size && target.sha256() == item.hash
 }
