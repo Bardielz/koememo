@@ -1,0 +1,4 @@
+<resources>
+    <string name="paragraph_rail">Quick paragraph navigation</string>
+    <string name="paragraph_position">Paragraph %1$d of %2$d</string>
+</resources>

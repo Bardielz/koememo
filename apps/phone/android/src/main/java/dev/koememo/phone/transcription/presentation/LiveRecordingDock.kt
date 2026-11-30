@@ -57,6 +57,7 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
         orientation = LinearLayout.VERTICAL
         addView(controls)
         addView(captions)
+        addView(captions.returnToLive)
     }
     private var sheet: BottomSheetDialog? = null
     val expanded get() = sheet != null
@@ -181,6 +182,19 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
         setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
         setPaddingRelative(dp(16), 0, dp(16), dp(6))
     }
+    val returnToLive = com.google.android.material.button.MaterialButton(context, null,
+        androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+        setText(R.string.live_return_to_latest)
+        visibility = GONE
+        setOnClickListener {
+            follow = true
+            visibility = GONE
+            stopSlide()
+            shown = null
+            showLatest()
+            requestLayout()
+        }
+    }
     private var expanded = false
     private var follow = true
     private data class Passage(val text: String, val activeStart: Int, val sentence: Long?)
@@ -195,6 +209,7 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
         latest = Passage(text, activeStart, sentence)
         if (expanded != showExpanded) {
             follow = true
+            returnToLive.visibility = GONE
             expanded = showExpanded
             shown = null
             stopSlide()
@@ -209,8 +224,12 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
 
     private fun showLatest() {
         if (shown == latest) return
-        if (expanded && latest.sentence != null && shown?.sentence != null && latest.sentence != shown?.sentence)
-            slideOnLayout = true
+        // Animate a committed sentence or forward draft wrap once. Revisions, history jumps
+        // and layout-only changes should never replay the transition.
+        val previous = shown
+        slideOnLayout = expanded && follow && latest.sentence != null && previous?.sentence != null &&
+            (latest.sentence!! > previous.sentence ||
+                latest.sentence == previous.sentence && latest.text.startsWith(previous.text))
         words.text = if (latest.activeStart == 0) latest.text else SpannableString(latest.text).apply {
             setSpan(ForegroundColorSpan(earlierColor), 0, latest.activeStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -244,7 +263,8 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
         if (slideOnLayout) {
             slideOnLayout = false
             val distance = scrollY - oldScroll
-            if (pin && distance > 0 && ValueAnimator.areAnimatorsEnabled()) {
+            if (pin && distance in 1..(words.lineHeight + 1) && ValueAnimator.areAnimatorsEnabled() &&
+                !context.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled) {
                 words.translationY = minOf(distance, words.lineHeight).toFloat()
                 words.animate().translationY(0f).setDuration(180).start()
             }
@@ -254,6 +274,7 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
         follow = !canScrollVertically(1)
+        returnToLive.visibility = if (expanded && !follow) VISIBLE else GONE
         if (expanded && follow && shown != latest) post { if (follow) showLatest() }
     }
 

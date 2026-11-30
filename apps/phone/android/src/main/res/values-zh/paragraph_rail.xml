@@ -1,0 +1,4 @@
+<resources>
+    <string name="paragraph_rail">段落快速导航</string>
+    <string name="paragraph_position">第 %1$d 段，共 %2$d 段</string>
+</resources>
