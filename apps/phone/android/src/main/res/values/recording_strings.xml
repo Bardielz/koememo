@@ -181,4 +181,7 @@
     <string name="notice_saving">Saving recording…</string>
     <string name="notice_full_text">View transcript</string>
     <string name="notice_lock_captions">Show live captions on lock screen</string>
+    <string name="sync_route_wear">Wear system channel</string>
+    <string name="sync_route_wifi">Direct Wi-Fi</string>
+    <string name="sync_route_progress">%1$s · %2$d/%3$d</string>
 </resources>
