@@ -34,7 +34,7 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
         val auto = contextual && inputData.getBoolean("automatic", false)
         val metrics = if (PhoneExperiments.inferenceMetrics(context))
             InferenceMetrics(context, "gemma-e2b-review-" + if (contextual) "context" else "single", id.toString()) else null
-        if (!lease.compareAndSet(false, true)) return Result.retry()
+        if (!gemmaTextBusy.compareAndSet(false, true)) return Result.retry()
         metrics?.record("start")
         return try {
             val speakers = SpeakerStore(context, directory, SessionSpeakers(context, directory).method())
@@ -115,16 +115,17 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
                     active?.close()
                     active = null
                 }
+                if (auto && !isStopped) RecordingOverviewWorker.enqueue(context, target, choice, afterEdit = true)
                 Result.success()
             }
         } catch (e: Exception) {
             Result.failure(workDataOf("error" to (e.localizedMessage ?: e.javaClass.simpleName).take(256)))
-        } finally { active = null; lease.set(false); metrics?.record("end") }
+        } finally { active = null; gemmaTextBusy.set(false); metrics?.record("end") }
     }
     companion object {
-        private val lease = java.util.concurrent.atomic.AtomicBoolean()
         internal fun name(target: File, choice: AsrChoice) = "text-review/" + stableDigest(target.path + "/" + choice.key)
         internal fun afterTranscription(context: Context, target: File, choice: AsrChoice) {
+            RecordingOverviewWorker.enqueue(context, target, choice)
             if (!PhoneExperiments.enabled(context) || !enabled(context)) return
             val session = if (target.isDirectory) target else target.parentFile ?: return
             val hasTerms = context.getSharedPreferences("confirmed-transcript-terms", Context.MODE_PRIVATE)

@@ -93,16 +93,22 @@ class LiveRecordingDockTest {
             inst.runOnMainSync {
                 assertEquals("Reader was pulled away from earlier text", 0, viewport.scrollY)
                 assertTrue((viewport.getChildAt(0) as TextView).text.endsWith("New partial"))
+                assertEquals(View.VISIBLE, viewport.returnToLive.visibility)
+                viewport.returnToLive.performClick()
+            }
+            layoutPass()
+            inst.runOnMainSync {
+                assertEquals(View.GONE, viewport.returnToLive.visibility)
+                assertTrue((viewport.getChildAt(0) as TextView).text.endsWith("Revised partial"))
+                viewport.scrollTo(0, 0)
+                dock.update(LiveCaption(lines, draft + "\nFinal revision\nAnother line"))
                 viewport.scrollTo(0, viewport.getChildAt(0).height)
             }
             layoutPass()
             inst.runOnMainSync {
-                assertTrue((viewport.getChildAt(0) as TextView).text.endsWith("Revised partial"))
-                dock.update(LiveCaption(lines, draft + "\nFinal revision\nAnother line"))
-            }
-            layoutPass()
-            inst.runOnMainSync {
                 latestIsVisible()
+                assertTrue((viewport.getChildAt(0) as TextView).text.endsWith("Another line"))
+                assertEquals(View.GONE, viewport.returnToLive.visibility)
                 val next = LiveLine("sentence", 16, 42, "Final revision")
                 dock.update(LiveCaption(lines + next, "Current sentence"))
             }
@@ -129,6 +135,8 @@ class LiveRecordingDockTest {
                 swipeUp(dock)
                 assertFalse("Disabled switch still expanded the dock", dock.expanded)
                 dock.recordingState(true, false)
+                assertEquals(View.GONE, dock.expandButton.visibility)
+                dock.recordingState(true, true)
                 assertEquals(View.VISIBLE, dock.expandButton.visibility)
                 dock.expandButton.performClick()
                 assertTrue(dock.expanded)

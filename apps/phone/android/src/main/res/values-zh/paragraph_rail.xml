@@ -1,0 +1,8 @@
+<resources>
+    <string name="paragraph_rail">段落快速导航</string>
+    <string name="paragraph_position">第 %1$d 段，共 %2$d 段</string>
+    <string name="rail_paragraph">第%1$d段</string>
+    <string name="rail_show_excerpt">显示本段原文摘录</string>
+    <string name="rail_hide_excerpt">收起本段原文摘录</string>
+    <string name="rail_excerpt">原文摘录</string>
+</resources>

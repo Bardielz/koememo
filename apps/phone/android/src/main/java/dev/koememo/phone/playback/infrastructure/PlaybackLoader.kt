@@ -3,6 +3,7 @@ package dev.koememo.phone.playback.infrastructure
 import android.media.MediaMetadataRetriever
 import dev.koememo.phone.playback.domain.AudioTrack
 import dev.koememo.phone.playback.domain.SessionPlayback
+import dev.koememo.phone.sessions.infrastructure.WatchRecordingRun
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.sessions.infrastructure.localSegments
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
@@ -10,9 +11,9 @@ import dev.koememo.sync.PlaybackSpan
 import dev.koememo.sync.TimelineJournal
 import java.io.File
 
-internal fun loadSessionPlayback(dir: File): SessionPlayback {
-    val session = if (File(dir, TimelineJournal.FILE).exists() || File(dir, SyncCatalogFile.FILE).exists())
-        loadAudioSession(dir) else null
+internal fun loadSessionPlayback(dir: File, run: WatchRecordingRun? = null): SessionPlayback {
+    val session = if (run != null || File(dir, TimelineJournal.FILE).exists() || File(dir, SyncCatalogFile.FILE).exists())
+        loadAudioSession(dir, run = run) else null
     val tracks = session?.clips?.filterNot { it.hashMismatch }?.map { track(it.file, it.span) }
         ?: localSegments(dir).map { track(it, null) }
     val notes = buildList {

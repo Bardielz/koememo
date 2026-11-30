@@ -1,0 +1,12 @@
+<resources>
+    <string name="semantic_query">想在这次录音里找什么？</string>
+    <string name="semantic_search">用 %1$s 搜索</string>
+    <string name="semantic_working">正在搜索文字稿…</string>
+    <string name="semantic_hit">%1$s  ·  %2$s</string>
+    <string name="semantic_result">最相关的 %1$d 处原话 · %2$s · %3$s</string>
+    <string name="semantic_verify">正在核对原文和音频…</string>
+    <string name="semantic_stale_audio">原音已变更，请重新同步</string>
+    <string name="semantic_stale_text">文字稿已有校订，请重新搜索</string>
+    <string name="semantic_original">命中原音</string>
+    <string name="semantic_playing">正在回听命中的原话</string>
+</resources>

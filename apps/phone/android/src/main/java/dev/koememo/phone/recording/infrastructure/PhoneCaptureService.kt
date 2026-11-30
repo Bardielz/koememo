@@ -105,6 +105,11 @@ abstract class PhoneCaptureService : Service() {
                     .putString("detail", error).apply()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
+                if (captions != null && error == null) prefs.getString(PLAYABLE_SESSION, null)?.let { session ->
+                    val selected = getSharedPreferences("asr-model", MODE_PRIVATE).getString("selected", null)
+                    dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker.enqueue(this,
+                        File(filesDir, "audio/$PHONE_SOURCE/$session"), dev.koememo.phone.transcription.infrastructure.offline.AsrChoice.from(selected))
+                }
             }
         }, "KoeMemoPhoneMic").start()
         return START_NOT_STICKY
