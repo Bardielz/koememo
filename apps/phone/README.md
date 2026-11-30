@@ -193,3 +193,7 @@ adb -s "$SERIAL" shell dumpsys batterystats dev.watchmemory
 自动模式读取目标片段及前后三段定稿。第一次生成提出改文，第二次以不同提示重新读取原文，两次都没有看到对方的答案。模型提出的改字仅对两次一致、去声调后读音匹配的一至两个连续汉字自动应用，数词和常见否定字有额外保护。其余可定位候选供核对。阅读稿标明「已自动校订」，长按可撤销、手改或回听；同一原稿被撤销的候选在重新校订时不会自动恢复。实时字幕保留即时结果。
 
 实验还可使用 [ChFT 的带上下文纠错对](https://arxiv.org/abs/2409.07790)及 [ChineseHP 的拼音提示](https://github.com/tzyll/ChineseHP)思路生成局部建议。拼音由文字推得；多音字、人名和同音词仍可能误判。可在菜单中填写本场术语或“正确词=错词1,错词2”。确认的别名先在本机匹配，可以跨中英文、字数不同；拉丁字母别名按完整词匹配。同一处指向多个术语时跳过，单字别名或改变数值、否定含义的别名留作建议。保存会重新检查当前文字稿，已安装 Gemma 时再做上下文校对。自动模式还会匹配至少三个汉字、仅中间一字有差异的术语，要求该字同音，或韵母相同且声母同属 g/k/h。重叠歧义、数词和否定字替换会被排除。术语校订也可以撤销。两项研究的训练数据均未随 APK 分发。
+
+### 手机配色
+
+录音、导航和内容分组使用不同的视觉角色。录制动作参考 PANTONE 18-1664 Fiery Red，导航和播放使用以 Classic Blue 为参考、按屏幕对比度调整的蓝色。列表、来源筛选和浮层使用中性色，浅色以纸白和浅灰分层，深色以石墨底和灰色表面分层。普通文字按钮使用 14dp 圆角。系统通知的最终配色由系统渲染。[Apple 界面色彩指南](https://developer.apple.com/design/human-interface-guidelines/color) · [Fiery Red](https://www.pantone.com/na/en-us/color-finder/18-1664-tpg) · [Classic Blue](https://www.pantone.com/articles/color-of-the-year/color-of-the-year-2020)
