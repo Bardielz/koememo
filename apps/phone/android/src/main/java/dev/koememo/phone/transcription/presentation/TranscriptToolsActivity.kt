@@ -21,6 +21,7 @@ import dev.koememo.phone.transcription.application.withPortableFallback
 import dev.koememo.phone.transcription.domain.TranscriptLine
 import dev.koememo.phone.transcription.domain.sourceTime
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
+import dev.koememo.phone.transcription.infrastructure.lab.TranscriptHit
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptIndex
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptModel
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptWorker
@@ -42,6 +43,8 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     private lateinit var engine: AsrChoice
     private lateinit var status: TextView
     private lateinit var form: LinearLayout
+    private lateinit var query: EditText
+    private lateinit var matches: LinearLayout
     private lateinit var results: LinearLayout
     private lateinit var player: RecordingPlayer
     private val io = Executors.newSingleThreadExecutor()
@@ -69,6 +72,12 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         selection = state?.getInt("selection") ?: 0
         pending = state?.getString("pending")?.let(TranscriptModel::valueOf)
         form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(16), 0) }
+        query = EditText(this).apply {
+            setSingleLine()
+            setHint(R.string.semantic_query)
+            setText(state?.getString("query").orEmpty())
+        }
+        matches = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         status = TextView(this)
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         player = RecordingPlayer(this)
@@ -80,10 +89,11 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
             }
             addView(navigationBar("文字稿实验", back = true))
             addView(ScrollView(context).apply { addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL; addView(form); addView(status); addView(results)
+                orientation = LinearLayout.VERTICAL; addView(query); addView(matches); addView(form); addView(status); addView(results)
             }) }, LinearLayout.LayoutParams(-1,0,1f))
             addView(player)
         }
+        page.isFocusableInTouchMode = true
         setContentView(page)
         work("正在读取已保存的文字稿") {
             val store = SpeakerStore(this, directory, SessionSpeakers(this, directory).method())
@@ -106,7 +116,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         }
     }
     override fun onSaveInstanceState(out: Bundle) {
-        super.onSaveInstanceState(out); out.putInt("selection", selection); out.putString("pending", pending?.name)
+        super.onSaveInstanceState(out); if (::query.isInitialized) out.putString("query", query.text.toString()); out.putInt("selection", selection); out.putString("pending", pending?.name)
     }
     override fun onStop() { if (::player.isInitialized) player.suspendUpdates(); super.onStop() }
     override fun onStart() { super.onStart(); if (::player.isInitialized) player.resumeUpdates() }
@@ -133,8 +143,17 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     }
     private fun drawControls() {
         form.removeAllViews()
+        query.isEnabled = !busy
         val availableModels = TranscriptModel.entries.filter { model ->
             TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
+        }
+        query.visibility = if (availableModels.any { it.embedding }) android.view.View.VISIBLE else android.view.View.GONE
+        for (model in availableModels.filter { it.embedding && it.file(this).isFile }) {
+            button(getString(R.string.semantic_search, model.title), batches.isNotEmpty()) {
+                val term = query.text.toString().trim()
+                if (term.isEmpty()) query.error = getString(R.string.semantic_query)
+                else search(model, term)
+            }
         }
         for (model in availableModels.filterNot { it.file(this).isFile }) button("导入 ${model.title}") {
             pending = model; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
@@ -175,6 +194,54 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
             }
         }
     }
+    private fun search(model: TranscriptModel, term: String) {
+        matches.removeAllViews()
+        work(getString(R.string.semantic_working)) {
+            val store = SpeakerStore(this, directory, SessionSpeakers(this, directory).method())
+            val analysis = store.analysis()
+            val names = store.names()
+            val lines = loadAudioSession(directory).clips.filterNot { it.hashMismatch }.flatMap { clip ->
+                transcriptLines(this, clip, engine, analysis, names, LocalTranscription(this, clip, engine).snapshot())
+            }
+            var hits = emptyList<TranscriptHit>()
+            val processor = withWorker(model) { backend, infer ->
+                TranscriptIndex(this).use { index ->
+                    index.build(session, engine.key, model, lines, infer, { check(!closed) }, backend)
+                    hits = index.search(session, engine.key, model, backend, lines, term, infer)
+                }
+            }
+            ui {
+                for (hit in hits) {
+                    val line = hit.line
+                    matches.addView(MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                        isAllCaps = false
+                        gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                        val timestamp = line.wall?.let {
+                            java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it))
+                        } ?: "${line.clip.file.name} · ${sourceTime(line.start)}"
+                        text = getString(R.string.semantic_hit, timestamp, line.text)
+                        setOnClickListener { playHit(line) }
+                    })
+                }
+            }
+            getString(R.string.semantic_result, hits.size, model.title, processor.label)
+        }
+    }
+
+    private fun playHit(line: TranscriptLine) {
+        work(getString(R.string.semantic_verify)) {
+            check(line.clip.file.sha256() == line.clip.hash) { getString(R.string.semantic_stale_audio) }
+            val store = SpeakerStore(this, directory, SessionSpeakers(this, directory).method())
+            val latest = transcriptLines(this, line.clip, engine, store.analysis(), store.names(),
+                LocalTranscription(this, line.clip, engine).snapshot())
+            check(latest.any { it.start == line.start && it.end == line.end && it.text == line.text }) {
+                getString(R.string.semantic_stale_text)
+            }
+            ui { player.play(line.clip.file, line.start, line.clip.span, getString(R.string.semantic_original)) }
+            getString(R.string.semantic_playing)
+        }
+    }
+
     @Deprecated("Platform document picker")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
