@@ -483,7 +483,13 @@ abstract class TranscriptActivity : AppCompatActivity() {
                             getSystemService(android.view.inputmethod.InputMethodManager::class.java)
                                 .hideSoftInputFromWindow(search.windowToken, 0)
                         }
-                        list.setSelectionFromTop(position + list.headerViewsCount, 0)
+                        // ListView can scroll to the bottom as a cleared filter expands the adapter.
+                        if (list.isLayoutRequested) {
+                            androidx.core.view.OneShotPreDrawListener.add(list) {
+                                val current = shown.indexOfFirst { it === row }
+                                if (current >= 0) list.setSelectionFromTop(current + list.headerViewsCount, 0)
+                            }
+                        } else list.setSelectionFromTop(position + list.headerViewsCount, 0)
                     }
                 }
             }
