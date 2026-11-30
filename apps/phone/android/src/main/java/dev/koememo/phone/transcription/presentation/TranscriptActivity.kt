@@ -155,6 +155,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private var captionReadFailed = false
     private val readingSettings by lazy { getSharedPreferences("transcript-reading", MODE_PRIVATE) }
     private lateinit var readingArea: LinearLayout
+    private lateinit var readingFrame: FrameLayout
+    private var playerPreference: Boolean? = null
+    private var settingPlayerMode = false
     private lateinit var rail: ParagraphRail
     private lateinit var list: ListView
     private val firstManuscriptPosition get() = list.firstVisiblePosition - list.headerViewsCount
@@ -329,7 +332,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             addView(list, LinearLayout.LayoutParams(0, -1, 1f))
         }
         placeRail(readingSettings.getBoolean("rail_right", false))
-        val readingFrame = FrameLayout(this).apply { addView(readingArea, FrameLayout.LayoutParams(-1, -1)) }
+        readingFrame = FrameLayout(this).apply { addView(readingArea, FrameLayout.LayoutParams(-1, -1)) }
         noMatches = TextView(this).apply {
             setText(R.string.reader_no_matches)
             setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
@@ -339,7 +342,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         readingFrame.addView(noMatches, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER))
         layout.addView(readingFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-        resumeReading = Button(this).apply {
+        resumeReading = com.google.android.material.button.MaterialButton(this, null, MaterialR.attr.materialButtonTonalStyle).apply {
             setText(R.string.transcript_return_playback)
             visibility = View.GONE
             setOnClickListener {
@@ -350,7 +353,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         readingFrame.addView(resumeReading, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or
             android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = readingFrame.dp(8) })
-        layout.addView(player)
+        readingFrame.addView(player, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
+        list.clipToPadding = false
+        playerPreference = state?.takeIf { it.containsKey("reader_player_collapsed") }?.getBoolean("reader_player_collapsed")
+        player.onCollapsedChanged = { collapsed ->
+            if (!settingPlayerMode) playerPreference = collapsed
+            positionPlayer()
+        }
+        readingFrame.viewTreeObserver.addOnGlobalLayoutListener { sizeReadingArea() }
         player.onPosition = ::playbackPosition
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -407,6 +417,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
+        playerPreference?.let { state.putBoolean("reader_player_collapsed", it) }
         recording?.save(state)
         state.putString("pending_gap", pendingGap)
         if (::search.isInitialized) {
@@ -526,6 +537,51 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val rtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         readingArea.addView(rail, if (right != rtl) 1 else 0,
             LinearLayout.LayoutParams(rail.preferredWidth, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (::readingFrame.isInitialized) positionPlayer()
+    }
+
+    private fun updatePlayerMode() {
+        val hasText = manuscript.isNotEmpty()
+        settingPlayerMode = true
+        try {
+            player.setCollapsible(recording != null || hasText)
+            player.setCollapsed(playerPreference ?: hasText)
+        } finally {
+            settingPlayerMode = false
+        }
+        positionPlayer()
+    }
+
+    private fun positionPlayer() {
+        val params = player.layoutParams as? FrameLayout.LayoutParams ?: return
+        val collapsed = player.isCollapsed
+        val width = if (collapsed) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+        val edge = if (readingSettings.getBoolean("rail_right", false)) android.view.Gravity.LEFT else android.view.Gravity.RIGHT
+        val gravity = android.view.Gravity.BOTTOM or if (collapsed) edge else android.view.Gravity.CENTER_HORIZONTAL
+        if (params.width != width || params.gravity != gravity) {
+            params.width = width
+            params.gravity = gravity
+            player.layoutParams = params
+        }
+        sizeReadingArea()
+    }
+
+    private fun sizeReadingArea() {
+        val height = if (player.visibility == View.VISIBLE) player.height else 0
+        val collapsed = player.isCollapsed
+        val content = readingArea.layoutParams as FrameLayout.LayoutParams
+        val reserved = if (collapsed) 0 else height
+        if (content.bottomMargin != reserved) {
+            content.bottomMargin = reserved
+            readingArea.layoutParams = content
+        }
+        val clearance = if (collapsed) height else 0
+        if (list.paddingBottom != clearance) list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, clearance)
+        val follow = resumeReading.layoutParams as FrameLayout.LayoutParams
+        if (follow.bottomMargin != height + dp(4)) {
+            follow.bottomMargin = height + dp(4)
+            resumeReading.layoutParams = follow
+        }
     }
 
     private fun load(changedFile: File? = null) {
@@ -739,7 +795,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         noMatches.visibility = if (manuscript.isNotEmpty() && shown.isEmpty()) View.VISIBLE else View.GONE
         playbackReading = PlaybackReading(shown)
-        cue = player.currentFile?.let { playbackReading.at(it, playingHash, player.currentOffset) }
+        updatePlayerMode()
+        player.setSeekBarVisible(recording != null && manuscript.isEmpty())
+        cue = player.preparedFile?.let { playbackReading.at(it, playingHash, player.currentOffset) }
         adapter.notifyDataSetChanged()
         restoreKey?.let { key ->
             val index = shown.indexOfFirst { readingKey(it) == key }
@@ -759,7 +817,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setItems(lines.map { time(it) + "　" + it.text }.toTypedArray()) { _, i -> editOrReview(lines[i]) }.show()
     }
     private fun controls() {
-        val queue = TranscriptionQueue.tasks(this)
         if (watchRun != null) {
             action.visibility = View.GONE
             transcribeMenu.isVisible = false
@@ -772,6 +829,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             }
             return
         }
+        val queue = TranscriptionQueue.tasks(this)
         val task = queue.firstOrNull { it.covers(target.path) && it.engine == choice.key }
         val mine = task != null
         val admitted = TranscriptionQueue.plan(this, queue)
@@ -1157,7 +1215,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
 
     private fun pauseFollowing() {
-        if (player.currentFile != null) {
+        if (player.preparedFile != null) {
             followPlayback = false
             resumeReading.visibility = View.VISIBLE
         }
