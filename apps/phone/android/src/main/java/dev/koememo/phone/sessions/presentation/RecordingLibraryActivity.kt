@@ -14,7 +14,6 @@ import androidx.work.WorkManager
 import dev.koememo.phone.transcription.infrastructure.LiveModelDownload
 import com.google.android.material.R as MaterialR
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.res.ColorStateList
@@ -216,12 +215,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             val digest = RecordingOverviewPanel(this)
             content.addView(digest)
             player = RecordingPlayer(this)
-            content.addView(MaterialCardView(this).apply {
-                radius = dp(22).toFloat()
-                strokeWidth = 0
-                setCardBackgroundColor(MaterialColors.getColor(this, MaterialR.attr.colorPrimaryContainer))
-                addView(player)
-            })
+            content.addView(player)
             heading = TextView(this).apply { text = getString(R.string.loading); setPadding(0, dp(6), 0, dp(10)) }
             content.addView(heading)
             updateOverview = {

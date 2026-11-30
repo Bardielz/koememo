@@ -1,5 +1,6 @@
 package dev.koememo.phone.playback.presentation
 
+import android.content.res.ColorStateList
 import android.media.MediaPlayer
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -11,6 +12,8 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.google.android.material.R as MaterialR
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.button.MaterialButton
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.domain.AudioPosition
@@ -67,17 +70,25 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             if (event == Lifecycle.Event.ON_STOP) pauseWhenHidden()
         })
         orientation = VERTICAL
-        setPadding(dp(16), dp(12), dp(16), dp(8))
+        setPaddingRelative(dp(8), dp(4), dp(8), dp(4))
+        contextLabel.setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
+        contextLabel.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
         for (label in listOf(time, endTime)) {
-            label.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+            label.setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelMedium)
+            label.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
             label.fontFeatureSettings = "tnum"
         }
         endTime.gravity = Gravity.END
         visibility = View.GONE
         addView(title)
         addView(contextLabel)
-        if (showSeekBar) addView(seek, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        val stackTimes = resources.configuration.screenWidthDp / resources.configuration.fontScale < 320
+        val accent = ColorStateList.valueOf(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
+        seek.progressTintList = accent
+        seek.thumbTintList = accent
+        seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
+        if (showSeekBar && stackTimes) addView(seek, LayoutParams(-1, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -85,21 +96,24 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             }
         }
         addView(LinearLayout(context).apply {
-            addView(time, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            addView(endTime, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            gravity = Gravity.CENTER_VERTICAL
+            addView(time)
+            if (showSeekBar && !stackTimes) addView(seek, LayoutParams(0, dp(48), 1f))
+            else addView(View(context), LayoutParams(0, 1, 1f))
+            addView(endTime)
         })
         toggle.apply {
             insetTop = 0
             insetBottom = 0
             setPadding(0, 0, 0, 0)
-            iconSize = dp(32)
+            iconSize = dp(24)
             iconPadding = 0
-            cornerRadius = dp(32)
+            cornerRadius = dp(28)
         }
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER
             addView(backward)
-            addView(toggle, LayoutParams(dp(64), dp(64)).apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
+            addView(toggle, LayoutParams(dp(56), dp(56)).apply { setMargins(dp(8), dp(2), dp(8), dp(2)) })
             addView(forward)
         })
         toggle.setOnClickListener {
@@ -129,9 +143,10 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     }
 
     private fun skipButton(shortLabel: Int, description: Int, deltaMs: Int) =
-        MaterialButton(context, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
+        MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
             minWidth = dp(48)
             minHeight = dp(48)
+            isAllCaps = false
             setPaddingRelative(dp(12), 0, dp(12), 0)
             insetTop = 0
             insetBottom = 0
