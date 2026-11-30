@@ -28,9 +28,9 @@
         <item name="colorSurfaceDim">@color/koe_surface_dim</item>
         <item name="colorOutline">@color/koe_outline</item>
         <item name="colorOutlineVariant">@color/koe_outline_variant</item>
-        <item name="colorInverseSurface">@color/koe_inverse_surface</item>
-        <item name="colorInverseOnSurface">@color/koe_inverse_on_surface</item>
-        <item name="colorInversePrimary">@color/koe_inverse_primary</item>
+        <item name="colorSurfaceInverse">@color/koe_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/koe_inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/koe_inverse_primary</item>
         <item name="android:colorBackground">@color/koe_surface</item>
         <item name="colorOnBackground">@color/koe_on_surface</item>
         <item name="android:windowBackground">?attr/colorSurface</item>
