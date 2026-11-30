@@ -55,6 +55,7 @@ import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import dev.koememo.phone.transcription.infrastructure.CaptionJournal
+import dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker
 import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.importModel
@@ -118,6 +119,13 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var source = SessionSource.ALL
     private val dates by lazy { SessionDates(this) }
     private val recordingNames by lazy { RecordingNames(this) }
+    private var updateOverview: (() -> Unit)? = null
+    private val overviewListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (directory == null) {
+            refreshHandler.removeCallbacks(refreshAfterTransfer)
+            refreshHandler.postDelayed(refreshAfterTransfer, 250)
+        } else updateOverview?.invoke()
+    }
     private var capturePanel: LiveRecordingDock? = null
     private var keyboardShown = false
     private var captionPreview: LiveCaptionPreview? = null
@@ -187,7 +195,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             }
             setRecordingTitle()
             toolbar.action(getString(R.string.rename_recording)) {
-                editRecordingName(recordingNames.get(dir, runId)) { name ->
+                editRecordingName(recordingNames.manualName(dir, runId)) { name ->
                     recordingNames.save(dir, name, runId)
                     setRecordingTitle()
                 }
@@ -205,6 +213,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 setPadding(dp(16), dp(16), dp(16), dp(12))
             }
             layout.addView(ScrollView(this).apply { addView(content) })
+            val digest = RecordingOverviewPanel(this)
+            content.addView(digest)
             player = RecordingPlayer(this)
             content.addView(MaterialCardView(this).apply {
                 radius = dp(22).toFloat()
@@ -214,6 +224,25 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             })
             heading = TextView(this).apply { text = getString(R.string.loading); setPadding(0, dp(6), 0, dp(10)) }
             content.addView(heading)
+            updateOverview = {
+                setRecordingTitle()
+                digest.bind(recordingNames.overview(dir, runId))
+            }
+            updateOverview?.invoke()
+            toolbar.action(getString(R.string.overview_generate)) {
+                val choice = AsrChoice.from(getSharedPreferences("asr-model", MODE_PRIVATE).getString("selected", null))
+                val job = RecordingOverviewWorker.enqueue(this, dir, choice, runId, automatic = false)
+                if (job == null) message(getString(R.string.overview_needs_model)) else {
+                    WorkManager.getInstance(this).getWorkInfoByIdLiveData(job).observe(this) { info ->
+                        if (info != null) message(when (info.state) {
+                            WorkInfo.State.SUCCEEDED -> ""
+                            WorkInfo.State.FAILED -> info.outputData.getString("error") ?: getString(R.string.overview_insufficient)
+                            WorkInfo.State.CANCELLED -> ""
+                            else -> getString(R.string.overview_generating)
+                        })
+                    }
+                }
+            }
             fun entry(label: Int, iconId: Int, onClick: () -> Unit) = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 setText(label)
                 setIconResource(iconId)
@@ -609,6 +638,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         if (isFinishing) return
         TranscriptionQueue.reconcile(this)
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
+        recordingNames.overviews.registerOnSharedPreferenceChangeListener(overviewListener)
+        updateOverview?.invoke()
         if (directory == null) {
             if (!returningFromSession && !RecordingSyncService.running && syncState.contains(RecordingSyncService.PENDING))
                 startForegroundService(Intent(this, SyncService::class.java).setAction(RecordingSyncService.RESUME))
@@ -620,6 +651,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         refresh()
     }
     override fun onStop() {
+        recordingNames.overviews.unregisterOnSharedPreferenceChangeListener(overviewListener)
         refreshHandler.removeCallbacks(refreshAfterTransfer)
         refreshPending = false
         playRequest++
@@ -689,13 +721,15 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                                     run.files.size -> getString(R.string.watch_run_ready)
                                     else -> getString(R.string.watch_run_available, received, run.files.size)
                                 }
-                                sessionRow(session, "$source · $progress", locale, recordingNames.get(session, run.id),
-                                    run.startedAt(), run.id).copy(hasAudio = received > 0)
+                                val digest = recordingNames.overview(session, run.id)?.value
+                                sessionRow(session, "$source · $progress", locale, recordingNames.manualName(session, run.id) ?: digest?.title,
+                                    run.startedAt(), run.id, digest?.keywords.orEmpty()).copy(hasAudio = received > 0)
                             }
                             if (!listing.needsArchive) rows else {
                                 val availability = getString(if (local.isEmpty()) R.string.await_audio else R.string.available_audio)
-                                val name = recordingNames.get(session) ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
-                                rows + sessionRow(session, "$source · $availability", locale, name).copy(hasAudio = local.isNotEmpty())
+                                val digest = recordingNames.overview(session, null)?.value
+                                val name = recordingNames.manualName(session) ?: digest?.title ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
+                                rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty()).copy(hasAudio = local.isNotEmpty())
                             }
                         }.sortedWith(compareByDescending<BrowserRow> { it.recordedAt }.thenBy { it.key })
                 } else {
