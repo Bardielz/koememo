@@ -1,0 +1,17 @@
+<resources>
+    <string name="action_items">Session action items</string>
+    <string name="action_items_empty">No explicit commitments with a linked recording were found in the available transcript.</string>
+    <string name="action_item_confirmed">Confirmed</string>
+    <string name="action_item_suggested">Suggested</string>
+    <string name="action_item_play">Play source audio</string>
+    <string name="action_item_task">Task</string>
+    <string name="action_item_owner">Assignee (optional)</string>
+    <string name="action_item_due">When (optional)</string>
+    <string name="action_item_calendar">Open calendar to set a reminder</string>
+    <string name="action_item_no_calendar">No calendar app is available.</string>
+    <string name="action_item_remove">Remove</string>
+    <string name="action_item_dismiss">Dismiss</string>
+    <string name="action_item_save">Save</string>
+    <string name="action_item_confirm">Confirm</string>
+    <string name="action_items_error">Could not read or save session action items.</string>
+</resources>

@@ -51,6 +51,10 @@ import dev.koememo.phone.sessions.presentation.sessionTitle
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
 import dev.koememo.phone.speakers.infrastructure.SpeakerStore
+import dev.koememo.phone.transcription.domain.ActionSource
+import dev.koememo.phone.transcription.domain.SessionActionItem
+import dev.koememo.phone.transcription.domain.SessionCommitments
+import dev.koememo.phone.transcription.infrastructure.ActionItemStore
 import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.phone.transcription.domain.TranscriptLine
 import dev.koememo.phone.transcription.domain.ReadingPart
@@ -102,6 +106,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var target: File
     private lateinit var status: TextView
     private lateinit var action: Button
+    private var actionItemsMenu: android.view.MenuItem? = null
     private lateinit var originalCaptions: android.view.MenuItem
     private lateinit var noMatches: TextView
     private var beforeSearchKey: String? = null
@@ -215,6 +220,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
             transcribeMenu = action(getString(R.string.improve_transcript)) { onTranscriptionAction() }
             originalCaptions = action(getString(R.string.recorded_wording)) { showRecordedWording() }
             originalCaptions.isVisible = false
+            if (target.isDirectory && watchRun == null) {
+                actionItemsMenu = action(getString(R.string.action_items)) { showActionItems() }.apply { isEnabled = false }
+            }
             modelAction = action(getString(R.string.transcript_model)) { selectModel() }
             action(getString(R.string.reader_bookmarks)) { showBookmarks() }
             action(getString(R.string.reader_rail_side)) { chooseRailSide() }
@@ -660,6 +668,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     pages.putAll(result)
                     if (changedFile != null) animate = pages[changedFile]?.lines?.takeIf { it.size > previousSize }?.lastOrNull()
                     ready = true
+                    actionItemsMenu?.isEnabled = true
                     if (redraw) rebuild()
                     controls()
                 }
@@ -693,6 +702,35 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 shown.indexOfLast { item -> location(item)?.let { it <= time } == true }
             if (index >= 0 && index != position) list.setSelectionFromTop(index + list.headerViewsCount, top)
         }
+    }
+
+    private fun showActionItems(update: SessionActionItem? = null) {
+        val rows = manuscript
+        io.execute {
+            val outcome = runCatching {
+                val store = ActionItemStore(target)
+                if (update != null) store.save(update)
+                store.list(SessionCommitments.extract(rows))
+            }
+            ui {
+                outcome.onSuccess { ActionItemDialogs(this, ::playSource) { item -> showActionItems(item) }.show(it) }
+                    .onFailure { Toast.makeText(this, R.string.action_items_error, Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    private fun playSource(source: ActionSource) {
+        player.pauseForNavigation()
+        io.execute {
+            val clip = catalog?.clips?.firstOrNull { it.file.name == source.file && it.hash == source.hash }
+            if (clip == null) ui { onMissingActionAudio() }
+            else playVerified(clip, source.offsetMs, ::onMissingActionAudio)
+        }
+    }
+
+    private fun onMissingActionAudio() {
+        status.setText(R.string.live_audio_missing)
+        Toast.makeText(this, R.string.live_audio_missing, Toast.LENGTH_LONG).show()
     }
 
     private fun showRecordedWording() {
@@ -898,6 +936,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         modelSettings.edit().putString("selected", choice.key).apply()
         pages.clear()
         ready = false
+        actionItemsMenu?.isEnabled = false
         rebuild()
         controls()
         load()
@@ -1009,16 +1048,15 @@ abstract class TranscriptActivity : AppCompatActivity() {
         io.execute { playVerified(line.clip, line.start) }
     }
 
-    private fun playVerified(clip: SessionClip, offset: Int) {
+    private fun playVerified(clip: SessionClip, offset: Int, missing: () -> Unit = { status.text = "原音缺失或校验失败，请重新同步" }) {
         val valid = runCatching { !clip.hashMismatch && clip.file.sha256() == clip.hash }.getOrDefault(false)
         ui {
             if (valid) {
                 playingHash = clip.hash
                 followPlayback = true
-                if (recording != null) player.playFrom(clip.file, offset)
-                else player.play(clip.file, offset, clip.span, "这段原话")
-            }
-            else status.text = "原音缺失或校验失败，请重新同步"
+                if (recording == null) player.play(clip.file, offset, clip.span, "这段原话")
+                else if (!player.playFrom(clip.file, offset)) missing()
+            } else missing()
         }
     }
     private fun speakerMenu() {
