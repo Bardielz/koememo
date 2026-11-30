@@ -27,16 +27,18 @@ internal class LiveCaptionSession(
     @Volatile private var ending = false
     @Volatile private var failed = false
     private var produced = 0L // Only the capture thread writes this; ending publishes its final value.
+    // Decoder thread owns this boundary until close joins it. A draft has no saved text yet.
+    private var finalizedThrough = 0L
     // Bound the live reading window. The journal retains the entire recording.
     private var recent = emptyList<LiveLine>()
     private val worker = Thread({ AsrLanes.live { recognize() } }, "KoeMemoLiveASR").apply { start() }
 
     /** Called on the capture thread. The recorder reuses its source buffer. */
     fun offer(bytes: ByteArray, count: Int) {
-        if (failed || ending || count <= 0) return
+        if (ending || count <= 0) return
         val start = produced
         produced += count / (2 * input.channels)
-        if (queue.remainingCapacity() <= 1) return
+        if (failed || queue.remainingCapacity() <= 1) return
         val block = reusable.poll() ?: Block(ByteArray(count))
         if (block.bytes.size < count) block.bytes = ByteArray(count)
         bytes.copyInto(block.bytes, endIndex = count)
@@ -45,11 +47,12 @@ internal class LiveCaptionSession(
         queue.offer(block)
     }
 
-    private fun save(kind: String, start: Long, end: Long, text: String = "") {
+    private fun save(kind: String, start: Long, end: Long, text: String = "", notice: CaptionStatus? = null) {
         val line = LiveLine(kind, start, end, text)
         append(line)
+        if (kind == "gap") finalizedThrough = end
         recent = recent.takeLast(39) + line
-        publish(LiveCaption(recent))
+        publish(LiveCaption(recent, notice = notice))
     }
 
     private fun recognize() {
@@ -61,6 +64,7 @@ internal class LiveCaptionSession(
                 if (update.isFinal && update.text.isNotBlank())
                     save("sentence", base + update.startSample, base + update.endSample, update.text)
                 else publish(LiveCaption(recent, update.text))
+                if (update.isFinal) finalizedThrough = base + update.endSample
             }.withInputFormat(input).use { decoder ->
                 var scratch = FloatArray(0)
                 publish(LiveCaption(notice = CaptionStatus.LISTENING))
@@ -102,9 +106,16 @@ internal class LiveCaptionSession(
         runCatching { save("error", at, at) }
         publish(LiveCaption(notice = CaptionStatus.FAILED))
     }
-    override fun close() {
-        ending = true
-        queue.offer(end)
+    @Synchronized override fun close() {
+        if (!ending) {
+            ending = true
+            queue.offer(end)
+        }
         worker.join()
+        val endSample = input.captionSamples(produced)
+        if (failed && endSample > finalizedThrough) {
+            runCatching { save("gap", finalizedThrough, endSample, notice = CaptionStatus.FAILED) }
+                .onFailure(reportFailure)
+        }
     }
 }

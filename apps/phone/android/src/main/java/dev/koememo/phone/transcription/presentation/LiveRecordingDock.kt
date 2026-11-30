@@ -3,10 +3,12 @@ package dev.koememo.phone.transcription.presentation
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -29,9 +31,18 @@ import kotlin.math.abs
 internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     val controls = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPaddingRelative(dp(10), dp(6), dp(6), dp(6))
+        setPadding(dp(6), dp(6), dp(6), dp(6))
     }
     private val captions = LiveCaptionViewport(context)
+    private val grip = View(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        background = GradientDrawable().apply {
+            cornerRadius = dp(2).toFloat()
+            setColor(MaterialColors.getColor(this@LiveRecordingDock, MaterialR.attr.colorOnSurfaceVariant))
+        }
+        alpha = 0.65f
+        visibility = GONE
+    }
     val expandButton = ImageButton(context).apply {
         val ripple = TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
@@ -46,6 +57,7 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
         orientation = LinearLayout.VERTICAL
         addView(controls)
         addView(captions)
+        addView(captions.returnToLive)
     }
     private var sheet: BottomSheetDialog? = null
     val expanded get() = sheet != null
@@ -53,19 +65,24 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     private var caption = LiveCaption()
     private var downX = 0f
     private var downY = 0f
+    private var gestureCancelled = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
-        radius = dp(28).toFloat()
-        cardElevation = dp(4).toFloat()
+        radius = dp(30).toFloat()
+        cardElevation = dp(3).toFloat()
         strokeWidth = dp(1)
         strokeColor = ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant), 120)
-        setCardBackgroundColor(ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh), 232))
+        setCardBackgroundColor(ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh), 238))
+        controls.addView(grip, LinearLayout.LayoutParams(dp(32), dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(4)
+        })
         addView(content)
     }
 
     fun recordingState(enabled: Boolean, active: Boolean) {
-        expandButton.visibility = if (enabled) VISIBLE else GONE
+        expandButton.visibility = if (enabled && active) VISIBLE else GONE
         val finished = recording && !active
         recording = active
         if (!enabled || finished) collapse()
@@ -78,6 +95,8 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     }
 
     private fun render() {
+        grip.visibility = if (recording && expandButton.visibility == VISIBLE &&
+            (caption.last != null || caption.draft.isNotBlank())) VISIBLE else GONE
         val words = when {
             recording && expandButton.visibility == VISIBLE -> caption.label(context, expanded)
             expanded -> context.getString(R.string.live_ready_hint)
@@ -94,14 +113,27 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
 
     private fun upward(event: MotionEvent): Boolean {
         val distance = downY - event.y
-        return expandButton.visibility == VISIBLE && distance > slop * 2 && distance > abs(event.x - downX)
+        return !gestureCancelled && expandButton.visibility == VISIBLE &&
+            distance > slop * 2 && distance > 1.4f * abs(event.x - downX)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                gestureCancelled = false
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> gestureCancelled = true
+            MotionEvent.ACTION_MOVE -> {
+                val dx = abs(event.x - downX)
+                if (dx > slop && dx > abs(event.y - downY)) gestureCancelled = true
+            }
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            downX = event.x
-            downY = event.y
-        }
         return (event.actionMasked == MotionEvent.ACTION_MOVE && upward(event)) || super.onInterceptTouchEvent(event)
     }
 
@@ -114,17 +146,25 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     fun expand() {
         if (expanded || expandButton.visibility != VISIBLE || !isAttachedToWindow) return
         val dialog = BottomSheetDialog(context)
+        val animate = ValueAnimator.areAnimatorsEnabled()
+        if (!animate) dialog.window?.setWindowAnimations(R.style.LiveSheetNoMotion)
+        val restoreFocus = expandButton.isFocused
         sheet = dialog
         removeView(content)
         dialog.setContentView(content)
-        expandButton.rotation = 180f
+        content.accessibilityPaneTitle = context.getString(R.string.live_sheet_title)
+        if (animate) expandButton.animate().rotation(180f).setDuration(180).start()
+        else expandButton.rotation = 180f
         expandButton.contentDescription = context.getString(R.string.live_collapse)
         dialog.setOnDismissListener {
+            content.accessibilityPaneTitle = null
             (content.parent as? android.view.ViewGroup)?.removeView(content)
             addView(content)
             sheet = null
+            expandButton.animate().cancel()
             expandButton.rotation = 0f
             expandButton.contentDescription = context.getString(R.string.live_expand)
+            if (restoreFocus && expandButton.visibility == VISIBLE) expandButton.requestFocus()
             render()
         }
         render()
@@ -142,6 +182,19 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
         setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
         setPaddingRelative(dp(16), 0, dp(16), dp(6))
     }
+    val returnToLive = com.google.android.material.button.MaterialButton(context, null,
+        androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+        setText(R.string.live_return_to_latest)
+        visibility = GONE
+        setOnClickListener {
+            follow = true
+            visibility = GONE
+            stopSlide()
+            shown = null
+            showLatest()
+            requestLayout()
+        }
+    }
     private var expanded = false
     private var follow = true
     private data class Passage(val text: String, val activeStart: Int, val sentence: Long?)
@@ -156,6 +209,7 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
         latest = Passage(text, activeStart, sentence)
         if (expanded != showExpanded) {
             follow = true
+            returnToLive.visibility = GONE
             expanded = showExpanded
             shown = null
             stopSlide()
@@ -170,8 +224,12 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
 
     private fun showLatest() {
         if (shown == latest) return
-        if (expanded && latest.sentence != null && shown?.sentence != null && latest.sentence != shown?.sentence)
-            slideOnLayout = true
+        // Animate a committed sentence or forward draft wrap once. Revisions, history jumps
+        // and layout-only changes should never replay the transition.
+        val previous = shown
+        slideOnLayout = expanded && follow && latest.sentence != null && previous?.sentence != null &&
+            (latest.sentence!! > previous.sentence ||
+                latest.sentence == previous.sentence && latest.text.startsWith(previous.text))
         words.text = if (latest.activeStart == 0) latest.text else SpannableString(latest.text).apply {
             setSpan(ForegroundColorSpan(earlierColor), 0, latest.activeStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -205,7 +263,8 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
         if (slideOnLayout) {
             slideOnLayout = false
             val distance = scrollY - oldScroll
-            if (pin && distance > 0 && ValueAnimator.areAnimatorsEnabled()) {
+            if (pin && distance in 1..(words.lineHeight + 1) && ValueAnimator.areAnimatorsEnabled() &&
+                !context.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled) {
                 words.translationY = minOf(distance, words.lineHeight).toFloat()
                 words.animate().translationY(0f).setDuration(180).start()
             }
@@ -215,6 +274,7 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
         follow = !canScrollVertically(1)
+        returnToLive.visibility = if (expanded && !follow) VISIBLE else GONE
         if (expanded && follow && shown != latest) post { if (follow) showLatest() }
     }
 

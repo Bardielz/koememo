@@ -25,6 +25,7 @@ abstract class RecordingSyncService : Service() {
     companion object {
         const val RESUME = "dev.koememo.phone.RESUME_PENDING"
         const val PENDING = "pending_session"
+        internal val libraryChanged = androidx.lifecycle.MutableLiveData<Unit>()
         const val PAUSE = "dev.koememo.phone.PAUSE_SYNC"
         @Volatile var running = false
             private set
@@ -36,6 +37,8 @@ abstract class RecordingSyncService : Service() {
     private val prefs by lazy { getSharedPreferences("sync_state", MODE_PRIVATE) }
     private lateinit var session: String
     private var stage = "discover"
+    private var catalogSize = 0
+    private var completedEntries = 0
     private var segment = "-"
     private var bytes = 0L
     private var finished = false
@@ -57,7 +60,7 @@ abstract class RecordingSyncService : Service() {
             }
             session = pending ?: UUID.randomUUID().toString()
             running = true
-            notifications.createNotificationChannel(NotificationChannel("transfer", "录音同步", NotificationManager.IMPORTANCE_LOW))
+            notifications.createNotificationChannel(NotificationChannel("transfer", getString(R.string.sync_channel), NotificationManager.IMPORTANCE_LOW))
             startForeground(1, notification("正在查找手表"))
             if (!prefs.edit().putString(PENDING, session).commit()) {
                 running = false
@@ -76,9 +79,7 @@ abstract class RecordingSyncService : Service() {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(this, 0, Intent(this, LibraryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
         val pause = PendingIntent.getService(this, 1, Intent(this, SyncService::class.java).setAction(PAUSE), flags)
-        return Notification.Builder(this, "transfer").setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("KoeMemo").setContentText(message).setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "暂停", pause).build()).setOnlyAlertOnce(true).setOngoing(true).build()
+        return watchSyncNotification(this, message, completedEntries, if (stage == "receive") catalogSize else 0, open, pause)
     }
 
     private fun publish(message: String) {
@@ -228,6 +229,7 @@ abstract class RecordingSyncService : Service() {
             val input = DataInputStream(awaitSetup(client.getInputStream(channel)).buffered())
             val output = DataOutputStream(awaitSetup(client.getOutputStream(channel)).buffered())
             enter("catalog_header")
+            publish(getString(dev.koememo.phone.R.string.sync_wait_catalog))
             val count = input.readInt(); require(count in 0..100000)
             enter("catalog_entries")
             val nodeDirectory = File(File(filesDir, "audio"), watch.id.toByteArray().joinToString("") { "%02x".format(it) })
@@ -242,10 +244,13 @@ abstract class RecordingSyncService : Service() {
                 try { SyncCatalogFile.save(File(nodeDirectory, id), segments, observedMs) }
                 catch (e: IOException) { Log.w("KoeMemoSync", "无法保存本次清单", e) }
             }
+            libraryChanged.postValue(Unit)
             Log.i("KoeMemoSync", "session=$session receipts=$withReceipts first=${entries.firstOrNull()?.item?.name}")
             var lastRequest = android.os.SystemClock.elapsedRealtime()
             var reused = 0
+            catalogSize = count
             entries.forEachIndexed { position, entry ->
+                completedEntries = position
                 val item = entry.item
                 checkActive()
                 enter("verify_local")
@@ -282,6 +287,7 @@ abstract class RecordingSyncService : Service() {
                     enter("verify_hash")
                     if (part.sha256() != item.hash) { check(part.delete()); error("校验失败，请重试") }
                     android.system.Os.rename(part.path,target.path)
+                    libraryChanged.postValue(Unit)
                 }
                 enter("ack")
                 output.writeUTF(item.hash); output.flush()
@@ -291,6 +297,7 @@ abstract class RecordingSyncService : Service() {
             output.writeInt(-1); output.flush()
             if (withTimeline) {
                 enter("timeline")
+                publish(getString(dev.koememo.phone.R.string.sync_read_timeline))
                 val remaining = entries.mapTo(mutableSetOf()) { it.item.session }
                 require(input.readInt() == remaining.size)
                 repeat(remaining.size) {
@@ -302,6 +309,7 @@ abstract class RecordingSyncService : Service() {
                         progress.advanced(0)
                     }
                 }
+                libraryChanged.postValue(Unit)
                 output.writeBoolean(true)
                 output.flush()
             }
@@ -313,6 +321,7 @@ abstract class RecordingSyncService : Service() {
             if (timedOut.get()) throw TimeoutException("手机等待同步进展超时：$stage").apply { initCause(e) }
             throw e
         } finally {
+            catalogSize = 0
             watchdog.cancel()
             client.close(channel)
             active = null

@@ -119,12 +119,14 @@ internal class RecordingLiveNotification(private val context: Context, private v
             !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
 
     private fun addCaptionPreview(builder: Notification.Builder) {
-        val last = latest.recent.lastOrNull { it.kind == "sentence" }?.text.orEmpty().trim().takeLast(240)
+        val last = latest.last?.takeIf { it.kind == "sentence" }?.text.orEmpty().trim().takeLast(240)
         val draft = latest.draft.trim().takeLast(240)
         val status = when {
-            latest.notice == CaptionStatus.FAILED -> R.string.live_failed
+            latest.notice == CaptionStatus.FAILED || latest.last?.kind == "error" -> R.string.live_failed
             last.isNotEmpty() || draft.isNotEmpty() -> null
+            latest.last?.kind == "gap" -> R.string.live_gap
             latest.notice == CaptionStatus.LOADING -> R.string.live_loading
+            latest.notice == CaptionStatus.EMPTY -> R.string.live_empty
             else -> R.string.live_listening
         }
         val line = status?.let(context::getString) ?: draft.ifEmpty { last }.lineSequence().joinToString(" ") { it.trim() }
@@ -156,6 +158,7 @@ internal class RecordingLiveNotification(private val context: Context, private v
         val heading = if (active && captionsEnabled) context.getString(R.string.notice_recording_source, source)
             else context.getString(title)
         fun base() = Notification.Builder(context, CHANNEL)
+            .setColor(context.getColor(R.color.koe_tertiary))
             .setSmallIcon(R.drawable.ic_mic).setContentTitle(heading).setContentText(source)
             .setOngoing(true).setLocalOnly(true).setOnlyAlertOnce(true).setContentIntent(open).setDeleteIntent(dismiss)
             .setShowWhen(active).setUsesChronometer(active).setWhen(since)

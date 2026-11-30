@@ -19,7 +19,8 @@ static void require_ok(bool ok, const char *message) {
 
 static ggml_backend_dev_t devices[2] = {};
 static std::atomic_bool assigned_layer{false};
-static std::atomic_bool offloaded_layer{false};
+static std::atomic<int> offloaded_layers{0};
+static std::atomic<int> available_layers{0};
 
 // b12830 reports placement during model loading, including layers it could only put on the CPU.
 static void placement_log(ggml_log_level level, const char *text, void *device) {
@@ -27,7 +28,14 @@ static void placement_log(ggml_log_level level, const char *text, void *device) 
     if (line.find("assigned to device " + std::string(static_cast<const char *>(device)) + ",") != std::string::npos)
         assigned_layer = true;
     auto offload = line.find("offloaded ");
-    if (offload != std::string::npos && std::atoi(text + offload + 10) > 0) offloaded_layer = true;
+    if (offload != std::string::npos) {
+        int placed = 0;
+        int total = 0;
+        if (std::sscanf(text + offload, "offloaded %d/%d layers", &placed, &total) == 2) {
+            offloaded_layers = placed;
+            available_layers = total;
+        }
+    }
     if (level == GGML_LOG_LEVEL_ERROR || offload != std::string::npos || line.find("model buffer size") != std::string::npos)
         fputs(text, stderr);
 }
@@ -114,8 +122,9 @@ int main(int argc, char **argv) {
             rate = mtmd_get_audio_sample_rate(audio);
             require_ok(rate == 16000, "unexpected model sample rate");
         }
-        require_ok(!devices[0] || (assigned_layer && offloaded_layer), "no decoder layers on requested processor");
-        __android_log_print(ANDROID_LOG_INFO, "KoeMemoASR", "family=%s decoder=%s encoder=CPU", argv[1], argv[2]);
+        require_ok(!devices[0] || (assigned_layer && offloaded_layers > 0), "no decoder layers on requested processor");
+        __android_log_print(ANDROID_LOG_INFO, "KoeMemoASR", "family=%s decoder=%s encoder=CPU offloaded_layers=%d total_layers=%d",
+                            argv[1], argv[2], offloaded_layers.load(), available_layers.load());
         reply(wire, "ready");
         uint32_t header[2];
         while (fread(header, sizeof(header), 1, stdin) == 1) {
