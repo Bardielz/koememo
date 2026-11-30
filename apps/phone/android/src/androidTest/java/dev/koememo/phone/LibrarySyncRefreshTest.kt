@@ -6,6 +6,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ListView
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.sessions.presentation.BrowserRow
 import dev.koememo.phone.sync.infrastructure.RecordingSyncService
@@ -60,11 +62,22 @@ class LibrarySyncRefreshTest {
             assertTrue(part.renameTo(today))
             RecordingSyncService.libraryChanged.postValue(Unit)
             waitUntil { row()?.hasAudio == true }
-            detail = instrumentation.startActivitySync(Intent(context, LibraryActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("segments", archive.path)
-                .putExtra("watchRun", "today")) as LibraryActivity
+            instrumentation.runOnMainSync {
+                val list = library.window.decorView.descendants().filterIsInstance<ListView>().first()
+                list.setSelection((0 until list.count).first { list.getItemAtPosition(it) == row() })
+            }
             waitUntil {
-                detail.window.decorView.descendants().filterIsInstance<RecordingPlayer>().single().currentFile == today
+                val target = requireNotNull(row())
+                val description = context.getString(R.string.session_row_description, target.title, target.subtitle)
+                library.window.decorView.descendants().firstOrNull {
+                    it.contentDescription == description && it.isShown
+                }?.performClick() == true
+            }
+            waitUntil {
+                detail = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<LibraryActivity>().firstOrNull { it !== library }
+                detail?.window?.decorView?.descendants()?.filterIsInstance<RecordingPlayer>()
+                    ?.singleOrNull()?.currentFile?.canonicalFile == today.canonicalFile
             }
         } finally {
             instrumentation.runOnMainSync { detail?.finish(); library.finish() }
