@@ -175,6 +175,7 @@ abstract class RecordingSyncService : Service() {
             stage = phase
             metrics?.enter(phase)
         }
+        metrics?.transport = "wear_data_layer"
         enter("discover")
         val peers = WearPeers(this, ::checkActive)
         val capabilities = peers.capabilities()
@@ -231,6 +232,7 @@ abstract class RecordingSyncService : Service() {
                 val peer = WifiPeer.host(this, input, output, remainingBytes >= 8L * 1024 * 1024)
                 if (peer != null) {
                     lan = peer
+                    metrics?.transport = "wifi_tls"
                     checkActive()
                     input = DataInputStream(peer.input().buffered())
                     output = DataOutputStream(peer.output().buffered())

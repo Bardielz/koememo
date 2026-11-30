@@ -46,6 +46,7 @@ class TransferTest {
             File(dir, "partial.ogg.$hash.part").writeText("o")
             val entries = listOf(entry(0, "saved.ogg"), entry(1, "missing.ogg"), entry(2, "partial.ogg"))
             assertEquals(listOf(2, 1, 0), entries.sortedBy { it.priority }.map { it.index })
+            assertEquals(listOf(0L, 2L, 1L), entries.map { it.remainingBytes })
             assertTrue(entries[0].verified())
             assertFalse(entries[1].verified())
             saved.writeText("xx")

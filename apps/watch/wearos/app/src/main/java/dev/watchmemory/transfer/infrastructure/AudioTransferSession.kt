@@ -52,6 +52,7 @@ class AudioTransferSession(private val context: Context, private val diagnostics
         }
         val metrics = if (diagnosticsEnabled)
             SyncMetrics(context, "watch", session ?: "legacy", telemetry) else null
+        metrics?.transport = "wear_data_layer"
         var outcome = "interrupted"
         val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
         fun details() = "session=${session ?: "legacy"} side=watch stage=${progress.stage} segment=${progress.segment} bytes=${progress.bytes}"
@@ -85,7 +86,7 @@ class AudioTransferSession(private val context: Context, private val diagnostics
                     lan.set(peer)
                     input = DataInputStream(peer.input().buffered())
                     output = DataOutputStream(peer.output().buffered())
-                    metrics?.enter("wifi_direct")
+                    metrics?.transport = "wifi_tls"
                 }
             }
             while (true) {
