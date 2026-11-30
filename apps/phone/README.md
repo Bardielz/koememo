@@ -198,4 +198,4 @@ adb -s "$SERIAL" shell dumpsys batterystats dev.watchmemory
 
 ### 手机配色
 
-录音、导航和内容分组使用不同的视觉角色。录制动作参考 PANTONE 18-1664 Fiery Red，导航和播放使用以 Classic Blue 为参考、按屏幕对比度调整的蓝色。列表、来源筛选和浮层使用中性色，浅色以纸白和浅灰分层，深色以石墨底和灰色表面分层。普通文字按钮使用 14dp 圆角。系统通知的最终配色由系统渲染。[Apple 界面色彩指南](https://developer.apple.com/design/human-interface-guidelines/color) · [Fiery Red](https://www.pantone.com/na/en-us/color-finder/18-1664-tpg) · [Classic Blue](https://www.pantone.com/articles/color-of-the-year/color-of-the-year-2020)
+手机的浅色底与文字稿纸面参考 Cloud Dancer（11-4201），次要表面参考 Mocha Mousse（17-1230）。导航与播放采用 Dusty Blue（16-4010）色系，录制和停止使用 Dusty Cedar（18-1630）。深色使用墨绿灰底和纸白文字。发言人图例以雾蓝、摩卡、草木、雪松与两种混合色排列，同一人的短句使用对应的浅色或深色底纹。姓名、选中轮廓与读屏状态也可辨认身份。屏幕色值按文字对比度调配，实体色号标示配色参考。[Cloud Dancer](https://www.pantone.com/na/en-us/color-of-the-year/2026) · [Mocha Mousse](https://www.pantone.com/color-of-the-year/2025) · [Dusty Blue](https://www.pantone.com/color-finder/16-4010-tcx) · [Dusty Cedar](https://www.pantone.com/na/en-us/color-finder/18-1630-tcx) · [Dried Herb（17-0627）](https://www.pantone.com/eu/fr-fr/color-finder/17-0627-tcx)
