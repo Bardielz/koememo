@@ -66,6 +66,7 @@ class RecordingOverviewStoreTest {
                 reader = screen
                 val root = screen.window.decorView
                 lateinit var list: android.widget.ListView
+                lateinit var player: dev.koememo.phone.playback.presentation.RecordingPlayer
                 fun await(condition: () -> Boolean) {
                     val deadline = android.os.SystemClock.elapsedRealtime() + 8000
                     do {
@@ -89,10 +90,19 @@ class RecordingOverviewStoreTest {
                     val keyword = text.indexOfFirst { it.contains("旧车站") && it.contains(ctx.getString(R.string.overview_from_transcript)) }
                     assertTrue(summary >= 0 && keyword > summary && text.indexOfFirst { it.contains("Saved sentence 0.") } > keyword)
                     assertEquals(title, root.descendants().filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single().title)
-                    assertEquals(1, root.descendants().filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().count())
-                    list.setSelection(35)
+                    player = root.descendants().filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
+                    assertTrue("Text opens with the player docked", player.isCollapsed)
+                    val area = list.parent as View
+                    assertEquals(0, (area.layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin)
+                    player.setCollapsed(false)
                 }
+                await { player.isShown && !player.isCollapsed && player.height > 0 &&
+                    ((list.parent as View).layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin == player.height }
+                inst.runOnMainSync { player.setCollapsed(true) }
+                await { player.isCollapsed && ((list.parent as View).layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin == 0 }
+                inst.runOnMainSync { list.setSelection(list.count - 1) }
                 await { list.firstVisiblePosition >= 30 && list.descendants().filterIsInstance<TextView>().none { it.isShown && it.text == value.summary } }
+                await { list.lastVisiblePosition == list.count - 1 && list.paddingBottom >= player.height }
                 inst.runOnMainSync { (screen as TranscriptionActivity).onBackPressedDispatcher.onBackPressed() }
                 inst.waitForIdleSync()
                 library.onActivity {
