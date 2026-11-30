@@ -25,6 +25,7 @@ abstract class RecordingSyncService : Service() {
     companion object {
         const val RESUME = "dev.koememo.phone.RESUME_PENDING"
         const val PENDING = "pending_session"
+        internal val libraryChanged = androidx.lifecycle.MutableLiveData<Unit>()
         const val PAUSE = "dev.koememo.phone.PAUSE_SYNC"
         @Volatile var running = false
             private set
@@ -228,6 +229,7 @@ abstract class RecordingSyncService : Service() {
             val input = DataInputStream(awaitSetup(client.getInputStream(channel)).buffered())
             val output = DataOutputStream(awaitSetup(client.getOutputStream(channel)).buffered())
             enter("catalog_header")
+            publish(getString(dev.koememo.phone.R.string.sync_wait_catalog))
             val count = input.readInt(); require(count in 0..100000)
             enter("catalog_entries")
             val nodeDirectory = File(File(filesDir, "audio"), watch.id.toByteArray().joinToString("") { "%02x".format(it) })
@@ -242,6 +244,7 @@ abstract class RecordingSyncService : Service() {
                 try { SyncCatalogFile.save(File(nodeDirectory, id), segments, observedMs) }
                 catch (e: IOException) { Log.w("KoeMemoSync", "无法保存本次清单", e) }
             }
+            libraryChanged.postValue(Unit)
             Log.i("KoeMemoSync", "session=$session receipts=$withReceipts first=${entries.firstOrNull()?.item?.name}")
             var lastRequest = android.os.SystemClock.elapsedRealtime()
             var reused = 0
@@ -282,6 +285,7 @@ abstract class RecordingSyncService : Service() {
                     enter("verify_hash")
                     if (part.sha256() != item.hash) { check(part.delete()); error("校验失败，请重试") }
                     android.system.Os.rename(part.path,target.path)
+                    libraryChanged.postValue(Unit)
                 }
                 enter("ack")
                 output.writeUTF(item.hash); output.flush()
@@ -291,6 +295,7 @@ abstract class RecordingSyncService : Service() {
             output.writeInt(-1); output.flush()
             if (withTimeline) {
                 enter("timeline")
+                publish(getString(dev.koememo.phone.R.string.sync_read_timeline))
                 val remaining = entries.mapTo(mutableSetOf()) { it.item.session }
                 require(input.readInt() == remaining.size)
                 repeat(remaining.size) {
@@ -302,6 +307,7 @@ abstract class RecordingSyncService : Service() {
                         progress.advanced(0)
                     }
                 }
+                libraryChanged.postValue(Unit)
                 output.writeBoolean(true)
                 output.flush()
             }

@@ -11,13 +11,15 @@ internal fun File.isAudioSegment() = isFile && extension in setOf("aac", "ogg")
 internal fun localSegments(directory: File): List<File> =
     checkNotNull(directory.listFiles()) { "无法读取录音目录" }.filter { it.isAudioSegment() }.sortedBy { it.name }
 
-internal fun loadAudioSession(directory: File, onlyFile: File? = null): AudioSession {
+internal fun loadAudioSession(directory: File, onlyFile: File? = null, run: WatchRecordingRun? = null): AudioSession {
     val result = runCatching { directoryTimeline(directory) }
-    val runs = result.getOrDefault(emptyList())
-    val catalog = runCatching { SyncCatalogFile.read(directory) }.getOrNull()
+    val runs = result.getOrDefault(emptyList()).filter { run == null || it.wallMs == run.wallMs }
+    val catalog = runCatching { SyncCatalogFile.read(directory) }.getOrNull()?.let {
+        if (run == null) it else it.copy(hashes = it.hashes.filterKeys(run.files::contains))
+    }
     val spans = runs.flatMap { run -> run.spans.map { span -> span.file to (run to span) } }.toMap()
     val files = (if (onlyFile == null) localSegments(directory)
-        else listOf(onlyFile).filter { it.parentFile == directory && it.isAudioSegment() }).associateBy { it.name }
+        else listOf(onlyFile).filter { it.parentFile == directory && it.isAudioSegment() }).filter { run == null || it.name in run.files }.associateBy { it.name }
     val ordered = (spans.keys + files.keys).mapNotNull(files::get)
     val clips = ordered.map { file ->
         val match = spans[file.name]

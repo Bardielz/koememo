@@ -88,6 +88,16 @@
     <string name="watch_source">Watch</string>
     <string name="available_audio">Ready to play</string>
     <string name="await_audio">Waiting for audio to sync</string>
+    <string name="watch_archive">Watch recording archive</string>
+    <string name="watch_full_archive">Open full archive and transcript</string>
+    <string name="watch_run_available">Partially playable · %1$d/%2$d files</string>
+    <string name="watch_run_ready">Ready to play in full</string>
+    <string name="sync_wait_catalog">Waiting for the watch recording list</string>
+    <string name="sync_read_timeline">Organizing recording dates</string>
+    <string name="sync_all_dates">Watch sync (all dates) · %1$s</string>
+    <string name="sync_interrupted">Sync interrupted · Retry available</string>
+    <string name="open_recent_watch">Open watch recording · %1$s %2$s</string>
+    <string name="watch_run_missing">This recording’s timeline is no longer available.</string>
     <string name="audio_unavailable">No audio is available for playback</string>
     <string name="audio_not_ready">Audio is still loading. Try again shortly.</string>
     <string name="audio_integrity_error">Audio is missing or failed verification. Sync it again.</string>
