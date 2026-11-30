@@ -229,6 +229,7 @@ abstract class RecordingSyncService : Service() {
             val input = DataInputStream(awaitSetup(client.getInputStream(channel)).buffered())
             val output = DataOutputStream(awaitSetup(client.getOutputStream(channel)).buffered())
             enter("catalog_header")
+            publish(getString(dev.koememo.phone.R.string.sync_wait_catalog))
             val count = input.readInt(); require(count in 0..100000)
             enter("catalog_entries")
             val nodeDirectory = File(File(filesDir, "audio"), watch.id.toByteArray().joinToString("") { "%02x".format(it) })
@@ -294,6 +295,7 @@ abstract class RecordingSyncService : Service() {
             output.writeInt(-1); output.flush()
             if (withTimeline) {
                 enter("timeline")
+                publish(getString(dev.koememo.phone.R.string.sync_read_timeline))
                 val remaining = entries.mapTo(mutableSetOf()) { it.item.session }
                 require(input.readInt() == remaining.size)
                 repeat(remaining.size) {

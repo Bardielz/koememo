@@ -92,6 +92,8 @@
     <string name="watch_full_archive">查看完整归档与文字稿</string>
     <string name="watch_run_available">可回听已到部分 · %1$d/%2$d 段</string>
     <string name="watch_run_ready">已收齐 · 可完整回听</string>
+    <string name="sync_wait_catalog">正在等待手表发送录音清单</string>
+    <string name="sync_read_timeline">正在整理录音日期</string>
     <string name="sync_all_dates">手表同步（所有日期） · %1$s</string>
     <string name="sync_interrupted">同步已中断，可继续同步</string>
     <string name="open_today_watch">打开今天 %1$s 的手表录音</string>
