@@ -81,8 +81,7 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     }
 
     fun recordingState(enabled: Boolean, active: Boolean) {
-        expandButton.visibility = if (enabled) VISIBLE else GONE
-        grip.visibility = expandButton.visibility
+        expandButton.visibility = if (enabled && active) VISIBLE else GONE
         val finished = recording && !active
         recording = active
         if (!enabled || finished) collapse()
@@ -95,6 +94,8 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     }
 
     private fun render() {
+        grip.visibility = if (recording && expandButton.visibility == VISIBLE &&
+            (caption.last != null || caption.draft.isNotBlank())) VISIBLE else GONE
         val words = when {
             recording && expandButton.visibility == VISIBLE -> caption.label(context, expanded)
             expanded -> context.getString(R.string.live_ready_hint)

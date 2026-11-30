@@ -17,7 +17,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
+import android.content.res.ColorStateList
 import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.PhoneRecordingService
 import dev.koememo.phone.R
@@ -76,8 +76,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private val captureState by lazy { getSharedPreferences(PhoneCaptureService.STATE, MODE_PRIVATE) }
     private lateinit var recordAction: MaterialButton
     private lateinit var recordStatus: TextView
-    private lateinit var openSaved: MaterialButton
-    private lateinit var liveSwitch: MaterialSwitch
+    private lateinit var openSaved: MenuItem
+    private lateinit var liveSwitch: MaterialButton
     private var importingLiveModel = false
     private var download: WorkInfo? = null
     private val captureListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -213,6 +213,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         }
         if (dir == null) {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (RecordingSyncService.running) pauseSync() else startSync() }
+            syncAction.setIcon(R.drawable.ic_sync_recordings)
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
             toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown.filter { it.hasAudio }.map { it.file }) }
             toolbar.action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
@@ -222,23 +223,30 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             val dock = LiveRecordingDock(this)
             capturePanel = dock
             val capture = dock.controls
-            val actions = LinearLayout(this).apply {
-                orientation = if (resources.configuration.screenWidthDp / resources.configuration.fontScale < 350)
-                    LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
+            val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             capture.addView(actions)
             recordAction = MaterialButton(this).apply {
-                setPaddingRelative(dp(12), 0, dp(12), 0)
-                iconPadding = dp(6)
+                minimumHeight = dp(48)
+                isAllCaps = false
+                backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorTertiary))
+                val ink = MaterialColors.getColor(this, MaterialR.attr.colorOnTertiary)
+                setTextColor(ink)
+                iconTint = ColorStateList.valueOf(ink)
                 setOnClickListener { phoneRecording() }
             }
-            actions.addView(recordAction, if (actions.orientation == LinearLayout.HORIZONTAL)
-                LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
-            liveSwitch = MaterialSwitch(this).apply {
-                text = getString(R.string.live_switch)
-                minimumHeight = dp(48)
-                setPaddingRelative(dp(12), 0, dp(4), 0)
+            actions.addView(recordAction)
+            actions.addView(View(this), LinearLayout.LayoutParams(actions.dp(12), 1, 1f))
+            liveSwitch = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                isCheckable = true
+                contentDescription = getString(R.string.live_switch)
+                tooltipText = contentDescription
+                setIconResource(R.drawable.ic_caption_control)
+                iconSize = dp(24)
+                iconPadding = 0
+                insetTop = 0
+                insetBottom = 0
+                setPadding(0, 0, 0, 0)
+                iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
                 setOnClickListener {
                     if (isChecked && !LiveAsrEngine.installed(this@RecordingLibraryActivity)) {
                         isChecked = false
@@ -247,11 +255,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                     } else captureState.edit().putBoolean(LiveModel.ENABLED, isChecked).apply()
                 }
             }
-            actions.addView(LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(liveSwitch)
-                addView(dock.expandButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-            })
+            actions.addView(liveSwitch, LinearLayout.LayoutParams(actions.dp(48), actions.dp(48)))
+            actions.addView(dock.expandButton, LinearLayout.LayoutParams(actions.dp(48), actions.dp(48)))
             recordStatus = TextView(this).apply {
                 setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
                 setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
@@ -263,11 +268,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                     download = jobs.firstOrNull { !it.state.isFinished } ?: jobs.firstOrNull()
                     renderCapture()
                 }
-            openSaved = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                setText(R.string.open_saved_session)
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setOnClickListener {
-                    val id = captureState.getString(PhoneCaptureService.PLAYABLE_SESSION, null) ?: return@setOnClickListener
+            openSaved = toolbar.action(getString(R.string.open_saved_session)) {
+                captureState.getString(PhoneCaptureService.PLAYABLE_SESSION, null)?.let { id ->
                     val session = File(File(root, PHONE_SOURCE), id)
                     if (session.isDirectory) enterSession(session) else message(getString(R.string.live_audio_missing))
                 }
@@ -306,7 +308,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, dp(8), 0) }
         heading = TextView(this).apply { text = if (dir == null) getString(R.string.sessions) else getString(R.string.clips); textSize = 16f }
         tools.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-        if (dir == null) tools.addView(openSaved)
         if (dir != null) {
             val sort = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 text = orderLabel()
@@ -340,7 +341,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         layout.addView(player)
         capturePanel?.let { card ->
             val inset = card.dp(12)
-            body.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            body.addView(card, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 setMargins(card.dp(16), 0, card.dp(16), inset)
             })
             list.clipToPadding = false
@@ -402,7 +403,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val finishing = active && savedState == PhoneCaptureService.FINISHING_CAPTIONS
         updateCaptureDock()
         recordAction.isEnabled = !saving && !finishing
-        recordAction.setIconResource(if (active) R.drawable.ic_stop_record else R.drawable.ic_mic)
+        recordAction.setIconResource(if (active) R.drawable.ic_stop_record else R.drawable.ic_record_dot)
         recordAction.setText(when {
             saving -> R.string.record_saving
             finishing -> R.string.record_saved
@@ -411,9 +412,13 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         })
         liveSwitch.isEnabled = !active && !importingLiveModel && download?.state?.isFinished != false
         liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveAsrEngine.installed(this)
+        liveSwitch.iconTint = ColorStateList.valueOf(MaterialColors.getColor(liveSwitch, if (liveSwitch.isChecked)
+            MaterialR.attr.colorOnSecondaryContainer else MaterialR.attr.colorOnSurfaceVariant))
+        liveSwitch.backgroundTintList = ColorStateList.valueOf(if (liveSwitch.isChecked)
+            MaterialColors.getColor(liveSwitch, MaterialR.attr.colorSecondaryContainer) else android.graphics.Color.TRANSPARENT)
         capturePanel?.recordingState(liveSwitch.isChecked && !saving && !finishing, active && !saving && !finishing)
         val playable = (!active || finishing) && captureState.contains(PhoneCaptureService.PLAYABLE_SESSION)
-        openSaved.visibility = if (playable) View.VISIBLE else View.GONE
+        openSaved.isVisible = playable
         recordStatus.text = when {
             saving -> ""
             finishing -> getString(R.string.record_finishing_captions)
@@ -432,6 +437,15 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             else -> captureState.getString("status", "").orEmpty()
         }
         recordStatus.visibility = if (recordStatus.text.isEmpty()) View.GONE else View.VISIBLE
+        capturePanel?.let { dock ->
+            val params = dock.layoutParams ?: return@let
+            val width = if (active || recordStatus.visibility == View.VISIBLE)
+                ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            if (params.width != width) {
+                params.width = width
+                dock.layoutParams = params
+            }
+        }
     }
 
     private fun updateCaptureDock() {
@@ -512,6 +526,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private fun renderSync() {
         val running = RecordingSyncService.running
         val pending = syncState.contains(RecordingSyncService.PENDING)
+        syncAction.setIcon(if (running) R.drawable.ic_pause else R.drawable.ic_sync_recordings)
         syncAction.title = when { running -> getString(R.string.sync_pause); pending -> getString(R.string.sync_retry); else -> getString(R.string.sync_watch) }
         pausePending.isVisible = pending && !running
         val saved = syncState.getString("status", "").orEmpty()

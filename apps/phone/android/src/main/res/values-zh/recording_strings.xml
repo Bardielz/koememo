@@ -37,9 +37,9 @@
     <string name="no_received_files">这条录音还没有已同步的音频文件</string>
     <string name="no_motion_samples">这条录音暂无运动或心率数据</string>
     <string name="find_clip">按时间、片段号或文件名查找</string>
-    <string name="empty_library">点「手机录音」开始，或从手表同步录音。</string>
+    <string name="empty_library">点「录音」开始，或从手表同步录音。</string>
     <string name="no_matches">没有匹配的录音</string>
-    <string name="record_phone">手机录音</string>
+    <string name="record_phone">录音</string>
     <string name="stop_save">停止录音</string>
     <string name="stop_notification">停止并保存</string>
     <string name="record_channel">手机录音</string>

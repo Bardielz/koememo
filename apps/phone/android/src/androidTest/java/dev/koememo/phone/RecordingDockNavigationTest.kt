@@ -24,7 +24,7 @@ class RecordingDockNavigationTest {
             lateinit var dock: LiveRecordingDock
             scenario.onActivity { activity ->
                 dock = requireNotNull(findDock(activity.window.decorView))
-                dock.recordingState(true, false)
+                dock.recordingState(true, true)
                 val start = SystemClock.uptimeMillis()
                 fun touch(action: Int, offset: Long, x: Float, y: Float) {
                     val event = MotionEvent.obtain(start, start + offset, action, x, y, 0)
