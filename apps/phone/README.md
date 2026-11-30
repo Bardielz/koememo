@@ -190,4 +190,4 @@ adb -s "$SERIAL" shell dumpsys batterystats dev.watchmemory
 
 ### 手机配色
 
-主要操作和当前选择采用以 PANTONE 19-4052 Classic Blue 为参考的蓝色，浅色页面以 PANTONE 11-4201 Cloud Dancer 为暖白参考。深色页面保留蓝色操作、提高亮度，分别定义按钮、正文、次要文字和容器的前景色。色值是为屏幕可读性选用的 sRGB 近似值。录音库、回听和字幕使用同一组 Material 主题角色，并跟随系统明暗模式。[Classic Blue](https://www.pantone.com/articles/color-of-the-year/color-of-the-year-2020) · [Cloud Dancer](https://www.pantone.com/color-of-the-year/2026)
+录音、导航和内容分组使用不同的视觉角色。录制动作参考 PANTONE 18-1664 Fiery Red，导航和播放使用以 Classic Blue 为参考、按屏幕对比度调整的蓝色。列表、来源筛选和浮层使用中性色，浅色以纸白和浅灰分层，深色以石墨底和灰色表面分层。普通文字按钮使用 14dp 圆角。系统通知的最终配色由系统渲染。[Apple 界面色彩指南](https://developer.apple.com/design/human-interface-guidelines/color) · [Fiery Red](https://www.pantone.com/na/en-us/color-finder/18-1664-tpg) · [Classic Blue](https://www.pantone.com/articles/color-of-the-year/color-of-the-year-2020)

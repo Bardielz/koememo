@@ -2,7 +2,15 @@
     <style name="LibrarySearch" parent="@android:style/Widget.Material.SearchView">
         <item name="android:queryBackground">@android:color/transparent</item>
     </style>
+    <style name="PhoneButton" parent="Widget.Material3.Button">
+        <item name="shapeAppearanceOverlay">@style/PhoneButtonCorners</item>
+    </style>
+    <style name="PhoneButtonCorners" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
     <style name="PhoneTheme" parent="Theme.Material3Expressive.DayNight.NoActionBar">
+        <item name="materialButtonStyle">@style/PhoneButton</item>
         <item name="colorPrimary">@color/koe_primary</item>
         <item name="colorOnPrimary">@color/koe_on_primary</item>
         <item name="colorPrimaryContainer">@color/koe_primary_container</item>
