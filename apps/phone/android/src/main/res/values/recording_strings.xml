@@ -131,6 +131,7 @@
     <string name="live_download_wait">Waiting to download live captions (128 MiB)…</string>
     <string name="live_download_error">Could not prepare live captions. Check your connection and storage, then tap the switch to retry.</string>
     <string name="live_expand">Expand live captions</string>
+    <string name="live_sheet_title">Live captions</string>
     <string name="live_collapse">Collapse live captions</string>
     <string name="live_ready_hint">Start a recording to see live captions here.</string>
     <string name="live_model_choice">Model for the next live recording</string>

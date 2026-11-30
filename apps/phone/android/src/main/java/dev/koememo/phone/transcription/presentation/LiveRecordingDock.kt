@@ -3,10 +3,12 @@ package dev.koememo.phone.transcription.presentation
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -32,6 +34,15 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
         setPaddingRelative(dp(10), dp(6), dp(6), dp(6))
     }
     private val captions = LiveCaptionViewport(context)
+    private val grip = View(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        background = GradientDrawable().apply {
+            cornerRadius = dp(2).toFloat()
+            setColor(MaterialColors.getColor(this@LiveRecordingDock, MaterialR.attr.colorOnSurfaceVariant))
+        }
+        alpha = 0.65f
+        visibility = GONE
+    }
     val expandButton = ImageButton(context).apply {
         val ripple = TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
@@ -53,19 +64,25 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     private var caption = LiveCaption()
     private var downX = 0f
     private var downY = 0f
+    private var gestureCancelled = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
         radius = dp(28).toFloat()
-        cardElevation = dp(4).toFloat()
+        cardElevation = dp(3).toFloat()
         strokeWidth = dp(1)
         strokeColor = ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant), 120)
-        setCardBackgroundColor(ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh), 232))
+        setCardBackgroundColor(ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh), 238))
+        controls.addView(grip, LinearLayout.LayoutParams(dp(32), dp(4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(4)
+        })
         addView(content)
     }
 
     fun recordingState(enabled: Boolean, active: Boolean) {
         expandButton.visibility = if (enabled) VISIBLE else GONE
+        grip.visibility = expandButton.visibility
         val finished = recording && !active
         recording = active
         if (!enabled || finished) collapse()
@@ -94,14 +111,27 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
 
     private fun upward(event: MotionEvent): Boolean {
         val distance = downY - event.y
-        return expandButton.visibility == VISIBLE && distance > slop * 2 && distance > abs(event.x - downX)
+        return !gestureCancelled && expandButton.visibility == VISIBLE &&
+            distance > slop * 2 && distance > 1.4f * abs(event.x - downX)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                gestureCancelled = false
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> gestureCancelled = true
+            MotionEvent.ACTION_MOVE -> {
+                val dx = abs(event.x - downX)
+                if (dx > slop && dx > abs(event.y - downY)) gestureCancelled = true
+            }
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            downX = event.x
-            downY = event.y
-        }
         return (event.actionMasked == MotionEvent.ACTION_MOVE && upward(event)) || super.onInterceptTouchEvent(event)
     }
 
@@ -114,17 +144,25 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     fun expand() {
         if (expanded || expandButton.visibility != VISIBLE || !isAttachedToWindow) return
         val dialog = BottomSheetDialog(context)
+        val animate = ValueAnimator.areAnimatorsEnabled()
+        if (!animate) dialog.window?.setWindowAnimations(R.style.LiveSheetNoMotion)
+        val restoreFocus = expandButton.isFocused
         sheet = dialog
         removeView(content)
         dialog.setContentView(content)
-        expandButton.rotation = 180f
+        content.accessibilityPaneTitle = context.getString(R.string.live_sheet_title)
+        if (animate) expandButton.animate().rotation(180f).setDuration(180).start()
+        else expandButton.rotation = 180f
         expandButton.contentDescription = context.getString(R.string.live_collapse)
         dialog.setOnDismissListener {
+            content.accessibilityPaneTitle = null
             (content.parent as? android.view.ViewGroup)?.removeView(content)
             addView(content)
             sheet = null
+            expandButton.animate().cancel()
             expandButton.rotation = 0f
             expandButton.contentDescription = context.getString(R.string.live_expand)
+            if (restoreFocus && expandButton.visibility == VISIBLE) expandButton.requestFocus()
             render()
         }
         render()
