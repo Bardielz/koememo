@@ -38,10 +38,10 @@ internal data class BrowserRow(val file: File, val title: String, val subtitle: 
 }
 
 internal fun sessionRow(dir: File, subtitle: String, locale: Locale, customName: String? = null,
-    start: LocalDateTime? = startedAt(dir), runId: String? = null): BrowserRow {
+    start: LocalDateTime? = startedAt(dir), runId: String? = null, keywords: List<String> = emptyList()): BrowserRow {
     val title = start?.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(locale)) ?: dir.name
     return BrowserRow(dir, title, subtitle,
-        start?.format(searchDate).orEmpty(), recordedAt = start, customName = customName, runId = runId)
+        (listOfNotNull(start?.format(searchDate)) + keywords).joinToString(" "), recordedAt = start, customName = customName, runId = runId)
 }
 
 internal fun segmentRow(file: File, storedMs: Long, storedAt: String, recordedAt: String?): BrowserRow {

@@ -1,0 +1,12 @@
+<resources>
+    <string name="semantic_query">What do you want to find in this recording?</string>
+    <string name="semantic_search">Search with %1$s</string>
+    <string name="semantic_working">Searching the transcript…</string>
+    <string name="semantic_hit">%1$s  ·  %2$s</string>
+    <string name="semantic_result">%1$d closest passages · %2$s · %3$s</string>
+    <string name="semantic_verify">Checking the source…</string>
+    <string name="semantic_stale_audio">Original audio has changed. Sync again.</string>
+    <string name="semantic_stale_text">The transcript was edited. Search again.</string>
+    <string name="semantic_original">Source audio</string>
+    <string name="semantic_playing">Playing the matching passage</string>
+</resources>

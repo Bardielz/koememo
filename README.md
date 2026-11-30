@@ -237,6 +237,8 @@ docs/                       # 设计、验证方案和变更记录
 
 ## 致谢
 
+手机端自动标题、关键词和摘要借鉴 Google AI Edge Gallery 的任务提示模式。生成使用 Gemma 4 E2B，语义查询使用独立的 EmbeddingGemma 模型。手动命名和校订优先于自动输出，回听从原音的定位信息进入。[AI Edge Gallery](https://github.com/google-ai-edge/gallery) · [Gemma 4 格式](https://gemma.ai/get-started/prompt-formatting/) · [EmbeddingGemma](https://huggingface.co/google/embeddinggemma-300m) · [手机端操作](apps/phone/README.md)
+
 手机录音库的浏览、进入详情和返回交互参考了 [Android Reply](https://github.com/android/compose-samples/tree/main/Reply) 和 [Material Components 的列表与详情示例](https://github.com/material-components/material-components-android/blob/master/docs/adaptive/CanonicalLayouts.md)。
 
 感谢以下项目的作者、模型训练与移植团队，以及公开设备文档和测试资料的维护者。下表标明了各项工作在 KoeMemo 中的用途。随代码、模型和构建产物分发的许可及版权声明仍以各上游和仓库内的 notices 为准。
