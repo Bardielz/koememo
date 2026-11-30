@@ -173,7 +173,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         layout.addView(navigationBar(getString(R.string.transcript), back = true).apply {
             subtitle = if (target.isDirectory) RecordingNames(this@TranscriptActivity).get(target)
                 ?: sessionTitle(target, resources.configuration.locales[0]) else target.name
-            action(getString(R.string.reader_search), true, ::toggleSearch).setIcon(android.R.drawable.ic_menu_search)
+            action(getString(R.string.reader_search), true, ::toggleSearch).setIcon(R.drawable.ic_search_recordings)
             transcribeMenu = action(getString(R.string.improve_transcript)) { onTranscriptionAction() }
             originalCaptions = action(getString(R.string.recorded_wording)) { showRecordedWording() }
             originalCaptions.isVisible = false
@@ -547,6 +547,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (index >= 0) { list.setSelectionFromTop(index, restoreTop); restoreKey = null }
             else if (ready) restoreKey = null
         }
+        list.isVerticalScrollBarEnabled = shown.size < 2
         rail.update(shown.size, list.firstVisiblePosition)
     }
     private fun chooseWindow(lines: List<TranscriptLine>, editing: Boolean) {
@@ -928,7 +929,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val hue = ((speakerId * 137.508 + 84) % 360).toFloat()
         val seed = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.65f, 0.82f))
         val container = MaterialColors.getColorRoles(row.context, seed).accentContainer
-        return androidx.core.graphics.ColorUtils.blendARGB(surface, container, 0.65f)
+        return androidx.core.graphics.ColorUtils.blendARGB(surface, container, 0.40f)
     }
 
     private fun android.text.SpannableStringBuilder.highlight(row: View, from: Int, until: Int, id: Int?) {
