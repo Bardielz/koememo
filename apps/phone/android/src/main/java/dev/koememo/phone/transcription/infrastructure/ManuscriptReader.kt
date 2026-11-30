@@ -65,7 +65,11 @@ internal fun savedCaptions(target: File, session: AudioSession, lines: List<Live
         val first = audio.firstOrNull()
         val wall = first?.clip?.run?.timeAt(first.clip.file.name, first.fromUs / 1000)
         SavedCaption(line, audio, note?.opt("edit") as? String,
-            note?.opt(captionRepairKey(audio)) as? String, speaker, speakerId, wall)
+            note?.opt(captionRepairKey(audio)) as? String, speaker, speakerId, wall, audio.flatMap { slice ->
+                turns[slice.clip].orEmpty().filter { turn ->
+                    turn.end * 1000L > slice.fromUs && turn.start * 1000L < slice.untilUs
+                }.map { it.id }
+            }.distinct())
     }
 }
 

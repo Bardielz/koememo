@@ -1,8 +1,50 @@
 <resources>
+    <style name="LiveSheetNoMotion">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@null</item>
+    </style>
     <style name="LibrarySearch" parent="@android:style/Widget.Material.SearchView">
         <item name="android:queryBackground">@android:color/transparent</item>
     </style>
-    <style name="PhoneTheme" parent="Theme.Material3Expressive.DynamicColors.DayNight.NoActionBar">
+    <style name="PhoneButton" parent="Widget.Material3.Button">
+        <item name="shapeAppearanceOverlay">@style/PhoneButtonCorners</item>
+    </style>
+    <style name="PhoneButtonCorners" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+    <style name="PhoneTheme" parent="Theme.Material3Expressive.DayNight.NoActionBar">
+        <item name="materialButtonStyle">@style/PhoneButton</item>
+        <item name="colorPrimary">@color/koe_primary</item>
+        <item name="colorOnPrimary">@color/koe_on_primary</item>
+        <item name="colorPrimaryContainer">@color/koe_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/koe_on_primary_container</item>
+        <item name="colorSecondary">@color/koe_secondary</item>
+        <item name="colorOnSecondary">@color/koe_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/koe_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/koe_on_secondary_container</item>
+        <item name="colorTertiary">@color/koe_tertiary</item>
+        <item name="colorOnTertiary">@color/koe_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/koe_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/koe_on_tertiary_container</item>
+        <item name="colorSurface">@color/koe_surface</item>
+        <item name="colorOnSurface">@color/koe_on_surface</item>
+        <item name="colorSurfaceVariant">@color/koe_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/koe_on_surface_variant</item>
+        <item name="colorSurfaceContainerLowest">@color/koe_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/koe_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/koe_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/koe_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/koe_surface_container_highest</item>
+        <item name="colorSurfaceBright">@color/koe_surface_bright</item>
+        <item name="colorSurfaceDim">@color/koe_surface_dim</item>
+        <item name="colorOutline">@color/koe_outline</item>
+        <item name="colorOutlineVariant">@color/koe_outline_variant</item>
+        <item name="colorSurfaceInverse">@color/koe_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/koe_inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/koe_inverse_primary</item>
+        <item name="android:colorBackground">@color/koe_surface</item>
+        <item name="colorOnBackground">@color/koe_on_surface</item>
         <item name="android:windowBackground">?attr/colorSurface</item>
         <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
     </style>

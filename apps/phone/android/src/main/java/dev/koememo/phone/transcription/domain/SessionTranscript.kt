@@ -9,7 +9,8 @@ import dev.koememo.sync.RunTimeline
 internal data class MediaRange(val from: Long, val until: Long)
 internal data class CaptionAudio(val clip: SessionClip, val fromUs: Long, val untilUs: Long)
 internal data class SavedCaption(val line: LiveLine, val audio: List<CaptionAudio>, val edited: String?,
-                                 val repair: String?, val speaker: String, val speakerId: Int? = null, val wall: Long? = null) {
+                                 val repair: String?, val speaker: String, val speakerId: Int? = null, val wall: Long? = null,
+                                 val speakerIds: List<Int> = listOfNotNull(speakerId)) {
     val range: MediaRange? get() {
         val first = audio.firstOrNull() ?: return null
         val last = audio.last()
@@ -20,6 +21,17 @@ internal sealed interface ManuscriptRow {
     data class Caption(val value: SavedCaption) : ManuscriptRow
     data class Paragraph(val parts: List<ReadingPart>) : ManuscriptRow
 }
+
+/** Identify speakers in the displayed excerpt; keep multi-voice paragraphs intact when filtering. */
+internal fun ManuscriptRow.speakerIds(): List<Int> = when (this) {
+    is ManuscriptRow.Caption -> value.speakerIds
+    is ManuscriptRow.Paragraph -> parts.flatMap { part ->
+        val words = part.line.displayWords
+        if (words.none { it.speaker != null }) part.line.speakers
+        else words.filter { it.until > part.sourceOffset && it.from < part.sourceOffset + part.text.length }
+            .mapNotNull { it.speaker }
+    }
+}.filter { it > 0 }.distinct()
 
 /** Only align a journal with a unique run and an unbroken sequence of verified local files. */
 internal class CaptionClock(session: AudioSession) {

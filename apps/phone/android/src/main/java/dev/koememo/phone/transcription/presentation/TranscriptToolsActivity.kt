@@ -118,8 +118,6 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out); if (::query.isInitialized) out.putString("query", query.text.toString()); out.putInt("selection", selection); out.putString("pending", pending?.name)
     }
-    override fun onStop() { if (::player.isInitialized) player.suspendUpdates(); super.onStop() }
-    override fun onStart() { super.onStart(); if (::player.isInitialized) player.resumeUpdates() }
     override fun onDestroy() {
         closed = true
         worker?.close()

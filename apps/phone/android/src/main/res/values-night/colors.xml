@@ -1,0 +1,30 @@
+<resources>
+    <color name="koe_primary">#92BFFF</color>
+    <color name="koe_on_primary">#082D54</color>
+    <color name="koe_primary_container">#203449</color>
+    <color name="koe_on_primary_container">#DDEAFE</color>
+    <color name="koe_secondary">#C2C2CA</color>
+    <color name="koe_on_secondary">#25252B</color>
+    <color name="koe_secondary_container">#303035</color>
+    <color name="koe_on_secondary_container">#E9E9ED</color>
+    <color name="koe_tertiary">#FF9094</color>
+    <color name="koe_on_tertiary">#45151B</color>
+    <color name="koe_tertiary_container">#49252A</color>
+    <color name="koe_on_tertiary_container">#FFE3E5</color>
+    <color name="koe_surface">#101012</color>
+    <color name="koe_on_surface">#F5F5F7</color>
+    <color name="koe_surface_variant">#2E2E33</color>
+    <color name="koe_on_surface_variant">#C6C6CE</color>
+    <color name="koe_surface_container_lowest">#08080A</color>
+    <color name="koe_surface_container_low">#19191C</color>
+    <color name="koe_surface_container">#202023</color>
+    <color name="koe_surface_container_high">#28282D</color>
+    <color name="koe_surface_container_highest">#333338</color>
+    <color name="koe_surface_bright">#39393D</color>
+    <color name="koe_surface_dim">#0D0D0F</color>
+    <color name="koe_outline">#9999A2</color>
+    <color name="koe_outline_variant">#424248</color>
+    <color name="koe_inverse_surface">#E7E7EB</color>
+    <color name="koe_inverse_on_surface">#25252A</color>
+    <color name="koe_inverse_primary">#195DA6</color>
+</resources>

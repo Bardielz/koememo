@@ -1,12 +1,16 @@
 package dev.koememo.phone.playback.presentation
 
-import android.content.Context
 import android.media.MediaPlayer
 import android.text.format.DateUtils
+import android.view.Gravity
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.google.android.material.button.MaterialButton
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.domain.AudioPosition
@@ -21,12 +25,17 @@ import dev.koememo.sync.sha256
 import java.io.File
 
 /** One set of transport controls for a recording or a verified excerpt. */
-internal class RecordingPlayer(context: Context) : LinearLayout(context) {
+internal class RecordingPlayer(activity: ComponentActivity) : LinearLayout(activity) {
+    private val lifecycle = activity.lifecycle
+    private val visibleOwner get() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     private val title = TextView(context)
     private val time = TextView(context)
+    private val endTime = TextView(context)
     private val contextLabel = TextView(context)
     private val seek = SeekBar(context).apply { contentDescription = context.getString(R.string.playback_position) }
-    private val toggle = MaterialButton(context)
+    private val toggle = MaterialButton(context, null, com.google.android.material.R.attr.materialIconButtonFilledStyle)
+    private val backward = skipButton(R.string.skip_back_15_short, R.string.skip_back_15, -15000)
+    private val forward = skipButton(R.string.skip_forward_15_short, R.string.skip_forward_15, 15000)
     private var queue = SessionPlayback(emptyList())
     private var index = 0
     private var offset = 0
@@ -40,6 +49,8 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     private var shownWindow: ContextWindow? = null
     private var session = false
     private val total get() = queue.totalMs ?: localDuration.toLong()
+    var onPosition: ((File?, Int) -> Long?)? = null
+    private var updateDelay = 500L
     val currentFile get() = queue.tracks.getOrNull(index)?.file
     val currentOffset get() = if (prepared && !seeking) player?.currentPosition ?: offset else offset
     private val update = object : Runnable {
@@ -47,22 +58,49 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
             val current = player ?: return
             if (!prepared) return
             if (!dragging && !seeking) render(current.currentPosition)
-            if (current.isPlaying && isShown) postDelayed(this, 500)
+            if (current.isPlaying && isShown) postDelayed(this, updateDelay)
         }
     }
 
     init {
+        lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) pauseWhenHidden()
+        })
         orientation = VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(8))
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
-        time.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
-        time.fontFeatureSettings = "tnum"
+        for (label in listOf(time, endTime)) {
+            label.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+            label.fontFeatureSettings = "tnum"
+        }
+        endTime.gravity = Gravity.END
         visibility = View.GONE
-        addView(title); addView(contextLabel); addView(seek)
+        addView(title)
+        addView(contextLabel)
+        addView(seek, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        seek.accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.stateDescription = listOf(time.text, endTime.text).filter { it.isNotEmpty() }.joinToString(" / ")
+            }
+        }
         addView(LinearLayout(context).apply {
-            gravity = android.view.Gravity.CENTER_VERTICAL
             addView(time, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            addView(toggle)
+            addView(endTime, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        })
+        toggle.apply {
+            insetTop = 0
+            insetBottom = 0
+            setPadding(0, 0, 0, 0)
+            iconSize = dp(32)
+            iconPadding = 0
+            cornerRadius = dp(32)
+        }
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            addView(backward)
+            addView(toggle, LayoutParams(dp(64), dp(64)).apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
+            addView(forward)
         })
         toggle.setOnClickListener {
             val current = player
@@ -84,11 +122,28 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
             override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 val ms = fromProgress(value)
-                time.text = timestamp(ms)
+                renderTimes(ms)
                 if (!dragging) move(ms)
             }
         })
     }
+
+    private fun skipButton(shortLabel: Int, description: Int, deltaMs: Int) =
+        MaterialButton(context, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
+            minWidth = dp(48)
+            minHeight = dp(48)
+            setPaddingRelative(dp(12), 0, dp(12), 0)
+            insetTop = 0
+            insetBottom = 0
+            cornerRadius = dp(24)
+            setText(shortLabel)
+            contentDescription = context.getString(description)
+            setOnClickListener {
+                val at = if (ended) offset else currentOffset
+                val elapsed = if (queue.totalMs != null) queue.elapsed(index, at) else at.toLong()
+                move((elapsed + deltaMs).coerceIn(0, total))
+            }
+        }
 
     fun bind(playlist: SessionPlayback, resumeFile: File? = null, resumeMs: Int = 0) {
         release()
@@ -97,7 +152,8 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         session = true
         index = queue.tracks.indexOfFirst { it.file == resumeFile }.coerceAtLeast(0)
         offset = if (currentFile == resumeFile) resumeMs.coerceAtLeast(0) else 0
-        title.text = context.getString(R.string.this_recording)
+        title.visibility = View.GONE
+        localDuration = queue.tracks[index].durationMs?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
         transportLabel(if (offset > 0 || index > 0) R.string.resume_playback else R.string.play_audio)
         toggle.isEnabled = true
         visibility = View.VISIBLE
@@ -106,22 +162,25 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     }
 
     fun play(file: File, startMs: Int = 0, verifiedSpan: PlaybackSpan? = null, label: String = file.name) {
+        if (!visibleOwner) return
         release()
         session = false
         queue = SessionPlayback(listOf(AudioTrack(file, null, verifiedSpan)))
         title.text = label
+        title.visibility = View.VISIBLE
         visibility = View.VISIBLE
         open(0, startMs, true)
     }
 
     fun playFrom(file: File, startMs: Int): Boolean {
         val target = queue.tracks.indexOfFirst { it.file == file }
-        if (!session || target < 0) return false
+        if (!visibleOwner || !session || target < 0) return false
         open(target, startMs, true)
         return true
     }
 
     private fun open(target: Int, startMs: Int, autoplay: Boolean) {
+        if (!visibleOwner) return
         val track = queue.tracks[target]
         closeDecoder()
         ended = false
@@ -129,7 +188,10 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         offset = startMs
         toggle.isEnabled = false
         seek.isEnabled = false
+        backward.isEnabled = false
+        forward.isEnabled = false
         time.text = context.getString(R.string.loading)
+        endTime.text = ""
         val current = MediaPlayer()
         player = current
         track.span?.let { setContext(it, offset) }
@@ -179,6 +241,8 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     private fun configureSeek() {
         seek.max = total.coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
         seek.isEnabled = total > 0
+        backward.isEnabled = seek.isEnabled
+        forward.isEnabled = seek.isEnabled
     }
 
     private fun move(ms: Long) {
@@ -202,14 +266,22 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         update.run()
     }
     private fun transportLabel(label: Int) {
-        toggle.setText(label)
+        toggle.contentDescription = context.getString(label)
         toggle.setIconResource(if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play)
     }
 
-    fun resumeUpdates() {
-        if (prepared && player?.isPlaying == true) { removeCallbacks(update); post(update) }
+    private fun pauseWhenHidden() {
+        if (player == null) return
+        val position = currentOffset
+        val duration = localDuration
+        closeDecoder()
+        localDuration = duration
+        render(position)
+        configureSeek()
+        transportLabel(if (ended) R.string.replay else R.string.resume_playback)
+        toggle.isEnabled = true
     }
-    fun suspendUpdates() { removeCallbacks(update) }
+
     fun pauseForNavigation() {
         val current = player ?: return
         if (!prepared) { val file = currentFile; if (session) bind(queue, file, offset) else release(); return }
@@ -218,9 +290,10 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
 
     private fun render(ms: Int) {
         offset = ms
+        if (!seeking) updateDelay = onPosition?.invoke(currentFile.takeIf { prepared && !ended }, ms)?.coerceIn(40L, 500L) ?: 500L
         val elapsed = if (queue.totalMs != null) queue.elapsed(index, ms).coerceAtMost(total) else ms.toLong()
         seek.progress = if (total > Int.MAX_VALUE) (elapsed.toDouble() / total * seek.max).toInt() else elapsed.toInt()
-        time.text = timestamp(elapsed)
+        renderTimes(elapsed)
         val span = contextSpan ?: return
         val window = span.contextAt(ms)
         if (shownWindow != window) {
@@ -235,19 +308,22 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         shownWindow = span.contextAt(ms)
         contextLabel.text = shownWindow?.description() ?: context.getString(R.string.no_sensor_sample)
     }
-    private fun timestamp(ms: Long): String {
-        val progress = DateUtils.formatElapsedTime(ms / 1000) + " / " + if (total > 0) DateUtils.formatElapsedTime(total / 1000) else "--:--"
-        return if (session && queue.totalMs == null) context.getString(R.string.current_clip_time, progress) else progress
+    private fun renderTimes(ms: Long) {
+        val elapsed = DateUtils.formatElapsedTime(ms / 1000)
+        time.text = if (session && queue.totalMs == null) context.getString(R.string.current_clip_time, elapsed) else elapsed
+        endTime.text = if (total > 0) DateUtils.formatElapsedTime(total / 1000) else "--:--"
     }
 
     private fun showError() {
         closeDecoder()
         time.text = context.getString(R.string.playback_error)
+        endTime.text = ""
         transportLabel(R.string.retry_playback)
         toggle.isEnabled = true
         configureSeek()
     }
     private fun closeDecoder() {
+        onPosition?.invoke(null, 0)
         removeCallbacks(update)
         val old = player
         player = null

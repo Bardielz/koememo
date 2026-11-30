@@ -3,6 +3,7 @@ package dev.koememo.phone
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.content.Intent
+import dev.koememo.phone.transcription.presentation.CaptionRow
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.AtomicFile
@@ -46,6 +47,86 @@ class TranscriptReadingTest {
     private fun views(v: View): Sequence<View> = sequence {
         yield(v)
         if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(views(v.getChildAt(i)))
+    }
+
+    @Test fun mediaClockMovesUnderlineFromFirstToSecondAlignedWord() {
+        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "playback").toFile()
+        val file = File(dir, "clock.aac")
+        val rate = 16000
+        val size = rate * 2 * 4
+        val wav = java.nio.ByteBuffer.allocate(44 + size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(size)
+        file.writeBytes(wav.array())
+        val clip = loadAudioSession(dir).clips.single()
+        val settings = ctx.getSharedPreferences("asr-model", 0)
+        val old = settings.getString("selected", null)
+        val choice = AsrChoice.legacy
+        settings.edit().putString("selected", choice.key).commit()
+        val checkpoint = File(ctx.filesDir, "transcripts/${choice.key}-15s-v1-${clip.hash}.json")
+        val window = JSONObject().put("start_ms", 0).put("end_ms", 4000).put("text", "甲乙")
+            .put("words", JSONArray("[[\"甲\",0,1400],[\"乙\",1600,3600]]"))
+        val windows = JSONArray().put(window)
+        repeat(25) { index ->
+            val ms = 8000 + index * 5000
+            windows.put(JSONObject().put("start_ms", ms).put("end_ms", ms + 500).put("text", "Later $index"))
+        }
+        writeJson(AtomicFile(checkpoint), JSONObject().put("windows", windows))
+        val activity = inst.startActivitySync(Intent(ctx, TranscriptionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("path", dir.path))
+        try {
+            val rootView = activity.window.decorView
+            val observed = mutableSetOf<String>()
+            var started = false
+            val deadline = SystemClock.uptimeMillis() + 8000
+            while (SystemClock.uptimeMillis() < deadline && observed.size < 2) {
+                inst.runOnMainSync {
+                    val list = views(rootView).filterIsInstance<ListView>().single()
+                    val view = list.getChildAt(0) as? CaptionRow ?: return@runOnMainSync
+                    if (!started) { started = true; list.performItemClick(view, 0, 0) }
+                    val text = view.words.text as? android.text.Spanned ?: return@runOnMainSync
+                    text.getSpans(0, text.length, android.text.style.CharacterStyle::class.java)
+                        .filter { it.javaClass.simpleName == "SoundingText" }.forEach {
+                            observed.add(text.subSequence(text.getSpanStart(it), text.getSpanEnd(it)).toString())
+                        }
+                }
+                SystemClock.sleep(60)
+            }
+            assertEquals(listOf("甲", "乙"), observed.toList())
+            inst.runOnMainSync {
+                val rail = views(rootView).filterIsInstance<ParagraphRail>().single()
+                val arguments = android.os.Bundle().apply {
+                    putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 25f)
+                }
+                assertTrue(rail.performAccessibilityAction(android.R.id.accessibilityActionSetProgress, arguments))
+            }
+            fun awaitScroll(atFirst: Boolean) {
+                val until = SystemClock.uptimeMillis() + 1500
+                var first = -1
+                while (SystemClock.uptimeMillis() < until) {
+                    inst.runOnMainSync { first = views(rootView).filterIsInstance<ListView>().single().firstVisiblePosition }
+                    if ((first == 0) == atFirst) return
+                    SystemClock.sleep(20)
+                }
+                fail("Scroll position remained at $first")
+            }
+            awaitScroll(false)
+            inst.runOnMainSync {
+                val resume = views(rootView).filterIsInstance<android.widget.Button>().single {
+                    it.text == ctx.getString(R.string.transcript_return_playback)
+                }
+                assertTrue(resume.isShown)
+                resume.performClick()
+            }
+            awaitScroll(true)
+        } finally {
+            inst.runOnMainSync { activity.finish() }
+            settings.edit().putString("selected", old).commit()
+            checkpoint.delete()
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun onDeviceSentenceBoundariesPreserveAQuotedCrossWindowSentence() {
@@ -146,19 +227,33 @@ class TranscriptReadingTest {
             inst.runOnMainSync {
                 assertEquals(41, list.count)
                 val search = views(root).filterIsInstance<EditText>().single()
+                assertEquals(View.GONE, search.visibility)
+                val toolbar = views(root).filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single()
+                val searchAction = views(toolbar).first { it.contentDescription == ctx.getString(R.string.reader_search) }
+                searchAction.performClick()
+                assertTrue(search.isShown)
+
                 search.setText("Earlier live words")
                 assertEquals(0, list.count)
                 search.setText("Still reading")
                 assertEquals(1, list.count)
                 assertEquals("Still reading this sentence", (list.adapter.getItem(0) as ManuscriptRow.Caption).value.line.text)
-                search.setText("")
+                searchAction.performClick()
+                assertEquals(View.GONE, search.visibility)
+                val legend = views(root).filterIsInstance<dev.koememo.phone.transcription.presentation.reading.SpeakerLegendView>().single()
+                fun selectSpeaker() = views(legend).filterIsInstance<android.widget.RadioButton>().first { it.text.contains("乙") }.performClick()
+                selectSpeaker()
+                assertEquals(20, list.count)
+                assertTrue((0 until list.count).all { ((list.adapter.getItem(it) as ManuscriptRow.Paragraph).parts.first().line.speakers) == listOf(2) })
+                selectSpeaker()
+                assertEquals(41, list.count)
             }
             inst.waitForIdleSync()
             inst.runOnMainSync {
                 fun tint(i: Int): Int {
-                    val text = (list.getChildAt(i) as TextView).text as Spanned
+                    val text = (list.getChildAt(i) as CaptionRow).words.text as Spanned
                     val span = text.getSpans(0, text.length, BackgroundColorSpan::class.java).single()
-                    assertTrue(text.getSpanStart(span) > text.indexOf('\n'))
+                    assertTrue(text.getSpanStart(span) >= 0)
                     return span.backgroundColor
                 }
                 assertNotEquals(tint(0), tint(1))
@@ -172,12 +267,16 @@ class TranscriptReadingTest {
             inst.waitForIdleSync()
             inst.runOnMainSync {
                 assertEquals(19, list.firstVisiblePosition)
-                assertTrue((list.getChildAt(0) as TextView).text.startsWith("乙"))
+                val activeRow = list.getChildAt(0) as CaptionRow
+                assertFalse(activeRow.time.text.contains("乙"))
+                assertTrue(activeRow.contentDescription.contains("乙"))
+                assertEquals(android.graphics.Typeface.SERIF, activeRow.words.typeface)
+                assertTrue(activeRow.words.lineSpacingMultiplier > 1f)
                 val toolbar = views(root).filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().first()
                 toolbar.showOverflowMenu()
             }
-            clickAccessibleText("段落导航位置")
-            clickAccessibleText("右侧")
+            clickAccessibleText(ctx.getString(R.string.reader_rail_side))
+            clickAccessibleText(ctx.getString(R.string.reader_right))
             inst.waitForIdleSync()
             inst.runOnMainSync {
                 val rail = views(root).filterIsInstance<ParagraphRail>().single()
@@ -222,9 +321,9 @@ class TranscriptReadingTest {
                 var checked = false
                 inst.runOnMainSync {
                     val list = views(screen.window.decorView).filterIsInstance<ListView>().single()
-                    val styled = (list.getChildAt(0) as? TextView)?.text as? Spanned ?: return@runOnMainSync
+                    val styled = (list.getChildAt(0) as? CaptionRow)?.words?.text as? Spanned ?: return@runOnMainSync
                     assertEquals(1, list.count)
-                    assertEquals(text, styled.toString().substringAfter('\n'))
+                    assertEquals(text, styled.toString())
                     val colors = styled.getSpans(0, styled.length, BackgroundColorSpan::class.java)
                         .associate { styled.subSequence(styled.getSpanStart(it), styled.getSpanEnd(it)).toString() to it.backgroundColor }
                     assertEquals(setOf("甲说", "乙答。"), colors.keys)
@@ -292,7 +391,7 @@ class TranscriptReadingTest {
             }
             await {
                 views(screen.window.decorView).filterIsInstance<android.widget.Button>()
-                    .any { it.text == ctx.getString(R.string.pause_playback) }
+                    .any { it.contentDescription == ctx.getString(R.string.pause_playback) }
             }
             assertEquals(listOf(gap, tail), journal.read())
         } finally {

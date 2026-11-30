@@ -1,0 +1,4 @@
+<resources>
+    <string name="speaker_legend_all">全部发言人</string>
+    <string name="speaker_legend_rename">重命名%1$s</string>
+</resources>
