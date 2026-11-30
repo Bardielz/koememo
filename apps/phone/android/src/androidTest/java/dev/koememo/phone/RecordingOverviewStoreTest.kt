@@ -89,6 +89,11 @@ class RecordingOverviewStoreTest {
                 names.saveOverview(dir, null, SavedOverview(value, false, "test"))
                 await { list.descendants().filterIsInstance<TextView>().any { it.isShown && it.text == value.summary } }
                 inst.runOnMainSync {
+                    val header = list.getChildAt(0)
+                    val firstParagraph = list.getChildAt(1)
+                    assertEquals(0, list.firstVisiblePosition)
+                    assertTrue("The summary takes its measured height before the first paragraph",
+                        header.height > 0 && firstParagraph.top == header.bottom)
                     val text = list.descendants().filterIsInstance<TextView>()
                         .filter { it.isShown }.map { it.text.toString() }.toList()
                     val summary = text.indexOf(value.summary)
