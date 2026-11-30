@@ -8,7 +8,8 @@ import dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.SharedPreferences
-import android.icu.text.BreakIterator
+import dev.koememo.phone.transcription.domain.PlaybackReading
+import dev.koememo.phone.transcription.domain.ReadingCue
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -117,6 +118,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var list: ListView
     private var manuscript = emptyList<ManuscriptRow>()
     private var shown = emptyList<ManuscriptRow>()
+    private var playbackReading = PlaybackReading(emptyList())
+    private var playingHash = ""
+    private var cue: ReadingCue? = null
+    private var followPlayback = true
+    private lateinit var resumeReading: Button
     private var animate: TranscriptLine? = null
     private val changed: (File?) -> Unit = { file ->
         if (file == null) controls()
@@ -216,9 +222,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 false
             }
         }
-        rail = ParagraphRail(this) { index -> list.setSelectionFromTop(index, 0) }.apply { visibility = View.GONE }
+        rail = ParagraphRail(this) { index -> pauseFollowing(); list.setSelectionFromTop(index, 0) }.apply { visibility = View.GONE }
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
-            override fun onScrollStateChanged(view: AbsListView, state: Int) {}
+            override fun onScrollStateChanged(view: AbsListView, state: Int) {
+                if (state == AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) pauseFollowing()
+            }
             override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
                 val bottom = first > 0 && first + visible == total && !view.canScrollVertically(1)
                 rail.update(total, if (bottom) total - 1 else first)
@@ -228,8 +236,21 @@ abstract class TranscriptActivity : AppCompatActivity() {
             addView(list, LinearLayout.LayoutParams(0, -1, 1f))
         }
         placeRail(readingSettings.getBoolean("rail_right", false))
-        layout.addView(readingArea, LinearLayout.LayoutParams(-1, 0, 1f))
+        val readingFrame = FrameLayout(this).apply { addView(readingArea, FrameLayout.LayoutParams(-1, -1)) }
+        layout.addView(readingFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        resumeReading = Button(this).apply {
+            setText(R.string.transcript_return_playback)
+            visibility = View.GONE
+            setOnClickListener {
+                followPlayback = true
+                visibility = View.GONE
+                cue?.let { followRow(it.row, true) }
+            }
+        }
+        readingFrame.addView(resumeReading, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or
+            android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = readingFrame.dp(8) })
         layout.addView(player)
+        player.onPosition = ::playbackPosition
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = filter()
@@ -444,6 +465,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 is ManuscriptRow.Paragraph -> item.parts.any { it.text.contains(term, true) || it.line.speaker.contains(term, true) }
             }
         }
+        playbackReading = PlaybackReading(shown)
+        cue = player.currentFile?.let { playbackReading.at(it, playingHash, player.currentOffset) }
         adapter.notifyDataSetChanged()
         rail.update(shown.size, list.firstVisiblePosition)
     }
@@ -652,7 +675,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun playVerified(clip: SessionClip, offset: Int) {
         val valid = runCatching { !clip.hashMismatch && clip.file.sha256() == clip.hash }.getOrDefault(false)
         ui {
-            if (valid) player.play(clip.file, offset, clip.span, "这段原话")
+            if (valid) {
+                playingHash = clip.hash
+                followPlayback = true
+                player.play(clip.file, offset, clip.span, "这段原话")
+            }
             else status.text = "原音缺失或校验失败，请重新同步"
         }
     }
@@ -850,6 +877,62 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
     }
 
+    private fun pauseFollowing() {
+        if (player.currentFile != null) {
+            followPlayback = false
+            resumeReading.visibility = View.VISIBLE
+        }
+    }
+
+    private fun followRow(position: Int, jump: Boolean = false) {
+        if (!followPlayback || search.text.isNotEmpty()) return
+        val exploring = getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
+        if (exploring && !jump) return
+        val view = list.getChildAt(position - list.firstVisiblePosition)
+        val label = if (view is CaptionRow) view.words else view as? TextView
+        val layout = label?.layout
+        val start = if (view is CaptionRow) 0 else label?.text?.indexOf('\n')?.plus(1) ?: 0
+        val localY = if (layout == null) 0 else {
+            val index = (start + (cue?.from ?: 0)).coerceIn(0, layout.text.length)
+            (if (view is CaptionRow) label.top else 0) + label.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(index))
+        }
+        if (!jump && view != null && view.top + localY in 0..(list.height - (label?.lineHeight ?: 0))) return
+        val top = list.height / 4 - localY
+        if (jump || exploring || !ValueAnimator.areAnimatorsEnabled() ||
+            position !in list.firstVisiblePosition - 1..list.lastVisiblePosition + 1)
+            list.setSelectionFromTop(position, top)
+        else list.smoothScrollToPositionFromTop(position, top, 180)
+    }
+
+    private fun playbackPosition(file: File?, ms: Int): Long? {
+        val active = file?.let { playbackReading.at(it, playingHash, ms) }
+        val previous = cue
+        if (active != previous) {
+            cue = active
+            for (index in listOfNotNull(previous?.row, active?.row).distinct()) {
+                list.getChildAt(index - list.firstVisiblePosition)?.let { markPlayback(it, index) }
+            }
+            if (active != null) followRow(active.row)
+        }
+        if (file == null) resumeReading.visibility = View.GONE
+        return file?.let { playbackReading.nextChangeMs(it, playingHash, ms) }
+    }
+
+    private class SoundingText(private val color: Int) : android.text.style.CharacterStyle() {
+        override fun updateDrawState(paint: android.text.TextPaint) { paint.color = color; paint.isUnderlineText = true }
+    }
+
+    private fun markPlayback(view: View, position: Int) {
+        val label = if (view is CaptionRow) view.words else view as? TextView ?: return
+        val body = label.text as? android.text.Spannable ?: return
+        body.getSpans(0, body.length, SoundingText::class.java).forEach(body::removeSpan)
+        val active = cue?.takeIf { it.row == position } ?: return
+        val start = if (view is CaptionRow) 0 else body.indexOf('\n') + 1
+        val end = start + minOf(active.until, body.length - start)
+        if (start + active.from < end) body.setSpan(SoundingText(MaterialColors.getColor(label, androidx.appcompat.R.attr.colorPrimary)),
+            start + active.from, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
     private inner class Lines : BaseAdapter() {
         override fun getCount() = shown.size
         override fun getItem(position: Int) = shown[position]
@@ -864,10 +947,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 val seconds = caption.line.start / LiveCaptionSession.RATE
                 val stamp = caption.wall?.let { clock.format(Date(it)) } ?: getString(R.string.caption_timestamp, seconds / 60, seconds % 60)
                 row.time.text = listOf(caption.speaker, stamp).filter { it.isNotBlank() }.joinToString("　")
-                row.words.text = android.text.SpannableStringBuilder(captionText(caption)).apply {
+                row.words.setText(android.text.SpannableStringBuilder(captionText(caption)).apply {
                     if (caption.line.kind == "sentence" || !caption.repair.isNullOrBlank())
                         highlightSentences(row, 0, length, caption.speakerId)
-                }
+                }, TextView.BufferType.SPANNABLE)
+                markPlayback(row, position)
                 return row
             }
             val row = (convertView as? TextView) ?: TextView(this@TranscriptActivity).apply {
@@ -875,7 +959,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 val pad = (12 * resources.displayMetrics.density).toInt()
                 setPadding(pad, pad, pad, pad)
             }
-            (row.tag as? ValueAnimator)?.cancel()
+            row.animate().cancel()
+            row.alpha = 1f
             val paragraph = (item as ManuscriptRow.Paragraph).parts
             val first = paragraph.first().line
             row.setTextColor(MaterialColors.getColor(row, MaterialR.attr.colorOnSurface))
@@ -887,11 +972,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 line.edit == null && line.changes.any { it.accepted && it.automatic }
             }) "　" + getString(R.string.review_auto_badge) else ""
             val body = StringBuilder()
-            var lastStart = 0
             val offsets = mutableListOf<Int>()
             for (part in paragraph) {
-                lastStart = body.length
-                offsets.add(lastStart)
+                offsets.add(body.length)
                 body.append(part.text)
             }
             val styledBody = android.text.SpannableStringBuilder(body).apply {
@@ -909,7 +992,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
             }
             val context = paragraph.mapNotNull { it.line.sensorWindow?.description() }.distinct().joinToString(" · ")
-            fun render(end: Int) = android.text.SpannableStringBuilder(heading).apply {
+            val rendered = android.text.SpannableStringBuilder(heading).apply {
                 setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
                 setSpan(android.text.style.RelativeSizeSpan(0.84f), 0, length, 0)
                 setSpan(speakerHeadingRange, 0, speakerLabel.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -922,26 +1005,22 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     }
                 }
                 append("\n")
-                append(styledBody, 0, end)
+                append(styledBody)
                 if (context.isNotBlank()) {
                     val at = length
                     append("\n").append(context)
                     setSpan(android.text.style.RelativeSizeSpan(0.8f), at, length, 0)
                 }
             }
-            row.text = render(body.length)
+            row.setText(rendered, TextView.BufferType.SPANNABLE)
+            markPlayback(row, position)
             row.contentDescription = row.text.toString()
             val last = paragraph.last()
             if (last.line === animate && visible && ((shown.getOrNull(position + 1) as? ManuscriptRow.Paragraph)?.parts?.firstOrNull()?.line !== last.line)) {
                 animate = null
-                if (ValueAnimator.areAnimatorsEnabled() && !getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
-                    val breaks = BreakIterator.getCharacterInstance().apply { setText(last.text) }
-                    val ends = generateSequence(breaks.first()) { breaks.next().takeUnless { it == BreakIterator.DONE } }.toList()
-                    row.tag = ValueAnimator.ofInt(0, ends.lastIndex).apply {
-                        duration = (ends.lastIndex * 40L).coerceAtMost(2400L)
-                        addUpdateListener { row.text = render(lastStart + ends[it.animatedValue as Int]) }
-                        start()
-                    }
+                if (cue?.row != position && ValueAnimator.areAnimatorsEnabled() && !getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
+                    row.alpha = 0.82f
+                    row.animate().alpha(1f).setDuration(160).start()
                 }
             }
             return row

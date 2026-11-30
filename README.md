@@ -141,7 +141,7 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 录音库按日期分组，默认名称取自开始时间。打开一条录音，在右上菜单点「重命名录音」，可改成「周一项目讨论」等容易记住的名称。名称或日期可配合手机、手表来源一起搜索。手机录音有实时文字时，打开即可点前两句原话回听。返回后保留原先的筛选和浏览位置。
 
-展开实时字幕后可向上回读。收到新识别结果时，回读位置会保留；点「回到实时字幕」即可跟进最新内容。
+展开实时字幕后可向上回读。收到新识别结果时，回读位置会保留；点「回到实时字幕」即可跟进最新内容。文字稿中点原话回听时，下划线跟随音频位置。已对齐的词按词标记，只有时间范围的识别结果按整个可定位的文字单元标记。手动翻阅或拖动段落导航会暂停跟随，点「回到播放位置」即可继续。
 
 在手机文字稿中点模型名，可选 SenseVoice、Fun-ASR-Nano、Qwen3-ASR-0.6B 或 Qwen3-ASR-1.7B。Fun-ASR 与两个 Qwen 模型均可在兼容的骁龙手机上选择 CPU、Adreno GPU 或 Hexagon NPU。每种模型与处理器组合分别保存转写进度和校订。[手机模型与处理器](apps/phone/README.md#选择端侧转写模型)
 
@@ -239,6 +239,7 @@ docs/                       # 设计、验证方案和变更记录
 | --- | --- |
 | 手机端语音识别与模型运行 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 的 Android 绑定、[X-ASR 流式模型](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)及  csukuangfj 的模型转换；[SenseVoice](https://github.com/FunAudioLLM/SenseVoice)、[Fun-ASR / Fun-ASR-Nano](https://github.com/QwenAudio/Fun-ASR)、[FunASR / Paraformer](https://github.com/modelscope/FunASR)、[Qwen3-ASR 与 ForcedAligner](https://github.com/QwenLM/Qwen3-ASR) 的转写及对齐工作；[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) 的 GGUF 运行时、量化及移动后端；[ONNX Runtime](https://github.com/microsoft/onnxruntime) 的端侧推理。各模型的具体适配与权重来源见[手机说明](apps/phone/README.md)。 |
 | 实时字幕阅读 | [LrcView](https://github.com/wangchenyan/lrcview) 的当前行跟随和手动拖动阅读交互。 |
+| 回听时的文字呈现 | [Apple Music 同步歌词](https://support.apple.com/en-us/105076)、[iPhone 语音备忘录文稿](https://support.apple.com/guide/iphone/iph00953a982/ios) 和 [减弱动态效果](https://support.apple.com/guide/iphone/iph0b691d3ed/ios) 的时间定位与阅读交互。 |
 | 发言人、语音区间与音频实验 | [pyannote.audio](https://github.com/pyannote/pyannote-audio) 的发言区间模型，[3D-Speaker](https://github.com/modelscope/3D-Speaker) 的 CAM++、ERes2Net，[FunASR](https://github.com/modelscope/FunASR) 的 FSMN-VAD 与谱聚类，[Silero VAD](https://github.com/snakers4/silero-vad) 的语音概率模型。[RNNoise](https://github.com/xiph/rnnoise) 用于手表降噪对照；[SpeexDSP](https://github.com/xiph/speexdsp)、[WebRTC](https://webrtc.googlesource.com/src/)、[GTCRN](https://github.com/Xiaobin-Rong/gtcrn) 用于嵌入式降噪调研，[miniaudio](https://github.com/mackron/miniaudio) 用于移动音频前端开发。 |
 | 文字理解、校订与检索 | Google 的 [DiarizationLM](https://huggingface.co/google/DiarizationLM-Gemma-4-E4B-v1) 为文本分人校订调研提供了对照。[Gemma](https://ai.google.dev/gemma) 和 [EmbeddingGemma](https://huggingface.co/google/embeddinggemma-300m)，Luigi 的[中文 Meeting Agent](https://huggingface.co/Luigi/gemma-4-E2B-meeting-agent-zh)，以及 ggml-org 发布的转换权重。感谢 Zhiyuan Tang、Dong Wang、Shen Huang、Shidong Shang 公开 [ChFT](https://huggingface.co/datasets/tzyll/ChFT) 和 [ChineseHP](https://github.com/tzyll/ChineseHP)，分别启发了带上下文的局部纠错对，以及从识别文本提取拼音提示的方法。 |
 | 会话热词与文字后处理 | [haoone-app](https://github.com/minghe36/haoone-app) 的术语与常见错词配置、转录后校订和语义拆行流程为本场术语设计提供了参考。 |

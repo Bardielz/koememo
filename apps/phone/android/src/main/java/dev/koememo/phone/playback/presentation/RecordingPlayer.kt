@@ -40,6 +40,8 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     private var shownWindow: ContextWindow? = null
     private var session = false
     private val total get() = queue.totalMs ?: localDuration.toLong()
+    var onPosition: ((File?, Int) -> Long?)? = null
+    private var updateDelay = 500L
     val currentFile get() = queue.tracks.getOrNull(index)?.file
     val currentOffset get() = if (prepared && !seeking) player?.currentPosition ?: offset else offset
     private val update = object : Runnable {
@@ -47,7 +49,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
             val current = player ?: return
             if (!prepared) return
             if (!dragging && !seeking) render(current.currentPosition)
-            if (current.isPlaying && isShown) postDelayed(this, 500)
+            if (current.isPlaying && isShown) postDelayed(this, updateDelay)
         }
     }
 
@@ -218,6 +220,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
 
     private fun render(ms: Int) {
         offset = ms
+        if (!seeking) updateDelay = onPosition?.invoke(currentFile.takeIf { prepared && !ended }, ms)?.coerceIn(40L, 500L) ?: 500L
         val elapsed = if (queue.totalMs != null) queue.elapsed(index, ms).coerceAtMost(total) else ms.toLong()
         seek.progress = if (total > Int.MAX_VALUE) (elapsed.toDouble() / total * seek.max).toInt() else elapsed.toInt()
         time.text = timestamp(elapsed)
@@ -248,6 +251,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         configureSeek()
     }
     private fun closeDecoder() {
+        onPosition?.invoke(null, 0)
         removeCallbacks(update)
         val old = player
         player = null

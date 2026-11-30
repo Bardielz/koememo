@@ -48,6 +48,86 @@ class TranscriptReadingTest {
         if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(views(v.getChildAt(i)))
     }
 
+    @Test fun mediaClockMovesUnderlineFromFirstToSecondAlignedWord() {
+        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "playback").toFile()
+        val file = File(dir, "clock.aac")
+        val rate = 16000
+        val size = rate * 2 * 4
+        val wav = java.nio.ByteBuffer.allocate(44 + size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(size)
+        file.writeBytes(wav.array())
+        val clip = loadAudioSession(dir).clips.single()
+        val settings = ctx.getSharedPreferences("asr-model", 0)
+        val old = settings.getString("selected", null)
+        val choice = AsrChoice.legacy
+        settings.edit().putString("selected", choice.key).commit()
+        val checkpoint = File(ctx.filesDir, "transcripts/${choice.key}-15s-v1-${clip.hash}.json")
+        val window = JSONObject().put("start_ms", 0).put("end_ms", 4000).put("text", "甲乙")
+            .put("words", JSONArray("[[\"甲\",0,1400],[\"乙\",1600,3600]]"))
+        val windows = JSONArray().put(window)
+        repeat(25) { index ->
+            val ms = 8000 + index * 5000
+            windows.put(JSONObject().put("start_ms", ms).put("end_ms", ms + 500).put("text", "Later $index"))
+        }
+        writeJson(AtomicFile(checkpoint), JSONObject().put("windows", windows))
+        val activity = inst.startActivitySync(Intent(ctx, TranscriptionActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("path", dir.path))
+        try {
+            val rootView = activity.window.decorView
+            val observed = mutableSetOf<String>()
+            var started = false
+            val deadline = SystemClock.uptimeMillis() + 8000
+            while (SystemClock.uptimeMillis() < deadline && observed.size < 2) {
+                inst.runOnMainSync {
+                    val list = views(rootView).filterIsInstance<ListView>().single()
+                    val view = list.getChildAt(0) as? TextView ?: return@runOnMainSync
+                    if (!started) { started = true; list.performItemClick(view, 0, 0) }
+                    val text = view.text as? android.text.Spanned ?: return@runOnMainSync
+                    text.getSpans(0, text.length, android.text.style.CharacterStyle::class.java)
+                        .filter { it.javaClass.simpleName == "SoundingText" }.forEach {
+                            observed.add(text.subSequence(text.getSpanStart(it), text.getSpanEnd(it)).toString())
+                        }
+                }
+                SystemClock.sleep(60)
+            }
+            assertEquals(listOf("甲", "乙"), observed.toList())
+            inst.runOnMainSync {
+                val rail = views(rootView).filterIsInstance<ParagraphRail>().single()
+                val arguments = android.os.Bundle().apply {
+                    putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 25f)
+                }
+                assertTrue(rail.performAccessibilityAction(android.R.id.accessibilityActionSetProgress, arguments))
+            }
+            fun awaitScroll(atFirst: Boolean) {
+                val until = SystemClock.uptimeMillis() + 1500
+                var first = -1
+                while (SystemClock.uptimeMillis() < until) {
+                    inst.runOnMainSync { first = views(rootView).filterIsInstance<ListView>().single().firstVisiblePosition }
+                    if ((first == 0) == atFirst) return
+                    SystemClock.sleep(20)
+                }
+                fail("Scroll position remained at $first")
+            }
+            awaitScroll(false)
+            inst.runOnMainSync {
+                val resume = views(rootView).filterIsInstance<android.widget.Button>().single {
+                    it.text == ctx.getString(R.string.transcript_return_playback)
+                }
+                assertTrue(resume.isShown)
+                resume.performClick()
+            }
+            awaitScroll(true)
+        } finally {
+            inst.runOnMainSync { activity.finish() }
+            settings.edit().putString("selected", old).commit()
+            checkpoint.delete()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun onDeviceSentenceBoundariesPreserveAQuotedCrossWindowSentence() {
         val clip = SessionClip(File("window.aac"), "hash", null, null, false)
         val first = TranscriptLine(clip, 0, 15000, "甲".repeat(400), null, listOf(1), "甲", null, null, null)
