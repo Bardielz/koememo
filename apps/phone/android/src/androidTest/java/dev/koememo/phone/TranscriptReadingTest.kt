@@ -268,7 +268,9 @@ class TranscriptReadingTest {
             inst.runOnMainSync {
                 assertEquals(19, list.firstVisiblePosition)
                 val activeRow = list.getChildAt(0) as CaptionRow
-                assertFalse(activeRow.time.text.contains("乙"))
+                assertEquals(View.GONE, activeRow.time.visibility)
+                assertFalse(list.isVerticalScrollBarEnabled)
+                assertTrue(views(root).none { it is android.widget.SeekBar })
                 assertTrue(activeRow.contentDescription.contains("乙"))
                 assertEquals(android.graphics.Typeface.SERIF, activeRow.words.typeface)
                 assertTrue(activeRow.words.lineSpacingMultiplier > 1f)
@@ -285,7 +287,15 @@ class TranscriptReadingTest {
                 assertTrue(reading.getBoolean("rail_right", false))
                 views(root).filterIsInstance<EditText>().first().setText("段落 19 ")
                 assertEquals(1, list.count)
-                assertEquals(View.GONE, views(root).filterIsInstance<ParagraphRail>().single().visibility)
+                val single = views(root).filterIsInstance<ParagraphRail>().single()
+                assertEquals(View.VISIBLE, single.visibility)
+                assertTrue(single.performClick())
+                assertTrue(views(root).filterIsInstance<android.widget.TextView>().any {
+                    it.isShown && it.text.contains(ctx.getString(R.string.rail_excerpt)) && it.text.contains("段落 19")
+                })
+                (activity as androidx.activity.ComponentActivity).onBackPressedDispatcher.onBackPressed()
+                assertFalse(activity.isFinishing)
+                assertFalse(single.dismissPreview())
             }
         } finally {
             inst.runOnMainSync { activity.finish() }
@@ -323,6 +333,7 @@ class TranscriptReadingTest {
                     val list = views(screen.window.decorView).filterIsInstance<ListView>().single()
                     val styled = (list.getChildAt(0) as? CaptionRow)?.words?.text as? Spanned ?: return@runOnMainSync
                     assertEquals(1, list.count)
+                    assertFalse(list.isVerticalScrollBarEnabled)
                     assertEquals(text, styled.toString())
                     val colors = styled.getSpans(0, styled.length, BackgroundColorSpan::class.java)
                         .associate { styled.subSequence(styled.getSpanStart(it), styled.getSpanEnd(it)).toString() to it.backgroundColor }
