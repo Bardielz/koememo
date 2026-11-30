@@ -1,0 +1,4 @@
+<resources>
+    <string name="speaker_legend_all">All speakers</string>
+    <string name="speaker_legend_rename">Rename %1$s</string>
+</resources>
