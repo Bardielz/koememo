@@ -167,7 +167,7 @@ class TranscriptReadingTest {
             inst.runOnMainSync {
                 assertEquals(2, list.count - list.headerViewsCount)
                 val player = views(root).filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
-                assertEquals(source, player.currentFile)
+                assertEquals(source.canonicalFile, player.currentFile?.canonicalFile)
                 val rail = views(root).filterIsInstance<ParagraphRail>().single()
                 assertTrue(rail.performAccessibilityAction(android.R.id.accessibilityActionSetProgress, Bundle().apply {
                     putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 2f)
