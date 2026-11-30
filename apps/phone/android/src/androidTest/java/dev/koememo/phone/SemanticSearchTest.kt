@@ -48,6 +48,72 @@ class SemanticSearchTest {
         }
     }
 
+    @Test fun semanticSearchScreenFindsParaphraseAndPlaysVerifiedOriginal() {
+        val model = TranscriptModel.EMBED1
+        assumeTrue("Requires imported EmbeddingGemma", model.file(ctx).isFile)
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val settings = dev.koememo.phone.settings.infrastructure.PhoneExperiments.prefs(ctx)
+        val wasEnabled = settings.getBoolean("enabled", false)
+        settings.edit().putBoolean("enabled", true).commit()
+        val dir = File(ctx.filesDir, "audio/$scope").apply { mkdirs() }
+        val audio = File(dir, "test.aac")
+        val size = 4 * 32000
+        val pcm = ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
+        pcm.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(16000).putInt(32000).putShort(2).putShort(16)
+            .put("data".toByteArray()).putInt(size).putInt(scope.hashCode())
+        audio.writeBytes(pcm.array())
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(pcm.array()).joinToString("") { "%02x".format(it) }
+        val engine = dev.koememo.phone.transcription.infrastructure.offline.AsrChoice.legacy.key
+        val checkpoint = File(ctx.filesDir, "transcripts/$engine-15s-v1-$digest.json")
+        val words = listOf("钢琴演奏安排在音乐会下半场。", "今晚做菜先把番茄切好，再炒鸡蛋。", "登机前记得检查航站楼。")
+        val windows = org.json.JSONArray()
+        words.forEachIndexed { i, t -> windows.put(org.json.JSONObject().put("text",t).put("start_ms",i*1000).put("end_ms",(i+1)*1000)) }
+        checkpoint.parentFile!!.mkdirs()
+        checkpoint.writeText(org.json.JSONObject().put("complete", true).put("windows", windows).toString())
+        val activity = inst.startActivitySync(android.content.Intent(ctx, TranscriptLabActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("directory", dir.path).putExtra("engine", engine))
+        fun views(v: android.view.View): Sequence<android.view.View> = sequence {
+            yield(v)
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) yieldAll(views(v.getChildAt(i)))
+        }
+        fun awaitAction(action: (List<android.view.View>) -> Boolean) {
+            val end = SystemClock.uptimeMillis() + 15000
+            while (SystemClock.uptimeMillis() < end) {
+                var done = false
+                inst.runOnMainSync { done = action(views(activity.window.decorView).toList()) }
+                if (done) return
+                SystemClock.sleep(40)
+            }
+            fail("Timed out waiting for the semantic search screen")
+        }
+        try {
+            awaitAction { views ->
+                val submit = views.filterIsInstance<android.widget.Button>().firstOrNull {
+                    it.isEnabled && it.text == ctx.getString(R.string.semantic_search, model.title)
+                } ?: return@awaitAction false
+                views.filterIsInstance<android.widget.EditText>().single().setText("晚饭应该怎么做？")
+                submit.performClick()
+            }
+            awaitAction { views ->
+                val passages = views.filterIsInstance<android.widget.Button>().filter { v -> words.any { it in v.text } }
+                if (passages.isEmpty()) return@awaitAction false
+                assertTrue(passages.first().text.contains(words[1]))
+                passages.first().performClick()
+            }
+            awaitAction { views ->
+                val player = views.filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
+                player.currentFile?.canonicalFile == audio.canonicalFile && player.currentOffset >= 1000
+            }
+        } finally {
+            inst.runOnMainSync { activity.finish() }
+            settings.edit().putBoolean("enabled", wasEnabled).commit()
+            TranscriptIndex(ctx).use { it.writableDatabase.delete("document", "session=?", arrayOf(scope)) }
+            checkpoint.delete()
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun installedEmbeddingModelsRetrieveParaphrasedSpeechOnCpu() {
         val installed = listOf(TranscriptModel.EMBED1, TranscriptModel.EMBED2).filter { it.file(ctx).isFile }
         assumeTrue("Requires locally imported EmbeddingGemma weights", installed.isNotEmpty())
