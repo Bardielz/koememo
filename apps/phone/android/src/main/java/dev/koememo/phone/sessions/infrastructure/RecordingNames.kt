@@ -1,12 +1,18 @@
 package dev.koememo.phone.sessions.infrastructure
 
 import android.content.Context
+import dev.koememo.phone.transcription.domain.RecordingOverview
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class SavedOverview(val value: RecordingOverview, val sampled: Boolean, val sourceDigest: String)
 
 /** Names are local to this phone. The source directory remains the recording identity. */
 internal class RecordingNames(context: Context) {
     private val root = File(context.filesDir, "audio")
     private val preferences = context.getSharedPreferences("recording_names", Context.MODE_PRIVATE)
+    val overviews = context.getSharedPreferences("recording_overviews_v1", Context.MODE_PRIVATE)
 
     private fun key(directory: File, run: String?): String {
         val path = if (directory.startsWith(root)) directory.relativeTo(root)
@@ -14,7 +20,26 @@ internal class RecordingNames(context: Context) {
         return if (run == null) path.invariantSeparatorsPath else "${path.invariantSeparatorsPath}#${run}"
     }
 
-    fun get(directory: File, run: String? = null): String? = preferences.getString(key(directory, run), null)
+    fun manualName(directory: File, run: String? = null): String? = preferences.getString(key(directory, run), null)
+
+    fun get(directory: File, run: String? = null): String? =
+        manualName(directory, run) ?: overview(directory, run)?.value?.title
+
+    fun overview(directory: File, run: String?): SavedOverview? {
+        val raw = overviews.getString(key(directory, run), null) ?: return null
+        return runCatching {
+            val record = JSONObject(raw)
+            val tags = record.getJSONArray("keywords")
+            val value = RecordingOverview(record.getString("title"), List(tags.length(), tags::getString), record.getString("summary"))
+            SavedOverview(value, record.getBoolean("sampled"), record.getString("digest"))
+        }.getOrNull()
+    }
+
+    fun saveOverview(directory: File, run: String?, result: SavedOverview) {
+        val record = JSONObject().put("title", result.value.title).put("keywords", JSONArray(result.value.keywords))
+            .put("summary", result.value.summary).put("sampled", result.sampled).put("digest", result.sourceDigest)
+        check(overviews.edit().putString(key(directory, run), record.toString()).commit())
+    }
 
     fun save(directory: File, text: String, run: String? = null) {
         val name = text.trim().takeIf { it.isNotEmpty() }

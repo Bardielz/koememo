@@ -56,6 +56,7 @@ import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import dev.koememo.phone.transcription.infrastructure.CaptionJournal
+import dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker
 import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.importModel
@@ -119,6 +120,13 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var source = SessionSource.ALL
     private val dates by lazy { SessionDates(this) }
     private val recordingNames by lazy { RecordingNames(this) }
+    private var updateOverview: (() -> Unit)? = null
+    private val overviewListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (directory == null) {
+            refreshHandler.removeCallbacks(refreshAfterTransfer)
+            refreshHandler.postDelayed(refreshAfterTransfer, 250)
+        } else updateOverview?.invoke()
+    }
     private var capturePanel: LiveRecordingDock? = null
     private var keyboardShown = false
     private var captionPreview: LiveCaptionPreview? = null
@@ -182,7 +190,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             }
             setRecordingTitle()
             toolbar.action(getString(R.string.rename_recording)) {
-                editRecordingName(recordingNames.get(dir, runId)) { name ->
+                editRecordingName(recordingNames.manualName(dir, runId)) { name ->
                     recordingNames.save(dir, name, runId)
                     setRecordingTitle()
                 }
@@ -209,6 +217,41 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             })
             heading = TextView(this).apply { text = getString(R.string.loading); setPadding(0, dp(6), 0, dp(10)) }
             content.addView(heading)
+            val digest = TextView(this).apply {
+                setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
+                setPaddingRelative(dp(4), dp(6), dp(4), dp(6))
+            }
+            content.addView(digest)
+            updateOverview = {
+                setRecordingTitle()
+                val saved = recordingNames.overview(dir, runId)
+                digest.visibility = if (saved == null) View.GONE else View.VISIBLE
+                if (saved != null) {
+                    val label = getString(if (saved.sampled) R.string.overview_from_excerpts else R.string.overview_from_transcript)
+                    digest.text = android.text.SpannableStringBuilder(saved.value.summary).apply {
+                        val meta = length
+                        append("\n").append(label).append(" · ").append(saved.value.keywords.joinToString(" · "))
+                        setSpan(android.text.style.RelativeSizeSpan(0.84f), meta, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(android.text.style.ForegroundColorSpan(MaterialColors.getColor(digest, MaterialR.attr.colorOnSurfaceVariant)),
+                            meta, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+            }
+            updateOverview?.invoke()
+            toolbar.action(getString(R.string.overview_generate)) {
+                val choice = AsrChoice.from(getSharedPreferences("asr-model", MODE_PRIVATE).getString("selected", null))
+                val job = RecordingOverviewWorker.enqueue(this, dir, choice, runId, automatic = false)
+                if (job == null) message(getString(R.string.overview_needs_model)) else {
+                    WorkManager.getInstance(this).getWorkInfoByIdLiveData(job).observe(this) { info ->
+                        if (info != null) message(when (info.state) {
+                            WorkInfo.State.SUCCEEDED -> ""
+                            WorkInfo.State.FAILED -> info.outputData.getString("error") ?: getString(R.string.overview_insufficient)
+                            WorkInfo.State.CANCELLED -> ""
+                            else -> getString(R.string.overview_generating)
+                        })
+                    }
+                }
+            }
             fun entry(label: Int, iconId: Int, onClick: () -> Unit) = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 setText(label)
                 setIconResource(iconId)
@@ -561,6 +604,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         TranscriptionQueue.reconcile(this)
         player.resumeUpdates()
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
+        recordingNames.overviews.registerOnSharedPreferenceChangeListener(overviewListener)
+        updateOverview?.invoke()
         if (directory == null) {
             if (!returningFromSession && !RecordingSyncService.running && syncState.contains(RecordingSyncService.PENDING))
                 startForegroundService(Intent(this, SyncService::class.java).setAction(RecordingSyncService.RESUME))
@@ -572,6 +617,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         refresh()
     }
     override fun onStop() {
+        recordingNames.overviews.unregisterOnSharedPreferenceChangeListener(overviewListener)
         refreshHandler.removeCallbacks(refreshAfterTransfer)
         refreshPending = false
         playRequest++
