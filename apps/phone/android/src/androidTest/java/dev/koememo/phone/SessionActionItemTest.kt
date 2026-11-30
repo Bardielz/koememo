@@ -134,7 +134,15 @@ class SessionActionItemTest {
             }
             file.appendBytes(byteArrayOf(0))
             waitUi { button(R.string.action_item_play)?.performClick() == true }
-            waitUi { tree(activity.window.decorView).filterIsInstance<TextView>().any { it.text == ctx.getText(R.string.live_audio_missing) } }
+            waitUi {
+                val views = tree(activity.window.decorView)
+                val message = activity.getString(R.string.live_audio_missing)
+                // A TextView with a TextWatcher wraps this message in an editable buffer.
+                views.filterIsInstance<TextView>().any { it.text.toString() == message } &&
+                    tree(views.filterIsInstance<RecordingPlayer>().single()).any {
+                        it.contentDescription?.toString() == activity.getString(R.string.resume_playback)
+                    }
+            }
             val store = ActionItemStore(dir)
             val item = store.list(emptyList()).single()
             assertTrue(item.confirmed)
