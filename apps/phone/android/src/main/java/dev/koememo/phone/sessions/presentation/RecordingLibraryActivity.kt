@@ -213,6 +213,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 setPadding(dp(16), dp(16), dp(16), dp(12))
             }
             layout.addView(ScrollView(this).apply { addView(content) })
+            val digest = RecordingOverviewPanel(this)
+            content.addView(digest)
             player = RecordingPlayer(this)
             content.addView(MaterialCardView(this).apply {
                 radius = dp(22).toFloat()
@@ -222,25 +224,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             })
             heading = TextView(this).apply { text = getString(R.string.loading); setPadding(0, dp(6), 0, dp(10)) }
             content.addView(heading)
-            val digest = TextView(this).apply {
-                setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
-                setPaddingRelative(dp(4), dp(6), dp(4), dp(6))
-            }
-            content.addView(digest)
             updateOverview = {
                 setRecordingTitle()
-                val saved = recordingNames.overview(dir, runId)
-                digest.visibility = if (saved == null) View.GONE else View.VISIBLE
-                if (saved != null) {
-                    val label = getString(if (saved.sampled) R.string.overview_from_excerpts else R.string.overview_from_transcript)
-                    digest.text = android.text.SpannableStringBuilder(saved.value.summary).apply {
-                        val meta = length
-                        append("\n").append(label).append(" · ").append(saved.value.keywords.joinToString(" · "))
-                        setSpan(android.text.style.RelativeSizeSpan(0.84f), meta, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        setSpan(android.text.style.ForegroundColorSpan(MaterialColors.getColor(digest, MaterialR.attr.colorOnSurfaceVariant)),
-                            meta, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                }
+                digest.bind(recordingNames.overview(dir, runId))
             }
             updateOverview?.invoke()
             toolbar.action(getString(R.string.overview_generate)) {

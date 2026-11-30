@@ -1,4 +1,6 @@
 <resources>
+    <string name="overview_heading">整场摘要</string>
+    <string name="overview_recording_details">录音明细</string>
     <string name="overview_generate">生成标题和摘要</string>
     <string name="overview_needs_model">请启用实验功能，在「文字稿实验」中导入 Gemma 4 E2B 原版。</string>
     <string name="overview_needs_text">这次录音还没有可用的定稿文字。</string>
