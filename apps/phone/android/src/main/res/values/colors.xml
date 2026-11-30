@@ -27,20 +27,20 @@
     <color name="koe_inverse_surface">#323630</color>
     <color name="koe_inverse_on_surface">#F2EFE5</color>
     <color name="koe_inverse_primary">#AEC4CE</color>
-    <integer-array name="transcript_speaker_tints">
+    <array name="transcript_speaker_tints">
         <item>#DCE7EA</item>
         <item>#EBDDD1</item>
         <item>#E2E7D6</item>
         <item>#F0DEDC</item>
         <item>#E6E1EA</item>
         <item>#EDE4CE</item>
-    </integer-array>
-    <integer-array name="transcript_speaker_swatches">
+    </array>
+    <array name="transcript_speaker_swatches">
         <item>#637E8C</item>
         <item>#916F59</item>
         <item>#6F7958</item>
         <item>#966766</item>
         <item>#7C7286</item>
         <item>#8B794B</item>
-    </integer-array>
+    </array>
 </resources>

@@ -1,6 +1,7 @@
 package dev.koememo.phone
 
 import android.content.res.Configuration
+import dev.koememo.phone.presentation.phoneColors
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import androidx.core.graphics.ColorUtils
@@ -31,8 +32,8 @@ class PhoneThemeTest {
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurface), surface) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurfaceVariant), surface) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(primary, surface) >= 4.5)
-            val tints = context.resources.getIntArray(R.array.transcript_speaker_tints)
-            val swatches = context.resources.getIntArray(R.array.transcript_speaker_swatches)
+            val tints = context.resources.phoneColors(R.array.transcript_speaker_tints)
+            val swatches = context.resources.phoneColors(R.array.transcript_speaker_swatches)
             assertEquals(tints.size, swatches.size)
             assertEquals(tints.size, tints.distinct().size)
             for (index in tints.indices) {
