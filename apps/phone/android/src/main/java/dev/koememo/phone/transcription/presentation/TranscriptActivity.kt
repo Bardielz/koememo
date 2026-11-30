@@ -278,7 +278,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
         legend = SpeakerLegendView(this)
         layout.addView(legend)
         list = ListView(this).apply {
-            recording?.summary?.let { addHeaderView(it, null, false) }
+            // ListView explicitly measures header rows, even when the header itself is GONE.
+            // A wrapping container measures zero while its optional summary child is hidden.
+            recording?.summary?.let { summary ->
+                addHeaderView(FrameLayout(context).apply { addView(summary) }, null, false)
+            }
             divider = null
             isVerticalScrollBarEnabled = false
             // Initial captions and offline pages arrive asynchronously. Keep a newly opened

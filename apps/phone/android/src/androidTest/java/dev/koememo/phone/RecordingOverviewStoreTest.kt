@@ -81,6 +81,11 @@ class RecordingOverviewStoreTest {
                     list = root.descendants().filterIsInstance<android.widget.ListView>().single()
                     list.count == 49 && root.descendants().filterIsInstance<TextView>().any { it.text.contains("Saved sentence 0.") }
                 }
+                inst.runOnMainSync {
+                    val firstParagraph = list.getChildAt(list.headerViewsCount - list.firstVisiblePosition)
+                    assertTrue("A missing overview leaves no gap before the first paragraph",
+                        firstParagraph.top <= list.paddingTop + 1)
+                }
                 names.saveOverview(dir, null, SavedOverview(value, false, "test"))
                 await { list.descendants().filterIsInstance<TextView>().any { it.isShown && it.text == value.summary } }
                 inst.runOnMainSync {
