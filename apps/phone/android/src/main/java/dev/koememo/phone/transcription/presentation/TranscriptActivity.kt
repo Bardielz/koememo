@@ -488,7 +488,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             pages.values.flatMap { it.processed }, pages.values.flatMap { it.speech })
         rowVoices = manuscript.map { it.speakerIds() }
         speakerEntries = rowVoices.flatten().distinct().sorted().map { id ->
-            SpeakerLegendView.Entry(id, SpeakerStore.display(id, speakerNames), speakerColor(legend, id))
+            SpeakerLegendView.Entry(id, SpeakerStore.display(id, speakerNames), speakerSwatches[(id - 1) % speakerSwatches.size])
         }
         if (ready && speakerEntries.none { it.id == activeSpeaker }) activeSpeaker = null
         bindLegend()
@@ -964,14 +964,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setNeutralButton("恢复识别原文") { _, _ -> save(null) }.setNegativeButton("取消", null).show()
     }
 
-    private fun speakerColor(row: View, speakerId: Int): Int {
-        val surface = MaterialColors.getColor(row, MaterialR.attr.colorSurface)
-
-        val hue = ((speakerId * 137.508 + 84) % 360).toFloat()
-        val seed = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.65f, 0.82f))
-        val container = MaterialColors.getColorRoles(row.context, seed).accentContainer
-        return androidx.core.graphics.ColorUtils.blendARGB(surface, container, 0.65f)
-    }
+    private val speakerTints by lazy { resources.getIntArray(R.array.transcript_speaker_tints) }
+    private val speakerSwatches by lazy { resources.getIntArray(R.array.transcript_speaker_swatches) }
 
     private fun android.text.SpannableStringBuilder.highlight(row: View, from: Int, until: Int, id: Int?) {
         if (id == null || id <= 0) return
@@ -979,7 +973,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         var b = until
         while (a < b && this[a].isWhitespace()) a++
         while (b > a && this[b - 1].isWhitespace()) b--
-        if (a < b) setSpan(android.text.style.BackgroundColorSpan(speakerColor(row, id)), a, b,
+        if (a < b) setSpan(android.text.style.BackgroundColorSpan(speakerTints[(id - 1) % speakerTints.size]), a, b,
             android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 

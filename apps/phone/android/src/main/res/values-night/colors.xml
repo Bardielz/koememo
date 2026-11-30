@@ -1,30 +1,46 @@
 <resources>
-    <color name="koe_primary">#92BFFF</color>
-    <color name="koe_on_primary">#082D54</color>
-    <color name="koe_primary_container">#203449</color>
-    <color name="koe_on_primary_container">#DDEAFE</color>
-    <color name="koe_secondary">#C2C2CA</color>
-    <color name="koe_on_secondary">#25252B</color>
-    <color name="koe_secondary_container">#303035</color>
-    <color name="koe_on_secondary_container">#E9E9ED</color>
-    <color name="koe_tertiary">#FF9094</color>
-    <color name="koe_on_tertiary">#45151B</color>
-    <color name="koe_tertiary_container">#49252A</color>
-    <color name="koe_on_tertiary_container">#FFE3E5</color>
-    <color name="koe_surface">#101012</color>
-    <color name="koe_on_surface">#F5F5F7</color>
-    <color name="koe_surface_variant">#2E2E33</color>
-    <color name="koe_on_surface_variant">#C6C6CE</color>
-    <color name="koe_surface_container_lowest">#08080A</color>
-    <color name="koe_surface_container_low">#19191C</color>
-    <color name="koe_surface_container">#202023</color>
-    <color name="koe_surface_container_high">#28282D</color>
-    <color name="koe_surface_container_highest">#333338</color>
-    <color name="koe_surface_bright">#39393D</color>
-    <color name="koe_surface_dim">#0D0D0F</color>
-    <color name="koe_outline">#9999A2</color>
-    <color name="koe_outline_variant">#424248</color>
-    <color name="koe_inverse_surface">#E7E7EB</color>
-    <color name="koe_inverse_on_surface">#25252A</color>
-    <color name="koe_inverse_primary">#195DA6</color>
+    <color name="koe_primary">#AAC1CD</color>
+    <color name="koe_on_primary">#192E38</color>
+    <color name="koe_primary_container">#283B43</color>
+    <color name="koe_on_primary_container">#DAE7EB</color>
+    <color name="koe_secondary">#D2B9A7</color>
+    <color name="koe_on_secondary">#322921</color>
+    <color name="koe_secondary_container">#3E332B</color>
+    <color name="koe_on_secondary_container">#EFE3D7</color>
+    <color name="koe_tertiary">#E7AAA7</color>
+    <color name="koe_on_tertiary">#422629</color>
+    <color name="koe_tertiary_container">#483234</color>
+    <color name="koe_on_tertiary_container">#F4DEDA</color>
+    <color name="koe_surface">#1B1E1A</color>
+    <color name="koe_on_surface">#F0EEE6</color>
+    <color name="koe_surface_variant">#30342D</color>
+    <color name="koe_on_surface_variant">#C6C8BA</color>
+    <color name="koe_surface_container_lowest">#141713</color>
+    <color name="koe_surface_container_low">#20241F</color>
+    <color name="koe_surface_container">#272B25</color>
+    <color name="koe_surface_container_high">#30342E</color>
+    <color name="koe_surface_container_highest">#383C34</color>
+    <color name="koe_surface_bright">#40453C</color>
+    <color name="koe_surface_dim">#181B17</color>
+    <color name="koe_outline">#92988B</color>
+    <color name="koe_outline_variant">#454B41</color>
+    <color name="koe_inverse_surface">#E8E6DC</color>
+    <color name="koe_inverse_on_surface">#2A2D27</color>
+    <color name="koe_inverse_primary">#405D6B</color>
+    <integer-array name="transcript_speaker_tints">
+        <item>#293C43</item>
+        <item>#40352D</item>
+        <item>#313B2D</item>
+        <item>#443336</item>
+        <item>#38333F</item>
+        <item>#403B2D</item>
+    </integer-array>
+    <integer-array name="transcript_speaker_swatches">
+        <item>#9CB5C0</item>
+        <item>#C5A58E</item>
+        <item>#A5B38F</item>
+        <item>#C79D98</item>
+        <item>#B4A8BF</item>
+        <item>#C2B087</item>
+    </integer-array>
 </resources>
