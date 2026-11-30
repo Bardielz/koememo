@@ -7,11 +7,12 @@ import org.json.JSONObject
 import java.io.File
 
 /** Session and single-file readers share bookmarks, scoped to their own audio. */
-internal class TranscriptBookmarks(context: Context, target: File) {
+internal class TranscriptBookmarks(context: Context, target: File, watchRun: String? = null) {
     private val prefs = context.getSharedPreferences("transcript-bookmarks-v1", Context.MODE_PRIVATE)
     private val file = target.takeIf { it.isFile }?.name
     private val directory = (if (target.isDirectory) target else target.parentFile!!).canonicalFile
         .relativeTo(File(context.filesDir, "audio").canonicalFile).invariantSeparatorsPath
+        .let { path -> if (watchRun == null) path else "$path#run:$watchRun" }
 
     private fun all(): List<ParagraphBookmark> {
         val values = JSONArray(prefs.getString(directory, "[]"))

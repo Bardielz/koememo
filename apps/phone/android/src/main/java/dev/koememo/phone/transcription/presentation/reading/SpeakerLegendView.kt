@@ -27,7 +27,7 @@ internal class SpeakerLegendView(context: Context) : HorizontalScrollView(contex
     private var displayed = emptyList<Entry>()
     private var selectedId: Int? = null
     private var onSelect: (Int?) -> Unit = {}
-    private var onRename: (Int) -> Unit = {}
+    private var onRename: ((Int) -> Unit)? = null
 
     init {
         visibility = GONE
@@ -35,7 +35,7 @@ internal class SpeakerLegendView(context: Context) : HorizontalScrollView(contex
         addView(strip)
     }
 
-    fun bind(entries: List<Entry>, selected: Int?, select: (Int?) -> Unit, rename: (Int) -> Unit) {
+    fun bind(entries: List<Entry>, selected: Int?, select: (Int?) -> Unit, rename: ((Int) -> Unit)?) {
         onSelect = select
         onRename = rename
         selectedId = selected
@@ -87,9 +87,11 @@ internal class SpeakerLegendView(context: Context) : HorizontalScrollView(contex
                 }
                 setCompoundDrawablesRelative(dot, null, null, null)
                 compoundDrawablePadding = dp(6)
-                setOnLongClickListener { onRename(entry.id); true }
-                ViewCompat.replaceAccessibilityAction(this, AccessibilityActionCompat.ACTION_LONG_CLICK,
-                    context.getString(R.string.speaker_legend_rename, entry.name)) { view, _ -> view.performLongClick() }
+                if (onRename != null) {
+                    setOnLongClickListener { onRename?.invoke(entry.id); true }
+                    ViewCompat.replaceAccessibilityAction(this, AccessibilityActionCompat.ACTION_LONG_CLICK,
+                        context.getString(R.string.speaker_legend_rename, entry.name)) { view, _ -> view.performLongClick() }
+                }
             }
             setOnClickListener { onSelect(entry?.id?.takeUnless { it == selectedId }) }
         }

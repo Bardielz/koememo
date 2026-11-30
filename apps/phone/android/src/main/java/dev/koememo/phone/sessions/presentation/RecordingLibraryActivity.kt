@@ -17,7 +17,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.res.ColorStateList
-import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.PhoneRecordingService
 import dev.koememo.phone.R
 import dev.koememo.phone.transcription.presentation.pickTranscriptionBatch
@@ -26,7 +25,6 @@ import dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue
 import dev.koememo.phone.SyncService
 import dev.koememo.phone.TranscriptionActivity
 import dev.koememo.phone.bootstrap.PhoneInference
-import dev.koememo.phone.playback.infrastructure.loadSessionPlayback
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
@@ -38,8 +36,6 @@ import dev.koememo.phone.recording.infrastructure.inputLabel
 import dev.koememo.phone.sessions.infrastructure.watchRecordingListing
 import dev.koememo.phone.sessions.infrastructure.WatchRecordingIndex
 import dev.koememo.phone.sessions.infrastructure.RecordingNames
-import dev.koememo.phone.sessions.infrastructure.alignedSources
-import dev.koememo.phone.sessions.infrastructure.directoryTimeline
 import dev.koememo.phone.sessions.infrastructure.isAudioSegment
 import dev.koememo.phone.sessions.domain.PHONE_SOURCE
 import dev.koememo.phone.sessions.domain.isPhoneSession
@@ -49,25 +45,17 @@ import dev.koememo.phone.settings.presentation.showExperiments
 import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
 import dev.koememo.phone.transcription.application.InferenceCapability
-import dev.koememo.phone.transcription.domain.LiveLine
 import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
-import dev.koememo.phone.transcription.infrastructure.CaptionJournal
-import dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker
 import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.importModel
-import dev.koememo.phone.transcription.presentation.LiveCaptionPreview
 import dev.koememo.phone.transcription.presentation.LiveRecordingDock
-import dev.koememo.sync.ContextWindow
-import dev.koememo.sync.MarkPosition
 import dev.koememo.sync.PlaybackSpan
-import dev.koememo.sync.RunTimeline
 import dev.koememo.sync.TimelineJournal
 import dev.koememo.sync.sha256
 import java.io.File
-import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -77,7 +65,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private val recordingIndex = WatchRecordingIndex()
     private val runId get() = intent.getStringExtra("watchRun")
     private val refreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var waitingForRunAudio = false
     private var refreshPending = false
     private val refreshAfterTransfer = Runnable {
         refreshPending = false
@@ -104,9 +91,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
     private val io = Executors.newSingleThreadExecutor()
     private var directory: File? = null
-    private val overview get() = directory != null && !intent.getBooleanExtra("files", false)
-    private var restoreFile: File? = null
-    private var restoreMs = 0
     private var generation = 0
     private var playRequest = 0
     private var returningFromSession = false
@@ -118,16 +102,14 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var source = SessionSource.ALL
     private val dates by lazy { SessionDates(this) }
     private val recordingNames by lazy { RecordingNames(this) }
-    private var updateOverview: (() -> Unit)? = null
     private val overviewListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         if (directory == null) {
             refreshHandler.removeCallbacks(refreshAfterTransfer)
             refreshHandler.postDelayed(refreshAfterTransfer, 250)
-        } else updateOverview?.invoke()
+        }
     }
     private var capturePanel: LiveRecordingDock? = null
     private var keyboardShown = false
-    private var captionPreview: LiveCaptionPreview? = null
     private var loadedDirectoryStamp: Long? = null
     private var exporting: File? = null
     private var anchorPath: String? = null
@@ -152,7 +134,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             val dir = File(it).canonicalFile
             if (dir == root.canonicalFile || !dir.toPath().startsWith(root.canonicalFile.toPath()) || !dir.isDirectory) { finish(); return }
             directory = dir
-            if (runId == null && !intent.getBooleanExtra("files", false)) {
+            if (!intent.getBooleanExtra("files", false)) {
                 startActivity(recordingReaderIntent(dir).apply {
                     intent.extras?.let { putExtras(it) }
                 })
@@ -161,7 +143,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             }
         }
         RecordingSyncService.libraryChanged.observe(this) {
-            if (!refreshPending && (directory == null || waitingForRunAudio)) {
+            if (!refreshPending) {
                 refreshPending = true
                 refreshHandler.postDelayed(refreshAfterTransfer, 750)
             }
@@ -182,7 +164,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             insets
         }
         val dir = directory
-        val toolbar = navigationBar(if (dir == null) getString(R.string.library) else if (overview) getString(R.string.recording) else getString(R.string.audio_files), dir != null)
+        val toolbar = navigationBar(if (dir == null) getString(R.string.library) else getString(R.string.audio_files), dir != null)
         if (dir == null) {
             toolbar.setContentInsetsRelative(toolbar.dp(16), toolbar.dp(4))
             toolbar.titleMarginStart = 0
@@ -190,77 +172,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         layout.addView(toolbar)
         if (dir != null) {
             val date = intent.getStringExtra("watchRunTitle") ?: sessionTitle(dir, resources.configuration.locales[0])
-            toolbar.subtitle = if (overview) date else recordingNames.get(dir, runId) ?: date
-        }
-        if (overview && dir != null) {
-            fun setRecordingTitle() {
-                toolbar.title = recordingNames.get(dir, runId) ?: intent.getStringExtra("recordingTime")?.let {
-                    getString(R.string.recording_at, it)
-                } ?: getString(if (dir.isPhoneSession())
-                    R.string.phone_recording_title else R.string.watch_recording_title)
-            }
-            setRecordingTitle()
-            toolbar.action(getString(R.string.rename_recording)) {
-                editRecordingName(recordingNames.manualName(dir, runId)) { name ->
-                    recordingNames.save(dir, name, runId)
-                    setRecordingTitle()
-                }
-            }
-            restoreFile = state?.getString("playingFile")?.let(::File)
-            restoreMs = state?.getInt("playingOffset") ?: 0
-            toolbar.action(getString(R.string.audio_files)) {
-                player.pauseForNavigation()
-                startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", dir.path).putExtra("files", true)
-                    .putExtra("watchRun", runId).putExtra("watchRunTitle", intent.getStringExtra("watchRunTitle")))
-            }
-            val content = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(12))
-            }
-            layout.addView(ScrollView(this).apply { addView(content) })
-            val digest = RecordingOverviewPanel(this)
-            content.addView(digest)
-            player = RecordingPlayer(this)
-            content.addView(player)
-            heading = TextView(this).apply { text = getString(R.string.loading); setPadding(0, dp(6), 0, dp(10)) }
-            content.addView(heading)
-            updateOverview = {
-                setRecordingTitle()
-                digest.bind(recordingNames.overview(dir, runId))
-            }
-            updateOverview?.invoke()
-            toolbar.action(getString(R.string.overview_generate)) {
-                val choice = AsrChoice.from(getSharedPreferences("asr-model", MODE_PRIVATE).getString("selected", null))
-                val job = RecordingOverviewWorker.enqueue(this, dir, choice, runId, automatic = false)
-                if (job == null) message(getString(R.string.overview_needs_model)) else {
-                    WorkManager.getInstance(this).getWorkInfoByIdLiveData(job).observe(this) { info ->
-                        if (info != null) message(when (info.state) {
-                            WorkInfo.State.SUCCEEDED -> ""
-                            WorkInfo.State.FAILED -> info.outputData.getString("error") ?: getString(R.string.overview_insufficient)
-                            WorkInfo.State.CANCELLED -> ""
-                            else -> getString(R.string.overview_generating)
-                        })
-                    }
-                }
-            }
-            fun entry(label: Int, iconId: Int, onClick: () -> Unit) = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                setText(label)
-                setIconResource(iconId)
-                iconPadding = dp(16)
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                minimumHeight = dp(52)
-                setOnClickListener { onClick() }
-                content.addView(this)
-            }
-            entry(R.string.watch_full_archive, R.drawable.ic_next) { enterSession(dir) }
-            if (dir.isPhoneSession() && File(dir, CaptionJournal.FILE).isFile) {
-                captionPreview = LiveCaptionPreview(this).also(content::addView)
-            }
-            entry(R.string.dual_timeline, R.drawable.ic_align) { showRecordingAlignment(player, io, ::message) }
-            status = TextView(this).apply { visibility = View.GONE }
-            content.addView(status)
-            setContentView(layout)
-            return
+            toolbar.subtitle = recordingNames.get(dir, runId) ?: date
         }
         if (dir == null) {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (RecordingSyncService.running) pauseSync() else startSync() }
@@ -610,7 +522,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         TranscriptionQueue.reconcile(this)
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         recordingNames.overviews.registerOnSharedPreferenceChangeListener(overviewListener)
-        updateOverview?.invoke()
         if (directory == null) {
             if (!returningFromSession && !RecordingSyncService.running && syncState.contains(RecordingSyncService.PENDING))
                 startForegroundService(Intent(this, SyncService::class.java).setAction(RecordingSyncService.RESUME))
@@ -648,33 +559,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 val selectedRun = runId?.let { id ->
                     recordingIndex.runs(requireNotNull(dir)).firstOrNull { it.id == id }
                         ?: error(getString(R.string.watch_run_missing))
-                }
-                if (overview && dir != null) {
-                    val playlist = loadSessionPlayback(dir, selectedRun)
-                    val preview = if (captionPreview == null) emptyList() else
-                        runCatching { CaptionJournal(dir).preview() }.getOrDefault(emptyList())
-                    val run = if (preview.isEmpty()) null else runCatching { directoryTimeline(dir).singleOrNull() }.getOrNull()
-                    runOnUiThread {
-                        if (request != generation || isFinishing || isDestroyed) return@runOnUiThread
-                        val resume = player.currentFile ?: restoreFile
-                        val ms = if (player.currentFile != null) player.currentOffset else restoreMs
-                        player.bind(playlist, resume, ms)
-                        waitingForRunAudio = selectedRun != null && playlist.tracks.isEmpty()
-                        captionPreview?.bind(preview) { line -> playCaption(dir, run, line) }
-                        intent.getStringExtra("alignedFile")?.let { name ->
-                            val track = playlist.tracks.firstOrNull { it.file.name == name &&
-                                it.span?.hash == intent.getStringExtra("alignedHash") }
-                            if (track == null) message("对应原音缺失或校验失败")
-                            else player.playFrom(track.file, intent.getIntExtra("alignedMs", 0))
-                            intent.removeExtra("alignedFile")
-                        }
-                        restoreFile = null
-                        heading.text = listOf(if (playlist.tracks.isEmpty()) getString(R.string.no_audio_phone) else "", playlist.note)
-                            .filter(String::isNotEmpty).joinToString("\n")
-                        heading.visibility = if (heading.text.isEmpty()) View.GONE else View.VISIBLE
-                        loadedDirectoryStamp = stamp
-                    }
-                    return@execute
                 }
                 var expected = emptyMap<String, String>()
                 var mapped = emptyMap<String, PlaybackSpan>()
@@ -734,7 +618,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread { if (request == generation && !isDestroyed) {
-                    if (overview) heading.text = "读取录音失败" else empty.text = "读取录音失败"
+                    empty.text = "读取录音失败"
                     message(e.localizedMessage.orEmpty())
                 } }
             }
@@ -827,10 +711,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
     private fun enterSession(session: File, row: BrowserRow? = null) {
         returningFromSession = true
-        val destination = if (row?.runId == null) recordingReaderIntent(session)
-            else Intent(this, LibraryActivity::class.java).putExtra("segments", session.path)
-                .putExtra("watchRun", row.runId).putExtra("watchRunTitle", row.title)
-        startActivity(destination.putExtra("recordingTime", row?.recordedAt?.format(dates.time)))
+        startActivity(recordingReaderIntent(session).putExtra("watchRun", row?.runId))
     }
 
     private fun openTranscript(target: File) {
@@ -840,11 +721,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         startActivity(Intent(this, TranscriptionActivity::class.java).putExtra("path", target.path))
     }
 
-    private fun playCaption(dir: File, run: RunTimeline?, line: LiveLine) {
-        val position = run?.let { it.locateFrame(line.start * it.rate / LiveTranscription.RATE) }
-        if (position is MarkPosition.Audio) playVerified(File(dir, position.file), position.offsetMs, null, position.hash)
-        else message(getString(R.string.live_audio_missing))
-    }
     private fun export(file: File) {
         exporting = file
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -860,9 +736,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             val verified = runCatching { audio.sha256() == expected }.getOrDefault(false)
             runOnUiThread {
                 if (isDestroyed || isFinishing || request != playRequest) return@runOnUiThread
-                if (verified && overview) {
-                    if (!player.playFrom(audio, offsetMs)) message(getString(R.string.audio_not_ready))
-                } else if (verified) player.play(audio, offsetMs, span)
+                if (verified) player.play(audio, offsetMs, span)
                 else message(getString(R.string.audio_integrity_error))
             }
         }.start()
@@ -870,10 +744,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
         state.putBoolean("liveSheet", capturePanel?.expanded == true)
-        if (overview && ::player.isInitialized) {
-            state.putString("playingFile", player.currentFile?.path ?: restoreFile?.path)
-            state.putInt("playingOffset", if (player.currentFile != null) player.currentOffset else restoreMs)
-        }
         if (!::list.isInitialized) return
         state.putString("query", search.query.toString())
         state.putBoolean("searchExpanded", searchAction?.isActionViewExpanded == true)

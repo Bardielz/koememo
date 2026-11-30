@@ -43,6 +43,8 @@ import dev.koememo.phone.presentation.navigationBar
 import dev.koememo.phone.sessions.domain.AudioSession
 import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.sessions.infrastructure.RecordingNames
+import dev.koememo.phone.sessions.infrastructure.WatchRecordingIndex
+import dev.koememo.phone.playback.domain.SessionPlayback
 import dev.koememo.phone.sessions.infrastructure.isAudioSegment
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.sessions.presentation.sessionTitle
@@ -117,7 +119,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var transcribeMenu: android.view.MenuItem
     private var restoreKey: String? = null
     private var restoreTop = 0
-    private val bookmarkStore by lazy { TranscriptBookmarks(this, target) }
+    private val watchRun get() = intent.getStringExtra("watchRun")
+    private val watchIndex = WatchRecordingIndex()
+    private var awaitingRunFiles = true
+    private val refreshRun = Runnable { if (visible && awaitingRunFiles) load() }
+    private val bookmarkStore by lazy { TranscriptBookmarks(this, target, watchRun) }
     private var bookmarks = emptyList<ParagraphBookmark>()
     private var bookmarkLocations = emptyMap<String, Int>()
     private var bookmarkedRows: Map<ManuscriptRow, Set<String>> = emptyMap()
@@ -184,7 +190,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         restoreTop = state?.getInt("reading_top") ?: 0
         sessionSpeakers = SessionSpeakers(this, directory)
         if (target.isDirectory && intent.getBooleanExtra("recordingDetail", false)) {
-            recording = RecordingReaderDetails(this, target, { player }, { choice }, io,
+            recording = RecordingReaderDetails(this, target, watchRun, { player }, { choice }, io,
                 { text -> status.text = text }, { file, offset, hash ->
                     io.execute {
                         catalog?.clips?.firstOrNull { it.file == file && it.hash == hash }?.let { playVerified(it, offset) }
@@ -209,8 +215,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             modelAction = action(getString(R.string.transcript_model)) { selectModel() }
             action(getString(R.string.reader_bookmarks)) { showBookmarks() }
             action(getString(R.string.reader_rail_side)) { chooseRailSide() }
-            action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
-            action(getString(R.string.batch_schedule)) {
+            if (watchRun == null) action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
+            if (watchRun == null) action(getString(R.string.batch_schedule)) {
                 MaterialAlertDialogBuilder(this@TranscriptActivity)
                     .setTitle(R.string.batch_schedule)
                     .setSingleChoiceItems(arrayOf(getString(R.string.batch_anytime), getString(R.string.batch_charging)),
@@ -219,7 +225,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                         dialog.dismiss()
                     }.show()
             }
-            if (target.isDirectory && PhoneExperiments.enabled(this@TranscriptActivity) &&
+            if (watchRun == null && target.isDirectory && PhoneExperiments.enabled(this@TranscriptActivity) &&
                 TranscriptModel.entries.any { model ->
                     TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
                 }) action("文字稿实验") {
@@ -227,8 +233,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 startActivity(Intent(this@TranscriptActivity, TranscriptLabActivity::class.java)
                     .putExtra("directory", directory.path).putExtra("engine", choice.key))
             }
-            action(getString(R.string.speaker_menu)) { speakerMenu() }
-            if (PhoneExperiments.enabled(this@TranscriptActivity))
+            if (watchRun == null) action(getString(R.string.speaker_menu)) { speakerMenu() }
+            if (watchRun == null && PhoneExperiments.enabled(this@TranscriptActivity))
                 action(getString(R.string.review_menu)) { reviewMenu() }
         })
         status = TextView(this).apply { setPadding(dp(16), dp(4), dp(16), dp(4)) }
@@ -275,6 +281,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
             }
             setOnItemLongClickListener { _, _, position, _ ->
+                if (watchRun != null) return@setOnItemLongClickListener false
                 val index = position - headerViewsCount
                 when (val item = shown[index]) {
                     is ManuscriptRow.Caption -> if (item.value.line.kind == "sentence" || item.value.repair != null)
@@ -352,7 +359,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         })
         setContentView(layout)
         var lastDone = -1
-        sessionSpeakers.observe().observe(this) { jobs ->
+        if (watchRun == null) sessionSpeakers.observe().observe(this) { jobs ->
             val work = jobs.firstOrNull { !it.state.isFinished }
             speakerRunning = work != null
             val done = work?.progress?.getInt("done", 0) ?: -1
@@ -365,7 +372,13 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (done != lastDone && visible) load()
             lastDone = done
         }
-        observeReview()
+        if (watchRun == null) observeReview()
+        else RecordingSyncService.libraryChanged.observe(this) {
+            if (visible && awaitingRunFiles) {
+                list.removeCallbacks(refreshRun)
+                list.postDelayed(refreshRun, 600)
+            }
+        }
         controls()
     }
     override fun onStart() {
@@ -379,6 +392,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         load()
     }
     override fun onStop() {
+        if (::list.isInitialized) list.removeCallbacks(refreshRun)
         recording?.stop()
         OfflineTranscriptionJob.listeners.remove(changed)
         syncState.unregisterOnSharedPreferenceChangeListener(syncListener)
@@ -516,11 +530,28 @@ abstract class TranscriptActivity : AppCompatActivity() {
 
     private fun load(changedFile: File? = null) {
         val selectedModel = choice
-        val previewCaptions = !ready && captions.isEmpty() && target.isDirectory && changedFile == null
+        val runId = watchRun
+        val previewCaptions = runId == null && !ready && captions.isEmpty() && target.isDirectory && changedFile == null
         io.execute {
             try {
                 val directory = if (target.isDirectory) target else target.parentFile!!
-                val journal: Result<List<LiveLine>>? = if (changedFile == null && target.isDirectory) runCatching {
+                val scope = runId?.let { id -> watchIndex.runs(directory).firstOrNull { it.id == id } }
+                if (runId != null && scope == null) {
+                    catalog = null
+                    ui {
+                        awaitingRunFiles = true
+                        ready = false
+                        pages.clear()
+                        captions = emptyList()
+                        clockRun = null
+                        trackHashes = emptyMap()
+                        recording?.bind(SessionPlayback(emptyList()), emptyList())
+                        rebuild()
+                        controls()
+                    }
+                    return@execute
+                }
+                val journal: Result<List<LiveLine>>? = if (scope == null && changedFile == null && target.isDirectory) runCatching {
                     if (File(target, CaptionJournal.FILE).isFile) CaptionJournal(target).read() else emptyList()
                 } else null
                 val captured = journal?.getOrNull().orEmpty()
@@ -542,14 +573,15 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     val speakers = SpeakerStore(this, directory, sessionSpeakers.method())
                     speakerData = speakers.analysis()
                     speakerNames = speakers.names()
-                    loadAudioSession(directory, target.takeUnless { it == directory }).also { catalog = it }
+                    loadAudioSession(directory, target.takeUnless { it == directory }, scope).also { catalog = it }
                 } else catalog ?: return@execute
                 if (recording != null && changedFile == null) {
                     val audio = sessionPlayback(directory, session)
                     val hashes = session.clips.filterNot { it.hashMismatch }.associate { it.file to it.hash }
                     ui {
                         trackHashes = hashes
-                        recording?.bind(audio, session.clips)
+                        awaitingRunFiles = scope != null && hashes.size < scope.files.size
+                        recording?.bind(audio, session.clips, scope?.wallMs)
                     }
                 }
                 val live = journal?.mapCatching { savedCaptions(target, session, it, speakerData, speakerNames) }
@@ -688,7 +720,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             pauseFollowing()
             filter()
             list.setSelection(0)
-        }, { id -> rename(sessionSpeakers.method(), id) })
+        }, if (watchRun == null) { id -> rename(sessionSpeakers.method(), id) } else null)
     }
 
     private fun readingKey(row: ManuscriptRow): String = when (row) {
@@ -728,6 +760,18 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     private fun controls() {
         val queue = TranscriptionQueue.tasks(this)
+        if (watchRun != null) {
+            action.visibility = View.GONE
+            transcribeMenu.isVisible = false
+            modelAction.isVisible = false
+            status.text = when {
+                !ready -> getString(R.string.watch_run_wait_timeline)
+                pages.isEmpty() -> getString(R.string.reader_wait_audio)
+                manuscript.isEmpty() -> getString(R.string.reader_no_transcript)
+                else -> ""
+            }
+            return
+        }
         val task = queue.firstOrNull { it.covers(target.path) && it.engine == choice.key }
         val mine = task != null
         val admitted = TranscriptionQueue.plan(this, queue)

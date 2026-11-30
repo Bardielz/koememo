@@ -26,6 +26,7 @@ import java.util.concurrent.Executor
 internal class RecordingReaderDetails(
     private val screen: AppCompatActivity,
     private val directory: File,
+    private val watchRun: String?,
     private val player: () -> RecordingPlayer,
     private val choice: () -> AsrChoice,
     private val io: Executor,
@@ -33,7 +34,7 @@ internal class RecordingReaderDetails(
     private val playAt: (File, Int, String) -> Unit,
     state: Bundle?,
 ) {
-    val summary = RecordingOverviewPanel(screen, showDetailsHeading = false).apply {
+    val summary = RecordingOverviewPanel(screen).apply {
         setPaddingRelative(dp(16), dp(8), dp(16), 0)
     }
     private val names = RecordingNames(screen)
@@ -42,18 +43,20 @@ internal class RecordingReaderDetails(
     private var playlist: SessionPlayback? = null
     private var restored = state?.getString("detail_file")?.let(::File)
     private var offset = state?.getInt("detail_offset") ?: 0
+    private var runTime: Long? = null
 
     fun attach(bar: MaterialToolbar) = with(screen) {
         toolbar = bar
         bar.action(getString(R.string.rename_recording)) {
-            editRecordingName(names.manualName(directory)) { name -> names.save(directory, name); refresh() }
+            editRecordingName(names.manualName(directory, watchRun)) { name -> names.save(directory, name, watchRun); refresh() }
         }
         bar.action(getString(R.string.audio_files)) {
             player().pauseForNavigation()
-            startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", directory.path).putExtra("files", true))
+            startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", directory.path).putExtra("files", true)
+                .putExtra("watchRun", watchRun).putExtra("watchRunTitle", toolbar.title?.toString()))
         }
         bar.action(getString(R.string.overview_generate)) {
-            val job = RecordingOverviewWorker.enqueue(this, directory, choice(), automatic = false)
+            val job = RecordingOverviewWorker.enqueue(this, directory, choice(), watchRun, automatic = false)
             if (job == null) message(getString(R.string.overview_needs_model))
             else WorkManager.getInstance(this).getWorkInfoByIdLiveData(job).observe(this) { info ->
                 if (info != null) message(when (info.state) {
@@ -63,9 +66,13 @@ internal class RecordingReaderDetails(
                 })
             }
         }
-        bar.action(getString(R.string.recording_details)) { showRecordingDetails(directory, io) }
+        if (watchRun == null) bar.action(getString(R.string.recording_details)) { showRecordingDetails(directory, io) }
+        else bar.action(getString(R.string.watch_full_archive)) {
+            player().pauseForNavigation()
+            startActivity(recordingReaderIntent(directory))
+        }
         bar.action(getString(R.string.dual_timeline)) { showRecordingAlignment(player(), io, message) }
-        if (!directory.isPhoneSession()) {
+        if (!directory.isPhoneSession() && watchRun == null) {
             bar.action(getString(R.string.session_marks)) { showRecordingMarks(directory, message, playAt) }
             bar.action(getString(R.string.session_motion)) { showRecordingContext(directory, message, playAt) }
         }
@@ -80,12 +87,13 @@ internal class RecordingReaderDetails(
     fun stop() = names.overviews.unregisterOnSharedPreferenceChangeListener(overviewListener)
 
     private fun refresh() {
-        val saved = names.overview(directory, null)
-        val name = names.manualName(directory) ?: saved?.value?.title
-        val date = sessionTitle(directory, screen.resources.configuration.locales[0]).takeUnless { it == directory.name }
-            ?: directory.lastModified().takeIf { it > 0 }?.let {
-                DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, screen.resources.configuration.locales[0]).format(Date(it))
-            }
+        val saved = names.overview(directory, watchRun)
+        val name = names.manualName(directory, watchRun) ?: saved?.value?.title
+        val locale = screen.resources.configuration.locales[0]
+        val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
+        val date = if (watchRun != null) runTime?.let { format.format(Date(it)) }
+            else sessionTitle(directory, locale).takeUnless { it == directory.name }
+                ?: directory.lastModified().takeIf { it > 0 }?.let { format.format(Date(it)) }
         val source = screen.sourceName(directory)
         toolbar.title = name ?: date ?: source
         toolbar.subtitle = when {
@@ -96,7 +104,8 @@ internal class RecordingReaderDetails(
         summary.bind(saved)
     }
 
-    fun bind(audio: SessionPlayback, clips: List<SessionClip>) {
+    fun bind(audio: SessionPlayback, clips: List<SessionClip>, wallMs: Long? = null) {
+        if (runTime != wallMs) { runTime = wallMs; refresh() }
         val transport = player()
         if (playlist?.tracks != audio.tracks) {
             val current = transport.currentFile
