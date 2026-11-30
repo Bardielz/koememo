@@ -127,6 +127,8 @@
 
 ## 实机同步验证
 
+同步通知用系统进度条显示这批清单中已处理的位置，范围涵盖所有日期。查找手表、读取清单或等待重试时显示不定进度。点通知打开录音库，点「暂停同步」可中断传输。录音通知保留系统计时与「停止并保存」；如果实时字幕出现缺口，会提示该时段可用原音补转。字幕恢复后显示新内容。实现参考 [AndroidX Media3 下载通知](https://github.com/androidx/media/blob/8c6678b657ede1e7883fc164ef73ed483c7796c3/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/offline/DownloadNotificationHelper.java) 及 [Simple Voice Recorder 录音通知](https://github.com/SimpleMobileTools/Simple-Voice-Recorder/blob/db0d3e30b7088b9bff5b385c32a22b432673c351/app/src/main/kotlin/com/simplemobiletools/voicerecorder/services/RecorderService.kt)。
+
 若手机提示 `Wearable.API` 不可用，先在 Galaxy Wearable 中完成 Watch5 的配对设置，确认手表显示已连接，再回到 KoeMemo 点击“从手表同步”。国行 Wear OS 配套服务的包名为 `com.google.android.wearable.app.cn`，手机端在清单中声明了对该包的可见性。
 
 使用 debug 包且两端已授权 ADB 时，等手机收到至少三段录音，在仓库根目录运行以下命令。脚本对照两端文件的 SHA-256，并检查手表保存的回执。可用 `--samples` 调整抽查数量。
