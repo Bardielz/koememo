@@ -15,6 +15,48 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ParagraphRailGestureTest {
+    @Test fun aNarrowRailSharesTheEmptyMarginWithoutTakingTheStartOfAWord() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        inst.runOnMainSync {
+            val context = ContextThemeWrapper(inst.targetContext, R.style.PhoneTheme)
+            var jumps = 0
+            val rail = ParagraphRail(context) { jumps++ }
+            val list = android.widget.ListView(context)
+            val row = dev.koememo.phone.transcription.presentation.CaptionRow(context).apply {
+                time.visibility = View.GONE
+                sensorSummary.visibility = View.GONE
+                words.text = "A readable passage begins here"
+            }
+            list.adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = 1
+                override fun getItem(index: Int) = index
+                override fun getItemId(index: Int) = index.toLong()
+                override fun getView(index: Int, recycled: View?, parent: android.view.ViewGroup) = row
+            }
+            val strip = dev.koememo.phone.transcription.presentation.reading.ParagraphRailLayout(context, rail, list)
+            strip.addView(rail, android.widget.LinearLayout.LayoutParams(rail.preferredWidth, -1))
+            strip.addView(list, android.widget.LinearLayout.LayoutParams(0, -1, 1f))
+            val host = FrameLayout(context).apply { addView(strip) }
+            rail.update(1, 0)
+            host.measure(View.MeasureSpec.makeMeasureSpec(650, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(650, View.MeasureSpec.EXACTLY))
+            host.layout(0, 0, 650, 650)
+            assertEquals((24 * context.resources.displayMetrics.density + 0.5f).toInt(), rail.width)
+            val y = row.top + row.words.top + row.words.layout.getLineBaseline(0) - 1f
+            fun tap(x: Float) {
+                val now = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val e = MotionEvent.obtain(now, now + action * 20L, action, x, y, 0)
+                    try { strip.dispatchTouchEvent(e) } finally { e.recycle() }
+                }
+            }
+            tap(list.left + row.words.left + 2f)
+            assertEquals("The first word must go to the reader", 0, jumps)
+            tap(list.left + 2f)
+            assertEquals("The white space next to the dial should activate it", 1, jumps)
+        }
+    }
+
     @Test fun pinchingNarrowsTheParagraphRangeAndTappingShowsSeconds() {
         val inst = InstrumentationRegistry.getInstrumentation()
         inst.runOnMainSync {
