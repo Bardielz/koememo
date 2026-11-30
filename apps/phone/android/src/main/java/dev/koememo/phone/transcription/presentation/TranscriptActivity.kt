@@ -582,7 +582,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (index >= 0) { list.setSelectionFromTop(index, restoreTop); restoreKey = null }
             else if (ready) restoreKey = null
         }
-        list.isVerticalScrollBarEnabled = shown.size < 2
         rail.update(shown.size, list.firstVisiblePosition)
     }
     private fun chooseWindow(lines: List<TranscriptLine>, editing: Boolean) {

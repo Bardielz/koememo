@@ -333,6 +333,7 @@ class TranscriptReadingTest {
                     val list = views(screen.window.decorView).filterIsInstance<ListView>().single()
                     val styled = (list.getChildAt(0) as? CaptionRow)?.words?.text as? Spanned ?: return@runOnMainSync
                     assertEquals(1, list.count)
+                    assertFalse(list.isVerticalScrollBarEnabled)
                     assertEquals(text, styled.toString())
                     val colors = styled.getSpans(0, styled.length, BackgroundColorSpan::class.java)
                         .associate { styled.subSequence(styled.getSpanStart(it), styled.getSpanEnd(it)).toString() to it.backgroundColor }
