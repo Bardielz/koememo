@@ -100,6 +100,10 @@
     <string name="at_source">%1$s · %2$s · %3$s</string>
     <string name="playback_position">Playback position</string>
     <string name="this_recording">This recording</string>
+    <string name="skip_back_15_short">−15 s</string>
+    <string name="skip_forward_15_short">+15 s</string>
+    <string name="skip_back_15">Back 15 seconds</string>
+    <string name="skip_forward_15">Forward 15 seconds</string>
     <string name="play_audio">Play recording</string>
     <string name="resume_playback">Resume</string>
     <string name="pause_playback">Pause</string>
