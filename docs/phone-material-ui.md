@@ -1,5 +1,8 @@
 # 手机录音库的 Material UI 实现对照
 
+手机录音库、回听与文字稿的重绘依据见[界面设计研究](phone-interaction-design.md)。
+
+
 以下以 PR #45 的手机端为基准。手机目前使用 Kotlin、Android Views 和 Material 3 Expressive。Compose 示例用于对照交互及状态归属，现有页面仍用 Views 实现。
 
 | 用户操作 | 开源中的实现 | KoeMemo 中的对应实现 |
