@@ -1,0 +1,6 @@
+<resources>
+    <string name="reader_bookmarks">段落书签</string>
+    <string name="reader_bookmarks_empty">点按段落刻度，在原文摘录中添加书签。</string>
+    <string name="reader_bookmark_missing">原段落目前无法定位。保存时的摘录：%1$s</string>
+    <string name="reader_bookmark_remove">移除书签</string>
+</resources>

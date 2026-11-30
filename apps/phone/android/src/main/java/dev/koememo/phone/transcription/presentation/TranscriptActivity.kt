@@ -11,6 +11,10 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.SharedPreferences
 import dev.koememo.phone.transcription.domain.PlaybackReading
+import dev.koememo.phone.transcription.domain.ParagraphBookmark
+import dev.koememo.phone.transcription.domain.bookmark
+import dev.koememo.phone.transcription.domain.locateBookmarks
+import dev.koememo.phone.transcription.infrastructure.TranscriptBookmarks
 import dev.koememo.phone.transcription.domain.ReadingCue
 import dev.koememo.phone.transcription.domain.speakerIds
 import dev.koememo.phone.transcription.presentation.reading.SpeakerLegendView
@@ -109,6 +113,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var transcribeMenu: android.view.MenuItem
     private var restoreKey: String? = null
     private var restoreTop = 0
+    private val bookmarkStore by lazy { TranscriptBookmarks(this, target) }
+    private var bookmarks = emptyList<ParagraphBookmark>()
+    private var bookmarkLocations = emptyMap<String, Int>()
+    private var bookmarkedRows: Map<ManuscriptRow, Set<String>> = emptyMap()
     private lateinit var modelAction: android.view.MenuItem
     private var choice = AsrChoice.legacy
     private val modelSettings by lazy { getSharedPreferences("asr-model", MODE_PRIVATE) }
@@ -183,6 +191,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             originalCaptions = action(getString(R.string.recorded_wording)) { showRecordedWording() }
             originalCaptions.isVisible = false
             modelAction = action(getString(R.string.transcript_model)) { selectModel() }
+            action(getString(R.string.reader_bookmarks)) { showBookmarks() }
             action(getString(R.string.reader_rail_side)) { chooseRailSide() }
             action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             action(getString(R.string.batch_schedule)) {
@@ -277,6 +286,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             previewText = ::readingPreview
             positionLabel = ::readingPosition
             onPinned = { closeExcerptOnBack.isEnabled = it }
+            isBookmarked = { index -> shown.getOrNull(index) in bookmarkedRows }
+            toggleBookmark = ::toggleParagraphBookmark
         }
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView, state: Int) {
@@ -372,6 +383,82 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshBookmarks() {
+        bookmarks = bookmarkStore.read()
+        bookmarkLocations = locateBookmarks(manuscript, bookmarks)
+        bookmarkedRows = java.util.IdentityHashMap<ManuscriptRow, Set<String>>().apply {
+            for ((key, i) in bookmarkLocations) {
+                val row = manuscript[i]
+                put(row, get(row).orEmpty() + key)
+            }
+        }
+    }
+
+    private fun bookmarkExcerpt(row: ManuscriptRow): String {
+        val text = when (row) {
+            is ManuscriptRow.Caption -> captionText(row.value)
+            is ManuscriptRow.Paragraph -> row.parts.joinToString("") { it.text }
+        }.replace(Regex("\\s+"), " ").trim()
+        val end = text.offsetByCodePoints(0, minOf(72, text.codePointCount(0, text.length)))
+        return text.take(end) + if (end < text.length) "…" else ""
+    }
+
+    private fun toggleParagraphBookmark(index: Int) {
+        val row = shown.getOrNull(index) ?: return
+        val previous = bookmarkedRows[row].orEmpty()
+        if (previous.isEmpty()) bookmarkStore.update(add = row.bookmark(bookmarkExcerpt(row)))
+        else bookmarkStore.update(remove = previous)
+        refreshBookmarks()
+        rail.invalidate()
+    }
+
+    private fun showBookmarks() {
+        refreshBookmarks()
+        val items = bookmarks.sortedBy { bookmarkLocations[it.key] ?: Int.MAX_VALUE }
+        val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.reader_bookmarks)
+            .setNegativeButton(R.string.close, null)
+        if (items.isEmpty()) dialog.setMessage(R.string.reader_bookmarks_empty) else {
+            val labels = items.map { mark ->
+                val row = bookmarkLocations[mark.key]?.let(manuscript::get)
+                if (row == null) getString(R.string.reader_bookmark_missing, mark.excerpt) else bookmarkExcerpt(row)
+            }
+            dialog.setItems(labels.toTypedArray()) { _, index ->
+                val mark = items[index]
+                val row = bookmarkLocations[mark.key]?.let(manuscript::get)
+                if (row == null) {
+                    MaterialAlertDialogBuilder(this).setMessage(getString(R.string.reader_bookmark_missing, mark.excerpt))
+                        .setNegativeButton(R.string.close, null)
+                        .setPositiveButton(R.string.reader_bookmark_remove) { _, _ ->
+                            bookmarkStore.update(remove = setOf(mark.key))
+                            refreshBookmarks()
+                        }.show()
+                } else {
+                    pauseFollowing()
+                    rail.dismissPreview()
+                    if (row !in shown) {
+                        if (activeSpeaker != null && activeSpeaker !in row.speakerIds()) {
+                            activeSpeaker = null
+                            bindLegend()
+                            filter()
+                        }
+                        if (row !in shown && search.text.isNotEmpty()) search.setText("")
+                    }
+                    val position = shown.indexOfFirst { it === row }
+                    if (position >= 0) {
+                        if (search.visibility == View.VISIBLE) {
+                            beforeSearchKey = readingKey(row)
+                            beforeSearchTop = 0
+                            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                                .hideSoftInputFromWindow(search.windowToken, 0)
+                        }
+                        list.setSelectionFromTop(position, 0)
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
     private fun chooseRailSide() {
         MaterialAlertDialogBuilder(this).setTitle(R.string.reader_rail_side)
             .setSingleChoiceItems(arrayOf(getString(R.string.reader_left), getString(R.string.reader_right)), if (readingSettings.getBoolean("rail_right", false)) 1 else 0) { dialog, index ->
@@ -451,6 +538,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val top = list.getChildAt(0)?.top ?: 0
         manuscript = manuscriptRows(clockRun, pages.values.flatMap { it.lines }, captions,
             pages.values.flatMap { it.processed }, pages.values.flatMap { it.speech })
+        refreshBookmarks()
         rowVoices = manuscript.map { it.speakerIds() }
         speakerEntries = rowVoices.flatten().distinct().sorted().map { id ->
             SpeakerLegendView.Entry(id, SpeakerStore.display(id, speakerNames), speakerSwatches[(id - 1) % speakerSwatches.size])
