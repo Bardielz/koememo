@@ -139,7 +139,7 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 手机录音通知从首批音频开始计时。Android 16 及以上会申请状态栏实时通知，展示由系统决定。一加 12 的流体云展开后在标题行显示当前字幕，标准通知的长正文可读最近定稿和当前草稿，点「查看全文」打开本场文字稿；锁屏字幕可在实验设置单独开启。点停止后，录音浮层立即收起。音频保存完就可打开这次会话，最后的实时字幕会继续写入。「文字稿」按时间列出原话，点句子回听对应录音。实时字幕默认使用 X-ASR，导入 GGUF 权重后，可在「实验功能 → 下次实时转写的模型」选用 Qwen3-ASR 或 Fun-ASR-Nano。手机以协商的采样率和声道保存 AAC，字幕支路按需混音和连续重采样。两者边收音边修订当前短句，停顿后定稿。 手机实验设置可为实时字幕和离线转写开启「转写时增强远处人声」，压低低频轰鸣并提升偏轻的讲话。回听使用原录音。通用 ARM64 后端使用 CPU，已适配的芯片可提供加速选项。[Android 流式 SDK](packages/android/streaming-asr/README.md) · [设备适配架构](docs/architecture.md)
 
-录音库按日期分组，默认名称取自开始时间。打开一条录音，在右上菜单点「重命名录音」，可改成「周一项目讨论」等容易记住的名称。名称或日期可配合手机、手表来源一起搜索。手机录音有实时文字时，打开即可点前两句原话回听。返回后保留原先的筛选和浏览位置。
+录音库按日期分组，默认名称取自开始时间。点工具栏的放大镜可按名称或日期搜索，再点「手表」或「手机」可缩小范围。查不到时点「显示全部录音」可清除查询和来源筛选。打开录音，右上菜单的「重命名录音」可将名称改成「周一项目讨论」等容易记住的文字。手机录音有实时文字时，打开即可点前两句原话回听。返回录音库后保留原先的查询、来源和浏览位置。
 
 在手机文字稿中点模型名，可选 SenseVoice、Fun-ASR-Nano、Qwen3-ASR-0.6B 或 Qwen3-ASR-1.7B。Fun-ASR 与两个 Qwen 模型均可在兼容的骁龙手机上选择 CPU、Adreno GPU 或 Hexagon NPU。每种模型与处理器组合分别保存转写进度和校订。[手机模型与处理器](apps/phone/README.md#选择端侧转写模型)
 
@@ -230,6 +230,8 @@ docs/                       # 设计、验证方案和变更记录
 所有后续特性从最新 `origin/master` 创建 `feature/<name>` 分支；修复使用 `fix/<name>`，维护使用 `chore/<name>`。通过 Git 提交、推送分支和 PR 合并到 `master`，不直接在主分支开发。具体步骤见 [贡献指南](CONTRIBUTING.md)。
 
 ## 致谢
+
+手机录音库的浏览、进入详情和返回交互参考了 [Android Reply](https://github.com/android/compose-samples/tree/main/Reply) 和 [Material Components 的列表与详情示例](https://github.com/material-components/material-components-android/blob/master/docs/adaptive/CanonicalLayouts.md)。
 
 感谢以下项目的作者、模型训练与移植团队，以及公开设备文档和测试资料的维护者。下表标明了各项工作在 KoeMemo 中的用途。随代码、模型和构建产物分发的许可及版权声明仍以各上游和仓库内的 notices 为准。
 

@@ -32,7 +32,6 @@ import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
-import dev.koememo.phone.presentation.roundedSurface
 import dev.koememo.phone.recording.infrastructure.RecordingLiveNotification
 import dev.koememo.phone.recording.infrastructure.PhoneCaptureService
 import dev.koememo.phone.recording.infrastructure.PhoneMicrophone
@@ -123,6 +122,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private lateinit var player: RecordingPlayer
     private lateinit var list: ListView
     private lateinit var empty: TextView
+    private var searchAction: MenuItem? = null
+    private var clearFilters: View? = null
     private val adapter = Rows()
 
     override fun onCreate(state: Bundle?) {
@@ -281,15 +282,21 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             setQuery(state?.getString("query").orEmpty(), false)
         }
         if (dir == null) {
-            search.background = search.roundedSurface(MaterialR.attr.colorSurfaceContainerHigh, 28)
-            layout.addView(search, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(search.dp(16), search.dp(4), search.dp(16), search.dp(2))
-            })
+            searchAction = librarySearchAction(toolbar, search, syncAction,
+                state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty())
             val filters = sourceFilters(source) { selected ->
                 source = selected
                 if (::list.isInitialized) filter(reset = true)
             }
             layout.addView(filters)
+            clearFilters = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.clear_recording_filters)
+                visibility = View.GONE
+                setOnClickListener {
+                    searchAction?.collapseActionView()
+                    filters.check(filters.findViewWithTag<View>(SessionSource.ALL).id)
+                }
+            }
         } else layout.addView(search)
         status = TextView(this).apply {
             setPadding(dp(16), dp(4), dp(16), dp(4))
@@ -320,8 +327,14 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             if (dir == null) divider = null
         }
         empty = TextView(this).apply { gravity = Gravity.CENTER; text = getString(R.string.loading) }
-        val body = FrameLayout(this).apply { addView(list); addView(empty) }
-        list.emptyView = empty
+        val emptyState = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(empty)
+            clearFilters?.let { addView(it) }
+        }
+        val body = FrameLayout(this).apply { addView(list); addView(emptyState) }
+        list.emptyView = emptyState
         layout.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         player = RecordingPlayer(this)
         layout.addView(player)
@@ -627,6 +640,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             source != SessionSource.ALL -> getString(R.string.source_no_matches)
             else -> getString(R.string.empty_library)
         }
+        clearFilters?.visibility = if (term.isNotEmpty() || source != SessionSource.ALL) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
         val index = shown.indexOfFirst { it.file.path == pos }
         if (index >= 0) list.setSelectionFromTop(index, top) else if (reset) list.setSelection(0)
@@ -828,6 +842,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         }
         if (!::list.isInitialized) return
         state.putString("query", search.query.toString())
+        state.putBoolean("searchExpanded", searchAction?.isActionViewExpanded == true)
         state.putString("source", source.name)
         state.putString("anchor", shown.getOrNull(list.firstVisiblePosition)?.file?.path ?: anchorPath)
         state.putInt("top", list.getChildAt(0)?.top ?: anchorTop)

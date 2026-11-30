@@ -26,6 +26,7 @@
     <string name="num_rows">%1$s  ·  %2$d</string>
     <string name="loading">正在读取录音…</string>
     <string name="find_session">搜索录音名称或日期</string>
+    <string name="clear_recording_filters">显示全部录音</string>
     <string name="recording_at">%1$s 的录音</string>
     <string name="phone_recording_title">手机录音</string>
     <string name="watch_recording_title">手表录音</string>

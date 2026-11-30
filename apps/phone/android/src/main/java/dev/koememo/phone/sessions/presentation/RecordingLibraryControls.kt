@@ -3,7 +3,13 @@ package dev.koememo.phone.sessions.presentation
 import android.app.Activity
 import android.content.Context
 import android.view.View
+import android.view.MenuItem
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.SearchView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -11,6 +17,44 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
+
+internal fun AppCompatActivity.librarySearchAction(
+    toolbar: MaterialToolbar, search: SearchView, sync: MenuItem, restoreExpanded: Boolean,
+): MenuItem {
+    val container = FrameLayout(this).apply { addView(search) }
+    val action = toolbar.menu.add(0, View.generateViewId(), 0, R.string.find_session).apply {
+        setIcon(R.drawable.ic_search_recordings)
+        actionView = container
+        setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
+    }
+    val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { action.collapseActionView() }
+    }
+    onBackPressedDispatcher.addCallback(this, back)
+    var restoring = restoreExpanded
+    action.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+        override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+            back.isEnabled = true
+            sync.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+            if (!restoring) search.post {
+                if (item.isActionViewExpanded && search.requestFocus()) {
+                    getSystemService(InputMethodManager::class.java).showSoftInput(search.findFocus(), InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+            return true
+        }
+        override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+            back.isEnabled = false
+            sync.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            search.clearFocus()
+            search.setQuery("", false)
+            return true
+        }
+    })
+    if (restoreExpanded) action.expandActionView()
+    restoring = false
+    return action
+}
 
 internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSource) -> Unit) = ChipGroup(this).apply {
     isSingleSelection = true
