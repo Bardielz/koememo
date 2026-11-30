@@ -26,6 +26,7 @@ class PhoneThemeTest {
             val primary = color(androidx.appcompat.R.attr.colorPrimary)
             assertEquals(context.getColor(R.color.koe_primary), primary)
             val surface = color(MaterialR.attr.colorSurface)
+            assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnTertiary), color(MaterialR.attr.colorTertiary)) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnPrimary), primary) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurface), surface) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurfaceVariant), surface) >= 4.5)
