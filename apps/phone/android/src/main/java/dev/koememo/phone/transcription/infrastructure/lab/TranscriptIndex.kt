@@ -17,7 +17,8 @@ internal class TranscriptIndex(context: Context) : SQLiteOpenHelper(context, "tr
     }
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = error("不支持的索引版本")
     fun build(session: String, engine: String, model: TranscriptModel, lines: List<TranscriptLine>,
-              encode: (String) -> ByteArray, progress: (Int) -> Unit, backend: TranscriptBackend = TranscriptBackend.CPU) {
+              encode: (String) -> ByteArray, progress: (Int) -> Unit, backend: TranscriptBackend = TranscriptBackend.CPU,
+              sourceKey: (TranscriptLine) -> String = { it.clip.file.name }) {
         require(model.embedding)
         val db = writableDatabase
         val modelSpace = space(model, backend)
@@ -29,7 +30,8 @@ internal class TranscriptIndex(context: Context) : SQLiteOpenHelper(context, "tr
             db.execSQL("DELETE FROM seen")
             lines.forEachIndexed { index, line ->
                 if (!line.clip.hashMismatch && line.text.isNotBlank()) {
-                    val key = scope + arrayOf(line.clip.file.name, line.start.toString())
+                    val source = sourceKey(line)
+                    val key = scope + arrayOf(source, line.start.toString())
                     val digest = stableDigest(line.text)
                     val fresh = db.rawQuery("""SELECT 1 FROM document WHERE session=? AND engine=? AND model=? AND file=?
                         AND start_ms=? AND sha=? AND end_ms=? AND text_sha=?""", key + arrayOf(line.clip.hash, line.end.toString(), digest)).use { it.moveToFirst() }
@@ -38,11 +40,11 @@ internal class TranscriptIndex(context: Context) : SQLiteOpenHelper(context, "tr
                         embeddingVector(vector)
                         db.insertOrThrowReplacing(ContentValues().apply {
                             put("session", session); put("engine", engine); put("model", modelSpace)
-                            put("file", line.clip.file.name); put("sha", line.clip.hash)
+                            put("file", source); put("sha", line.clip.hash)
                             put("start_ms", line.start); put("end_ms", line.end); put("text_sha", digest); put("vector", vector)
                         })
                     }
-                    db.execSQL("INSERT INTO seen VALUES(?,?)", arrayOf(line.clip.file.name, line.start))
+                    db.execSQL("INSERT INTO seen VALUES(?,?)", arrayOf(source, line.start))
                 }
                 progress(index + 1)
             }
@@ -56,10 +58,11 @@ internal class TranscriptIndex(context: Context) : SQLiteOpenHelper(context, "tr
 
     /** Existing rows carry both audio and text fingerprints. Resolve them against current text. */
     fun search(session: String, engine: String, model: TranscriptModel, backend: TranscriptBackend,
-               lines: List<TranscriptLine>, query: String, encode: (String) -> ByteArray, limit: Int = 5): List<TranscriptHit> {
+               lines: List<TranscriptLine>, query: String, encode: (String) -> ByteArray, limit: Int = 5,
+               sourceKey: (TranscriptLine) -> String = { it.clip.file.name }): List<TranscriptHit> {
         require(model.embedding && limit in 1..50)
         if (query.isBlank() || lines.isEmpty()) return emptyList()
-        val current = lines.filterNot { it.clip.hashMismatch }.associateBy { it.clip.file.name to it.start }
+        val current = lines.filterNot { it.clip.hashMismatch }.associateBy { sourceKey(it) to it.start }
         val vector = embeddingVector(encode("task: search result | query: " + query.trim()))
         val rank = compareByDescending<TranscriptHit> { it.score }.thenBy { it.line.clip.file.name }.thenBy { it.line.start }
         val best = java.util.PriorityQueue(rank.reversed())

@@ -48,14 +48,17 @@ class SemanticSearchTest {
         }
     }
 
-    @Test fun semanticSearchScreenFindsParaphraseAndPlaysVerifiedOriginal() {
+    @Test fun semanticSearchScreenFindsParaphraseAndPlaysVerifiedOriginal() = exerciseSearchScreen(false)
+    @Test fun correctedLiveOnlySentenceIsSearchableAndPlayableWithoutAnOfflineCheckpoint() = exerciseSearchScreen(true)
+
+    private fun exerciseSearchScreen(live: Boolean) {
         val model = TranscriptModel.EMBED1
         assumeTrue("Requires imported EmbeddingGemma", model.file(ctx).isFile)
         val inst = InstrumentationRegistry.getInstrumentation()
         val settings = dev.koememo.phone.settings.infrastructure.PhoneExperiments.prefs(ctx)
         val wasEnabled = settings.getBoolean("enabled", false)
         settings.edit().putBoolean("enabled", true).commit()
-        val dir = File(ctx.filesDir, "audio/$scope").apply { mkdirs() }
+        val dir = File(ctx.filesDir, if (live) "audio/phone-local/$scope" else "audio/$scope").apply { mkdirs() }
         val audio = File(dir, "test.aac")
         val size = 4 * 32000
         val pcm = ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
@@ -70,7 +73,28 @@ class SemanticSearchTest {
         val windows = org.json.JSONArray()
         words.forEachIndexed { i, t -> windows.put(org.json.JSONObject().put("text",t).put("start_ms",i*1000).put("end_ms",(i+1)*1000)) }
         checkpoint.parentFile!!.mkdirs()
-        checkpoint.writeText(org.json.JSONObject().put("complete", true).put("windows", windows).toString())
+        val savedWindows = org.json.JSONObject().put("complete", true).put("windows", windows).toString()
+        if (!live) checkpoint.writeText(savedWindows)
+        else {
+            File(dir, dev.koememo.sync.TimelineJournal.FILE).writeText("""
+                {"event":"run_started","run":"fixture","wall_ms":1796060000000,"elapsed_ms":1000,"sample_rate":16000}
+                {"event":"audio_configuration","audio_boottime_ns":1000000000,"audio_frame_position":0}
+                {"event":"segment_closed","run":"fixture","file":"test.aac","sha256":"$digest","playback_start_us":0,"end_pts_us":4000000}
+                {"event":"audio_configuration","capture_end_samples":64000}
+                {"event":"run_stopped","wall_ms":1796060004000}
+            """.trimIndent())
+            val journal = dev.koememo.phone.transcription.infrastructure.CaptionJournal(dir)
+            words.forEachIndexed { i, text ->
+                val start = i * 16000L
+                val line = dev.koememo.phone.transcription.domain.LiveLine("sentence", start, start + 16000L,
+                    if (i == 1) "这是录制时的误识别。" else text)
+                journal.append(line)
+                if (i == 1) dev.koememo.phone.transcription.infrastructure.CaptionNotes(dir).update(line, "edit", text)
+            }
+            journal.append(dev.koememo.phone.transcription.domain.LiveLine("sentence", 160000, 176000, "没有可校验音频"))
+            val visible = ctx.searchManuscript(dir, dev.koememo.phone.transcription.infrastructure.offline.AsrChoice.legacy)
+            assertEquals(words, visible.lines.map { it.text })
+        }
         val activity = inst.startActivitySync(android.content.Intent(ctx, TranscriptLabActivity::class.java)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("directory", dir.path).putExtra("engine", engine))
         fun views(v: android.view.View): Sequence<android.view.View> = sequence {
@@ -105,10 +129,21 @@ class SemanticSearchTest {
                 val player = views.filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
                 player.currentFile?.canonicalFile == audio.canonicalFile && player.currentOffset >= 1000
             }
+            if (live) {
+                val choice = dev.koememo.phone.transcription.infrastructure.offline.AsrChoice.legacy
+                val hit = ctx.searchManuscript(dir, choice).sources.single { it.line.text == words[1] }
+                checkpoint.writeText(savedWindows)
+                val combined = ctx.searchManuscript(dir, choice)
+                assertEquals(words, combined.lines.map { it.text })
+                assertTrue(combined.sources.single { it.line.text == words[1] }.sameSource(hit))
+                dev.koememo.phone.transcription.infrastructure.CaptionNotes(dir).update(
+                    dev.koememo.phone.transcription.domain.LiveLine("sentence", 16000, 32000, "这是录制时的误识别。"), "edit", "手工再次修改")
+                assertFalse(ctx.searchManuscript(dir, choice).sources.any(hit::sameSource))
+            }
         } finally {
             inst.runOnMainSync { activity.finish() }
             settings.edit().putBoolean("enabled", wasEnabled).commit()
-            TranscriptIndex(ctx).use { it.writableDatabase.delete("document", "session=?", arrayOf(scope)) }
+            TranscriptIndex(ctx).use { it.writableDatabase.delete("document", "session=?", arrayOf(if (live) "phone-local/$scope" else scope)) }
             checkpoint.delete()
             dir.deleteRecursively()
         }

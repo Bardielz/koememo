@@ -13,14 +13,14 @@ import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
-import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
-import dev.koememo.phone.speakers.infrastructure.SessionSpeakers
-import dev.koememo.phone.speakers.infrastructure.SpeakerStore
 import dev.koememo.phone.transcription.application.withPortableFallback
 import dev.koememo.phone.transcription.domain.TranscriptLine
 import dev.koememo.phone.transcription.domain.sourceTime
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
+import dev.koememo.phone.transcription.infrastructure.lab.searchManuscript
+import dev.koememo.phone.transcription.infrastructure.lab.SearchSource
+import dev.koememo.phone.playback.domain.SessionPlayback
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptHit
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptIndex
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptModel
@@ -29,10 +29,8 @@ import dev.koememo.phone.transcription.infrastructure.lab.meetingNotes
 import dev.koememo.phone.transcription.infrastructure.lab.meetingPrompt
 import dev.koememo.phone.transcription.infrastructure.lab.stableDigest
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
-import dev.koememo.phone.transcription.infrastructure.offline.LocalTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.readJson
 import dev.koememo.phone.transcription.infrastructure.offline.writeJson
-import dev.koememo.phone.transcription.infrastructure.transcriptLines
 import dev.koememo.sync.sha256
 import java.io.File
 import java.util.concurrent.Executors
@@ -96,12 +94,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         page.isFocusableInTouchMode = true
         setContentView(page)
         work("正在读取已保存的文字稿") {
-            val store = SpeakerStore(this, directory, SessionSpeakers(this, directory).method())
-            val analysis = store.analysis(); val names = store.names()
-            val windows = loadAudioSession(directory).clips.filterNot { it.hashMismatch }.flatMap { clip ->
-                val data = LocalTranscription(this, clip, engine).snapshot()
-                transcriptLines(this, clip, engine, analysis, names, data).filter { it.text.isNotBlank() }
-            }
+            val windows = searchManuscript(directory, engine).lines
             val groups = mutableListOf<MutableList<TranscriptLine>>()
             var chars = 0
             for (line in windows) {
@@ -178,13 +171,14 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         for (model in availableModels.filter { it.embedding }) {
             button("建立整场 ${model.title} 文字索引", model.file(this).isFile) {
                 work("建立索引中") {
-                    val lines = batches.flatten()
+                    val manuscript = searchManuscript(directory, engine)
+                    val lines = manuscript.lines
                     val backend = withWorker(model) { selected, infer ->
                         TranscriptIndex(this).use { index ->
                             index.build(session, engine.key, model, lines, infer, { done ->
                                 check(!closed)
                                 if (done % 10 == 0) ui { status.text = "${selected.label} 索引 $done / ${lines.size}" }
-                            }, selected)
+                            }, selected, manuscript::key)
                         }
                     }
                     "${model.title} 索引已保存 · ${backend.label} · ${lines.size} 个原音位置"
@@ -195,17 +189,13 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     private fun search(model: TranscriptModel, term: String) {
         matches.removeAllViews()
         work(getString(R.string.semantic_working)) {
-            val store = SpeakerStore(this, directory, SessionSpeakers(this, directory).method())
-            val analysis = store.analysis()
-            val names = store.names()
-            val lines = loadAudioSession(directory).clips.filterNot { it.hashMismatch }.flatMap { clip ->
-                transcriptLines(this, clip, engine, analysis, names, LocalTranscription(this, clip, engine).snapshot())
-            }
+            val manuscript = searchManuscript(directory, engine)
+            val lines = manuscript.lines
             var hits = emptyList<TranscriptHit>()
             val processor = withWorker(model) { backend, infer ->
                 TranscriptIndex(this).use { index ->
-                    index.build(session, engine.key, model, lines, infer, { check(!closed) }, backend)
-                    hits = index.search(session, engine.key, model, backend, lines, term, infer)
+                    index.build(session, engine.key, model, lines, infer, { check(!closed) }, backend, manuscript::key)
+                    hits = index.search(session, engine.key, model, backend, lines, term, infer, sourceKey = manuscript::key)
                 }
             }
             ui {
@@ -218,7 +208,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
                             java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it))
                         } ?: "${line.clip.file.name} · ${sourceTime(line.start)}"
                         text = getString(R.string.semantic_hit, timestamp, line.text)
-                        setOnClickListener { playHit(line) }
+                        setOnClickListener { playHit(manuscript.source(line)) }
                     })
                 }
             }
@@ -226,16 +216,19 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         }
     }
 
-    private fun playHit(line: TranscriptLine) {
+    private fun playHit(source: SearchSource) {
         work(getString(R.string.semantic_verify)) {
-            check(line.clip.file.sha256() == line.clip.hash) { getString(R.string.semantic_stale_audio) }
-            val store = SpeakerStore(this, directory, SessionSpeakers(this, directory).method())
-            val latest = transcriptLines(this, line.clip, engine, store.analysis(), store.names(),
-                LocalTranscription(this, line.clip, engine).snapshot())
-            check(latest.any { it.start == line.start && it.end == line.end && it.text == line.text }) {
-                getString(R.string.semantic_stale_text)
+            check(source.clips.all { it.file.sha256() == it.hash }) { getString(R.string.semantic_stale_audio) }
+            val current = searchManuscript(directory, engine).sources.firstOrNull(source::sameSource)
+                ?: error(getString(R.string.semantic_stale_text))
+            ui {
+                if (current.clips.size == 1) player.play(current.line.clip.file, current.line.start,
+                    current.line.clip.span, getString(R.string.semantic_original))
+                else {
+                    player.bind(SessionPlayback(current.tracks()))
+                    player.playFrom(current.line.clip.file, current.line.start)
+                }
             }
-            ui { player.play(line.clip.file, line.start, line.clip.span, getString(R.string.semantic_original)) }
             getString(R.string.semantic_playing)
         }
     }
