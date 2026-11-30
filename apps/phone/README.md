@@ -1,5 +1,7 @@
 # 安卓手机端
 
+录音库的列表、搜索、同步状态和回听交互见[手机 Material UI 源码对照](../../docs/phone-material-ui.md)。
+
 在仓库根目录执行 `apps/watch/wearos/gradlew -p apps/watch/wearos :phone:assembleDebug :app:assembleDebug`。phone-debug.apk 安装到安卓手机，app-debug.apk 安装到配对手表，两端需要相同 applicationId、签名与可用的 Google Play services。使用同一次构建生成的两个 APK。本分支保留 0.1.6-dev 的录音诊断，两个 APK 版本均为 0.1.7-dev。
 
 手机点击“从手表同步”。已关闭片段保存在手机应用私有目录。点一次录音即可进入回听页。手机前台服务负责同步。返回桌面或重新打开页面可以继续当前任务。允许通知后也可从通知暂停。临时断线后，手机按 2、4、8 秒间隔重试，接着已有临时文件继续下载；主动暂停后需手动继续。手表保留源文件。第一版由用户在手机前台发起，支持一台可达手表。
