@@ -10,8 +10,17 @@ import android.widget.SearchView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.view.Gravity
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import com.google.android.material.R as MaterialR
+import com.google.android.material.color.MaterialColors
+import dev.koememo.phone.presentation.roundedSurface
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -20,6 +29,7 @@ import dev.koememo.phone.presentation.dp
 
 internal fun AppCompatActivity.librarySearchAction(
     toolbar: MaterialToolbar, search: SearchView, sync: MenuItem, restoreExpanded: Boolean,
+    onExpansionChanged: (Boolean) -> Unit,
 ): MenuItem {
     val container = FrameLayout(this).apply { addView(search) }
     val action = toolbar.menu.add(0, View.generateViewId(), 0, R.string.find_session).apply {
@@ -35,6 +45,7 @@ internal fun AppCompatActivity.librarySearchAction(
     action.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
         override fun onMenuItemActionExpand(item: MenuItem): Boolean {
             back.isEnabled = true
+            onExpansionChanged(true)
             sync.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
             if (!restoring) search.post {
                 if (item.isActionViewExpanded && search.requestFocus()) {
@@ -45,6 +56,7 @@ internal fun AppCompatActivity.librarySearchAction(
         }
         override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
             back.isEnabled = false
+            onExpansionChanged(false)
             sync.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             search.clearFocus()
             search.setQuery("", false)
@@ -56,20 +68,34 @@ internal fun AppCompatActivity.librarySearchAction(
     return action
 }
 
-internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSource) -> Unit) = ChipGroup(this).apply {
-    isSingleSelection = true
-    isSelectionRequired = true
-    setPaddingRelative(dp(16), 0, dp(16), 0)
-    for (option in SessionSource.entries) addView(Chip(context).apply {
-        id = View.generateViewId()
-        tag = option
-        setText(option.label)
-        isCheckable = true
-        isChecked = option == selected
-    })
-    setOnCheckedStateChangeListener { group, ids ->
-        val checked = ids.firstOrNull() ?: return@setOnCheckedStateChangeListener
-        choose(group.findViewById<Chip>(checked).tag as SessionSource)
+internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSource) -> Unit) = RadioGroup(this).apply {
+    orientation = RadioGroup.HORIZONTAL
+    background = roundedSurface(MaterialR.attr.colorSurfaceContainer, 16)
+    setPadding(dp(4), dp(4), dp(4), dp(4))
+    for (option in SessionSource.entries) {
+        val segment = RadioButton(context).apply {
+            id = View.generateViewId()
+            tag = option
+            buttonDrawable = null
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelLarge)
+            setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+            setText(option.label)
+            val selectedSurface = roundedSurface(MaterialR.attr.colorSurfaceContainerLowest, 12)
+            val shape = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_checked), selectedSurface)
+                addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })
+            }
+            val ripple = MaterialColors.getColor(this, android.R.attr.colorControlHighlight)
+            background = RippleDrawable(ColorStateList.valueOf(ripple), shape, roundedSurface(MaterialR.attr.colorSurface, 12))
+            setPadding(dp(6), 0, dp(6), 0)
+        }
+        addView(segment, RadioGroup.LayoutParams(0, -2, 1f))
+        if (option == selected) check(segment.id)
+    }
+    setOnCheckedChangeListener { group, id ->
+        group.findViewById<RadioButton>(id)?.let { choose(it.tag as SessionSource) }
     }
 }
 

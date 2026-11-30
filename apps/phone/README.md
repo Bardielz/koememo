@@ -1,5 +1,7 @@
 # 安卓手机端
 
+首页按日期展示录音。未命名的录音以开始时间作为标题，已命名的录音另列开始时间。每行同时显示来源和本机音频状态。点放大镜可搜索并按手机或手表筛选；收起搜索后仍可看到已选来源，点「全部」恢复完整列表。
+
 录音库的列表、搜索、同步状态和回听交互见[手机 Material UI 源码对照](../../docs/phone-material-ui.md)。
 
 在仓库根目录执行 `apps/watch/wearos/gradlew -p apps/watch/wearos :phone:assembleDebug :app:assembleDebug`。phone-debug.apk 安装到安卓手机，app-debug.apk 安装到配对手表，两端需要相同 applicationId、签名与可用的 Google Play services。使用同一次构建生成的两个 APK。本分支保留 0.1.6-dev 的录音诊断，两个 APK 版本均为 0.1.7-dev。

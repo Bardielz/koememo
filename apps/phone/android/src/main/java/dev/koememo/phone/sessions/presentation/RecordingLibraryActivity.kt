@@ -150,6 +150,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         }
         val dir = directory
         val toolbar = navigationBar(if (dir == null) getString(R.string.library) else if (overview) getString(R.string.recording) else getString(R.string.audio_files), dir != null)
+        if (dir == null) {
+            toolbar.setContentInsetsRelative(toolbar.dp(16), toolbar.dp(4))
+            toolbar.titleMarginStart = 0
+        }
         layout.addView(toolbar)
         if (dir != null) {
             val date = sessionTitle(dir, resources.configuration.locales[0])
@@ -227,6 +231,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             capture.addView(actions)
             recordAction = MaterialButton(this).apply {
                 minimumHeight = dp(48)
+                cornerRadius = dp(24)
+                insetTop = 0
+                insetBottom = 0
                 isAllCaps = false
                 backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorTertiary))
                 val ink = MaterialColors.getColor(this, MaterialR.attr.colorOnTertiary)
@@ -235,8 +242,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 setOnClickListener { phoneRecording() }
             }
             actions.addView(recordAction)
-            actions.addView(View(this), LinearLayout.LayoutParams(actions.dp(12), 1, 1f))
-            liveSwitch = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            actions.addView(View(this), LinearLayout.LayoutParams(actions.dp(6), 1, 1f))
+            liveSwitch = MaterialButton(this).apply {
+                cornerRadius = dp(24)
                 isCheckable = true
                 contentDescription = getString(R.string.live_switch)
                 tooltipText = contentDescription
@@ -284,13 +292,25 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             setQuery(state?.getString("query").orEmpty(), false)
         }
         if (dir == null) {
-            searchAction = librarySearchAction(toolbar, search, syncAction,
-                state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty())
-            val filters = sourceFilters(source) { selected ->
+            lateinit var filters: RadioGroup
+            var searching = false
+            fun updateSources() {
+                filters.visibility = if (searching || source != SessionSource.ALL) View.VISIBLE else View.GONE
+            }
+            filters = sourceFilters(source) { selected ->
                 source = selected
+                updateSources()
                 if (::list.isInitialized) filter(reset = true)
             }
-            layout.addView(filters)
+            searchAction = librarySearchAction(toolbar, search, syncAction,
+                state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty()) { expanded ->
+                searching = expanded
+                updateSources()
+            }
+            updateSources()
+            layout.addView(filters, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(filters.dp(16), filters.dp(4), filters.dp(16), filters.dp(4))
+            })
             clearFilters = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 setText(R.string.clear_recording_filters)
                 visibility = View.GONE
@@ -307,6 +327,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         layout.addView(status)
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, dp(8), 0) }
         heading = TextView(this).apply { text = if (dir == null) getString(R.string.sessions) else getString(R.string.clips); textSize = 16f }
+        if (dir == null) heading.visibility = View.GONE
         tools.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         if (dir != null) {
             val sort = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
@@ -649,6 +670,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         shown = if (directory == null || orderByGroup) matches
             else matches.sortedWith(compareByDescending<BrowserRow> { it.storedMs }.thenByDescending { it.file.name })
         heading.text = getString(R.string.num_rows, getString(if (directory == null) R.string.sessions else R.string.clips), shown.size)
+        heading.visibility = if (directory == null) View.GONE else View.VISIBLE
         empty.text = when {
             term.isNotEmpty() -> getString(R.string.no_matches)
             directory != null -> getString(R.string.no_received_files)

@@ -31,7 +31,7 @@ import kotlin.math.abs
 internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     val controls = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPaddingRelative(dp(10), dp(6), dp(6), dp(6))
+        setPadding(dp(6), dp(6), dp(6), dp(6))
     }
     private val captions = LiveCaptionViewport(context)
     private val grip = View(context).apply {
@@ -68,7 +68,7 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
-        radius = dp(28).toFloat()
+        radius = dp(30).toFloat()
         cardElevation = dp(3).toFloat()
         strokeWidth = dp(1)
         strokeColor = ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant), 120)
