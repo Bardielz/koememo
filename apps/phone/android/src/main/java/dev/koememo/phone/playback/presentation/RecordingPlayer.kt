@@ -1,12 +1,14 @@
 package dev.koememo.phone.playback.presentation
 
-import android.content.Context
 import android.media.MediaPlayer
 import android.text.format.DateUtils
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.google.android.material.button.MaterialButton
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.domain.AudioPosition
@@ -21,7 +23,9 @@ import dev.koememo.sync.sha256
 import java.io.File
 
 /** One set of transport controls for a recording or a verified excerpt. */
-internal class RecordingPlayer(context: Context) : LinearLayout(context) {
+internal class RecordingPlayer(activity: ComponentActivity) : LinearLayout(activity) {
+    private val lifecycle = activity.lifecycle
+    private val visibleOwner get() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     private val title = TextView(context)
     private val time = TextView(context)
     private val contextLabel = TextView(context)
@@ -52,6 +56,9 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     }
 
     init {
+        lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) pauseWhenHidden()
+        })
         orientation = VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(8))
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
@@ -106,6 +113,7 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
     }
 
     fun play(file: File, startMs: Int = 0, verifiedSpan: PlaybackSpan? = null, label: String = file.name) {
+        if (!visibleOwner) return
         release()
         session = false
         queue = SessionPlayback(listOf(AudioTrack(file, null, verifiedSpan)))
@@ -116,12 +124,13 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
 
     fun playFrom(file: File, startMs: Int): Boolean {
         val target = queue.tracks.indexOfFirst { it.file == file }
-        if (!session || target < 0) return false
+        if (!visibleOwner || !session || target < 0) return false
         open(target, startMs, true)
         return true
     }
 
     private fun open(target: Int, startMs: Int, autoplay: Boolean) {
+        if (!visibleOwner) return
         val track = queue.tracks[target]
         closeDecoder()
         ended = false
@@ -206,10 +215,18 @@ internal class RecordingPlayer(context: Context) : LinearLayout(context) {
         toggle.setIconResource(if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play)
     }
 
-    fun resumeUpdates() {
-        if (prepared && player?.isPlaying == true) { removeCallbacks(update); post(update) }
+    private fun pauseWhenHidden() {
+        if (player == null) return
+        val position = currentOffset
+        val duration = localDuration
+        closeDecoder()
+        localDuration = duration
+        render(position)
+        configureSeek()
+        transportLabel(if (ended) R.string.replay else R.string.resume_playback)
+        toggle.isEnabled = true
     }
-    fun suspendUpdates() { removeCallbacks(update) }
+
     fun pauseForNavigation() {
         val current = player ?: return
         if (!prepared) { val file = currentFile; if (session) bind(queue, file, offset) else release(); return }
