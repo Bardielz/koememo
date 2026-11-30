@@ -88,6 +88,10 @@
     <string name="watch_source">Watch</string>
     <string name="available_audio">Ready to play</string>
     <string name="await_audio">Waiting for audio to sync</string>
+    <string name="watch_archive">Watch recording archive</string>
+    <string name="watch_full_archive">Open full archive and transcript</string>
+    <string name="watch_run_available">%1$d of %2$d audio files available</string>
+    <string name="watch_run_missing">This recording’s timeline is no longer available.</string>
     <string name="audio_unavailable">No audio is available for playback</string>
     <string name="audio_not_ready">Audio is still loading. Try again shortly.</string>
     <string name="audio_integrity_error">Audio is missing or failed verification. Sync it again.</string>

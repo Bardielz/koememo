@@ -25,6 +25,7 @@ abstract class RecordingSyncService : Service() {
     companion object {
         const val RESUME = "dev.koememo.phone.RESUME_PENDING"
         const val PENDING = "pending_session"
+        internal val libraryChanged = androidx.lifecycle.MutableLiveData<Unit>()
         const val PAUSE = "dev.koememo.phone.PAUSE_SYNC"
         @Volatile var running = false
             private set
@@ -242,6 +243,7 @@ abstract class RecordingSyncService : Service() {
                 try { SyncCatalogFile.save(File(nodeDirectory, id), segments, observedMs) }
                 catch (e: IOException) { Log.w("KoeMemoSync", "无法保存本次清单", e) }
             }
+            libraryChanged.postValue(Unit)
             Log.i("KoeMemoSync", "session=$session receipts=$withReceipts first=${entries.firstOrNull()?.item?.name}")
             var lastRequest = android.os.SystemClock.elapsedRealtime()
             var reused = 0
@@ -282,6 +284,7 @@ abstract class RecordingSyncService : Service() {
                     enter("verify_hash")
                     if (part.sha256() != item.hash) { check(part.delete()); error("校验失败，请重试") }
                     android.system.Os.rename(part.path,target.path)
+                    libraryChanged.postValue(Unit)
                 }
                 enter("ack")
                 output.writeUTF(item.hash); output.flush()
@@ -302,6 +305,7 @@ abstract class RecordingSyncService : Service() {
                         progress.advanced(0)
                     }
                 }
+                libraryChanged.postValue(Unit)
                 output.writeBoolean(true)
                 output.flush()
             }

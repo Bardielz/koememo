@@ -37,6 +37,8 @@ import dev.koememo.phone.recording.infrastructure.RecordingLiveNotification
 import dev.koememo.phone.recording.infrastructure.PhoneCaptureService
 import dev.koememo.phone.recording.infrastructure.PhoneMicrophone
 import dev.koememo.phone.recording.infrastructure.inputLabel
+import dev.koememo.phone.sessions.infrastructure.watchRecordingListing
+import dev.koememo.phone.sessions.infrastructure.WatchRecordingIndex
 import dev.koememo.phone.sessions.infrastructure.RecordingNames
 import dev.koememo.phone.sessions.infrastructure.alignedSources
 import dev.koememo.phone.sessions.infrastructure.directoryTimeline
@@ -73,6 +75,15 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 abstract class RecordingLibraryActivity : AppCompatActivity() {
+    private val recordingIndex = WatchRecordingIndex()
+    private val runId get() = intent.getStringExtra("watchRun")
+    private val refreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var waitingForRunAudio = false
+    private var refreshPending = false
+    private val refreshAfterTransfer = Runnable {
+        refreshPending = false
+        refresh()
+    }
     private val root get() = File(filesDir, "audio")
     private val captureState by lazy { getSharedPreferences(PhoneCaptureService.STATE, MODE_PRIVATE) }
     private lateinit var recordAction: MaterialButton
@@ -132,6 +143,12 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             if (dir == root.canonicalFile || !dir.toPath().startsWith(root.canonicalFile.toPath()) || !dir.isDirectory) { finish(); return }
             directory = dir
         }
+        RecordingSyncService.libraryChanged.observe(this) {
+            if (!refreshPending && (directory == null || waitingForRunAudio)) {
+                refreshPending = true
+                refreshHandler.postDelayed(refreshAfterTransfer, 750)
+            }
+        }
         exporting = state?.getString("exportFile")?.let(::File)
         anchorPath = state?.getString("anchor")
         anchorTop = state?.getInt("top") ?: 0
@@ -151,18 +168,20 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val toolbar = navigationBar(if (dir == null) getString(R.string.library) else if (overview) getString(R.string.recording) else getString(R.string.audio_files), dir != null)
         layout.addView(toolbar)
         if (dir != null) {
-            val date = sessionTitle(dir, resources.configuration.locales[0])
-            toolbar.subtitle = if (overview) date else recordingNames.get(dir) ?: date
+            val date = intent.getStringExtra("watchRunTitle") ?: sessionTitle(dir, resources.configuration.locales[0])
+            toolbar.subtitle = if (overview) date else recordingNames.get(dir, runId) ?: date
         }
         if (overview && dir != null) {
             fun setRecordingTitle() {
-                toolbar.title = recordingNames.get(dir) ?: getString(if (dir.isPhoneSession())
+                toolbar.title = recordingNames.get(dir, runId) ?: intent.getStringExtra("recordingTime")?.let {
+                    getString(R.string.recording_at, it)
+                } ?: getString(if (dir.isPhoneSession())
                     R.string.phone_recording_title else R.string.watch_recording_title)
             }
             setRecordingTitle()
             toolbar.action(getString(R.string.rename_recording)) {
-                editRecordingName(recordingNames.get(dir)) { name ->
-                    recordingNames.save(dir, name)
+                editRecordingName(recordingNames.get(dir, runId)) { name ->
+                    recordingNames.save(dir, name, runId)
                     setRecordingTitle()
                 }
             }
@@ -170,9 +189,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             restoreMs = state?.getInt("playingOffset") ?: 0
             toolbar.action(getString(R.string.audio_files)) {
                 player.pauseForNavigation()
-                startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", dir.path).putExtra("files", true))
+                startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", dir.path).putExtra("files", true)
+                    .putExtra("watchRun", runId).putExtra("watchRunTitle", intent.getStringExtra("watchRunTitle")))
             }
-            toolbar.action(getString(R.string.recording_details)) { showDetails(dir) }
+            if (runId == null) toolbar.action(getString(R.string.recording_details)) { showDetails(dir) }
             val content = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(16), dp(16), dp(16), dp(12))
@@ -196,12 +216,13 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
                 content.addView(this)
             }
-            entry(R.string.transcript, R.drawable.ic_transcript) { openTranscript(dir) }
+            if (runId == null) entry(R.string.transcript, R.drawable.ic_transcript) { openTranscript(dir) }
+            else entry(R.string.watch_full_archive, R.drawable.ic_next) { enterSession(dir) }
             if (dir.isPhoneSession() && File(dir, CaptionJournal.FILE).isFile) {
                 captionPreview = LiveCaptionPreview(this).also(content::addView)
             }
             entry(R.string.dual_timeline, R.drawable.ic_align) { showAlignedSources() }
-            if (!dir.isPhoneSession()) {
+            if (!dir.isPhoneSession() && runId == null) {
                 entry(R.string.session_marks, R.drawable.ic_marker) { showMarks(dir) }
                 entry(R.string.session_motion, R.drawable.ic_pulse) { showContext(dir) }
             }
@@ -213,7 +234,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         if (dir == null) {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (RecordingSyncService.running) pauseSync() else startSync() }
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
-            toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown.filter { it.hasAudio }.map { it.file }) }
+            toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown.filter { it.hasAudio }.map { it.file }.distinct()) }
             toolbar.action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             toolbar.action(getString(R.string.experimental)) {
                 showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)
@@ -525,6 +546,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         refresh()
     }
     override fun onStop() {
+        refreshHandler.removeCallbacks(refreshAfterTransfer)
+        refreshPending = false
         playRequest++
         if (::player.isInitialized) player.suspendUpdates()
         syncState.unregisterOnSharedPreferenceChangeListener(syncListener)
@@ -546,8 +569,12 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             try {
                 val stamp = dir?.lastModified()
                 if (stamp != null && stamp > 0 && stamp == previousStamp) return@execute
+                val selectedRun = runId?.let { id ->
+                    recordingIndex.runs(requireNotNull(dir)).firstOrNull { it.id == id }
+                        ?: error(getString(R.string.watch_run_missing))
+                }
                 if (overview && dir != null) {
-                    val playlist = loadSessionPlayback(dir)
+                    val playlist = loadSessionPlayback(dir, selectedRun)
                     val preview = if (captionPreview == null) emptyList() else
                         runCatching { CaptionJournal(dir).preview() }.getOrDefault(emptyList())
                     val run = if (preview.isEmpty()) null else runCatching { directoryTimeline(dir).singleOrNull() }.getOrNull()
@@ -556,6 +583,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                         val resume = player.currentFile ?: restoreFile
                         val ms = if (player.currentFile != null) player.currentOffset else restoreMs
                         player.bind(playlist, resume, ms)
+                        waitingForRunAudio = selectedRun != null && playlist.tracks.isEmpty()
                         captionPreview?.bind(preview) { line -> playCaption(dir, run, line) }
                         intent.getStringExtra("alignedFile")?.let { name ->
                             val track = playlist.tracks.firstOrNull { it.file.name == name &&
@@ -575,16 +603,27 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 var expected = emptyMap<String, String>()
                 var mapped = emptyMap<String, PlaybackSpan>()
                 val rows = if (dir == null) {
+                    val locale = resources.configuration.locales[0]
                     root.walkTopDown().filter { it.isAudioSegment() || it.name == SyncCatalogFile.FILE }
-                        .groupBy { it.parentFile!! }.map { (session, files) ->
-                            val hasAudio = files.any { it.name != SyncCatalogFile.FILE }
-                            val availability = getString(if (hasAudio) R.string.available_audio else R.string.await_audio)
-                            sessionRow(session, "${sourceName(session)} · $availability", resources.configuration.locales[0], recordingNames.get(session)).copy(hasAudio = hasAudio)
-                        }
-                        .sortedWith(compareByDescending<BrowserRow> { it.keywords }.thenBy { it.file.path })
+                        .groupBy { it.parentFile!! }.flatMap { (session, files) ->
+                            val local = files.filter { it.name != SyncCatalogFile.FILE }.mapTo(mutableSetOf()) { it.name }
+                            val runs = if (session.isPhoneSession()) emptyList() else recordingIndex.runs(session)
+                            val source = sourceName(session)
+                            val listing = watchRecordingListing(runs, local)
+                            val rows = listing.entries.map { (run, received) ->
+                                val progress = getString(R.string.watch_run_available, received, run.files.size)
+                                sessionRow(session, "$source · $progress", locale, recordingNames.get(session, run.id),
+                                    run.startedAt(), run.id).copy(hasAudio = received > 0)
+                            }
+                            if (!listing.needsArchive) rows else {
+                                val availability = getString(if (local.isEmpty()) R.string.await_audio else R.string.available_audio)
+                                val name = recordingNames.get(session) ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
+                                rows + sessionRow(session, "$source · $availability", locale, name).copy(hasAudio = local.isNotEmpty())
+                            }
+                        }.sortedWith(compareByDescending<BrowserRow> { it.recordedAt }.thenBy { it.key })
                 } else {
                     val hasTimeline = File(dir, TimelineJournal.FILE).isFile
-                    val session = if (hasTimeline) loadAudioSession(dir) else null
+                    val session = if (hasTimeline || selectedRun != null) loadAudioSession(dir, run = selectedRun) else null
                     val clips = session?.clips.orEmpty()
                     val catalog = session?.catalog ?: runCatching { SyncCatalogFile.read(dir) }.getOrNull()
                     val clock = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
@@ -615,7 +654,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
     private fun filter(reset: Boolean) {
         val term = search.query.toString().trim().lowercase(Locale.ROOT)
-        val pos = if (reset) null else anchorPath ?: shown.getOrNull(list.firstVisiblePosition)?.file?.path
+        val pos = if (reset) null else anchorPath ?: shown.getOrNull(list.firstVisiblePosition)?.key?.takeIf { list.firstVisiblePosition > 0 }
         val top = if (anchorPath != null) anchorTop else list.getChildAt(0)?.top ?: 0
         val matches = all.filter { (directory != null || source.includes(it)) && (term.isEmpty() || it.matches(term)) }
         shown = if (directory == null || orderByGroup) matches
@@ -628,8 +667,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             else -> getString(R.string.empty_library)
         }
         adapter.notifyDataSetChanged()
-        val index = shown.indexOfFirst { it.file.path == pos }
-        if (index >= 0) list.setSelectionFromTop(index, top) else if (reset) list.setSelection(0)
+        val index = shown.indexOfFirst { it.key == pos }
+        if (index >= 0) list.setSelectionFromTop(index, top) else if (reset || pos == null) list.setSelection(0)
         if (all.isNotEmpty() || reset) anchorPath = null
     }
 
@@ -664,7 +703,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 val row = convertView as? SessionListRow ?: SessionListRow(this@RecordingLibraryActivity)
                 row.bind(item, dates.heading(item, shown.getOrNull(position - 1)), dates.time) {
                     search.clearFocus()
-                    enterSession(item.file)
+                    enterSession(item.file, item)
                 }
                 return row
             }
@@ -696,9 +735,11 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             player.play(file)
         } else playVerified(file, 0, span, hash)
     }
-    private fun enterSession(session: File) {
+    private fun enterSession(session: File, row: BrowserRow? = null) {
         returningFromSession = true
-        startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", session.path))
+        startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", session.path)
+            .putExtra("watchRun", row?.runId).putExtra("watchRunTitle", row?.title)
+            .putExtra("recordingTime", row?.recordedAt?.format(dates.time)))
     }
 
     private fun openTranscript(target: File) {
@@ -829,7 +870,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         if (!::list.isInitialized) return
         state.putString("query", search.query.toString())
         state.putString("source", source.name)
-        state.putString("anchor", shown.getOrNull(list.firstVisiblePosition)?.file?.path ?: anchorPath)
+        state.putString("anchor", shown.getOrNull(list.firstVisiblePosition)?.key ?: anchorPath)
         state.putInt("top", list.getChildAt(0)?.top ?: anchorTop)
         state.putBoolean("orderByGroup", orderByGroup)
         state.putBoolean("returningFromSession", returningFromSession)
