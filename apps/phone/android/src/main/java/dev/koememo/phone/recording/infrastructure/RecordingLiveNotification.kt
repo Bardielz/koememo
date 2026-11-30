@@ -156,6 +156,7 @@ internal class RecordingLiveNotification(private val context: Context, private v
         val heading = if (active && captionsEnabled) context.getString(R.string.notice_recording_source, source)
             else context.getString(title)
         fun base() = Notification.Builder(context, CHANNEL)
+            .setColor(context.getColor(R.color.koe_primary))
             .setSmallIcon(R.drawable.ic_mic).setContentTitle(heading).setContentText(source)
             .setOngoing(true).setLocalOnly(true).setOnlyAlertOnce(true).setContentIntent(open).setDeleteIntent(dismiss)
             .setShowWhen(active).setUsesChronometer(active).setWhen(since)
