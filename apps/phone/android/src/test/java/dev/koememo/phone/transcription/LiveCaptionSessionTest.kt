@@ -6,6 +6,8 @@ import dev.koememo.phone.transcription.application.OnlineCaptionStream
 import dev.koememo.phone.transcription.domain.CaptionStatus
 import dev.koememo.phone.transcription.domain.LiveCaption
 import dev.koememo.phone.transcription.domain.LiveLine
+import dev.koememo.asr.streaming.AsrUpdate
+import dev.koememo.asr.streaming.PcmTranscriptStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -42,10 +44,14 @@ class LiveCaptionSessionTest {
     @Test fun failedModelClosesWithoutBlockingCapture() {
         val lines = mutableListOf<LiveLine>()
         val states = mutableListOf<LiveCaption>()
-        LiveCaptionSession({ error("no recognizer") }, { lines.add(it) }, { states.add(it) }, {}).use {
-            it.offer(ByteArray(4), 4)
+        val failed = CountDownLatch(1)
+        val session = LiveCaptionSession({ error("no recognizer") }, lines::add, states::add, { failed.countDown() })
+        session.use {
+            assertTrue(failed.await(3, TimeUnit.SECONDS))
+            it.offer(ByteArray(3200), 3200)
         }
-        assertEquals("error", lines.single().kind)
+        session.close()
+        assertEquals(listOf(LiveLine("error", 0, 0, ""), LiveLine("gap", 0, 1600, "")), lines)
         assertEquals(CaptionStatus.FAILED, states.last().notice)
     }
 
@@ -73,5 +79,31 @@ class LiveCaptionSessionTest {
         assertEquals(listOf(128, 3, LiveCaptionSession.RATE * 6 / 10), sizes)
         assertEquals(1, resultReads)
         assertEquals(listOf(LiveLine("sentence", 0, 131, "原文")), lines)
+    }
+
+    @Test fun decoderFailureKeepsFinalTextAndMarksUnfinishedDraftThroughStop() {
+        val failed = CountDownLatch(1)
+        val lines = mutableListOf<LiveLine>()
+        val session = LiveCaptionSession({ emit ->
+            object : PcmTranscriptStream {
+                var blocks = 0
+                override fun accept(pcm: FloatArray) {
+                    if (++blocks == 1) {
+                        emit(AsrUpdate(0, 80, "first", true))
+                        emit(AsrUpdate(80, 160, "unfinished", false))
+                    } else error("decoder stopped")
+                }
+                override fun finish() = Unit
+                override fun reset() = Unit
+                override fun close() = Unit
+            }
+        }, lines::add, {}, { failed.countDown() })
+        session.use {
+            repeat(2) { session.offer(ByteArray(320), 320) }
+            assertTrue(failed.await(3, TimeUnit.SECONDS))
+            session.offer(ByteArray(320), 320)
+        }
+        assertEquals(LiveLine("sentence", 0, 80, "first"), lines.first())
+        assertEquals(LiveLine("gap", 80, 480, ""), lines.last())
     }
 }
