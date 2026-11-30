@@ -419,8 +419,17 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setNegativeButton(R.string.close, null)
         if (items.isEmpty()) dialog.setMessage(R.string.reader_bookmarks_empty) else {
             val labels = items.map { mark ->
-                val row = bookmarkLocations[mark.key]?.let(manuscript::get)
-                if (row == null) getString(R.string.reader_bookmark_missing, mark.excerpt) else bookmarkExcerpt(row)
+                val index = bookmarkLocations[mark.key]
+                if (index == null) getString(R.string.reader_bookmark_missing, mark.excerpt) else {
+                    val row = manuscript[index]
+                    val speakers = when (row) {
+                        is ManuscriptRow.Caption -> row.value.speaker
+                        is ManuscriptRow.Paragraph -> row.parts.map { it.line.speaker }.filter(String::isNotBlank)
+                            .distinct().joinToString(" · ")
+                    }
+                    listOf(getString(R.string.rail_paragraph, index + 1), speakers).filter(String::isNotBlank)
+                        .joinToString(" · ") + "\n" + bookmarkExcerpt(row)
+                }
             }
             dialog.setItems(labels.toTypedArray()) { _, index ->
                 val mark = items[index]
