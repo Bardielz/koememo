@@ -95,7 +95,8 @@ class LibrarySyncRefreshTest {
             }
             waitUntil {
                 library.window.decorView.descendants().firstOrNull {
-                    it.contentDescription?.contains("Today") == true && it.isClickable && it.isShown
+                    it.contentDescription?.contains("Today") == true && it.contentDescription?.contains("Current run summary") == true &&
+                        it.isClickable && it.isShown
                 }?.performClick() == true
             }
             waitUntil {
@@ -135,8 +136,10 @@ class LibrarySyncRefreshTest {
             waitUntil {
                 val original = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
                     .filterIsInstance<TranscriptionActivity>().firstOrNull { it != from } ?: return@waitUntil false
-                if (original.window.decorView.descendants().filterIsInstance<RecordingPlayer>()
-                        .singleOrNull()?.currentFile?.canonicalFile != today.canonicalFile) return@waitUntil false
+                val transport = android.view.inspector.WindowInspector.getGlobalWindowViews().asSequence()
+                    .flatMap { it.descendants() }.filterIsInstance<RecordingPlayer>()
+                    .singleOrNull { it.context === original && it.isShown }
+                if (transport?.currentFile?.canonicalFile != today.canonicalFile) return@waitUntil false
                 original.finish()
                 true
             }

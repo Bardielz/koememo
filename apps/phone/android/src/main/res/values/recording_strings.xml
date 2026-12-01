@@ -6,6 +6,8 @@
     <string name="watch_original_archive">Original archive and transcript</string>
     <string name="archive_from_recording">Opened from %1$s</string>
     <string name="archive_no_words">No transcript yet for the selected recording.</string>
+    <string name="full_transcript">Full transcript</string>
+    <string name="open_full_transcript">Read full transcript</string>
     <string name="source_all">All</string>
     <string name="date_unknown">Date unavailable</string>
     <string name="today">Today</string>

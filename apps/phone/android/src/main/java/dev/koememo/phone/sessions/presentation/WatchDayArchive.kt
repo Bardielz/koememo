@@ -42,6 +42,7 @@ internal fun AppCompatActivity.showWatchDayArchive(directory: File, id: String, 
                     if (entry != origin) startActivity(recordingReaderIntent(entry.directory).putExtra("watchRun", entry.run.id))
                 }.setNeutralButton(R.string.watch_original_archive) { _, _ ->
                     startActivity(recordingReaderIntent(directory).putExtra(ARCHIVE_ORIGIN, id)
+                        .putExtra(OPEN_FULL_TRANSCRIPT, true)
                         .putExtra(ARCHIVE_TIME, origin.run.wallMs).putExtra(ARCHIVE_FILE, current?.name)
                         .putExtra(ARCHIVE_OFFSET, offset))
                 }.setNegativeButton(android.R.string.cancel, null).show().also {

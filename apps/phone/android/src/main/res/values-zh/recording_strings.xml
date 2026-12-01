@@ -6,6 +6,8 @@
     <string name="watch_original_archive">原始归档与文字稿</string>
     <string name="archive_from_recording">从 %1$s 的录音进入</string>
     <string name="archive_no_words">所选录音还没有文字稿</string>
+    <string name="full_transcript">完整文稿</string>
+    <string name="open_full_transcript">查看完整文稿</string>
     <string name="source_all">全部</string>
     <string name="date_unknown">日期未知</string>
     <string name="today">今天</string>

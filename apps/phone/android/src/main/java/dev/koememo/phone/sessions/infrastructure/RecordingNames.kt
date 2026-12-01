@@ -2,6 +2,7 @@ package dev.koememo.phone.sessions.infrastructure
 
 import android.content.Context
 import dev.koememo.phone.transcription.domain.RecordingOverview
+import dev.koememo.phone.transcription.domain.keywordForms
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,7 +31,9 @@ internal class RecordingNames(context: Context) {
         return runCatching {
             val record = JSONObject(raw)
             val tags = record.getJSONArray("keywords")
-            val value = RecordingOverview(record.getString("title"), List(tags.length(), tags::getString), record.getString("summary"))
+            val words = List(tags.length(), tags::getString)
+            val value = RecordingOverview(record.getString("title"), words, record.getString("summary"),
+                keywordForms(record.optJSONObject("keyword_forms"), words))
             SavedOverview(value, record.getBoolean("sampled"), record.getString("digest"))
         }.getOrNull()
     }
@@ -38,6 +41,7 @@ internal class RecordingNames(context: Context) {
     fun saveOverview(directory: File, run: String?, result: SavedOverview) {
         val record = JSONObject().put("title", result.value.title).put("keywords", JSONArray(result.value.keywords))
             .put("summary", result.value.summary).put("sampled", result.sampled).put("digest", result.sourceDigest)
+        if (result.value.keywordForms.isNotEmpty()) record.put("keyword_forms", JSONObject(result.value.keywordForms))
         check(overviews.edit().putString(key(directory, run), record.toString()).commit())
     }
 

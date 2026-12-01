@@ -1,5 +1,6 @@
 package dev.watchmemory
 
+import dev.watchmemory.transfer.IncomingTransferHandler
 import io.github.bardielz.fieldsignal.peer.PeerChannel
 import io.github.bardielz.fieldsignal.peer.WearPeerListener
 

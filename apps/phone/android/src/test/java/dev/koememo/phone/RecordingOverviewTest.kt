@@ -7,6 +7,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecordingOverviewTest {
+    @Test fun decorationOnlyUsesTranslationsOfAcceptedSourceKeywords() {
+        val sample = overviewExcerpt(listOf("声音设计和展览"))
+        val result = requireNotNull(parseOverview("""{"title":"展览","summary":"声音设计","keywords":["声音设计","展览","鞋子"],
+            "keyword_forms":{"声音设计":["Sound design","サウンドデザイン"],"展览":["展览",17],"鞋子":["shoes"]}}""", sample))
+        assertEquals(listOf("声音设计", "展览"), result.keywords)
+        assertEquals(listOf("声音设计", "Sound design", "サウンドデザイン", "展览"), result.artworkWords)
+        val objectForm = """{"title":"展览","summary":"声音设计","keywords":["展览"],
+            "keyword_forms":{"展览":{"Chinese":"展览","English":"Exhibition","Japanese":"展覧会"}}}"""
+        assertEquals(listOf("展览", "Exhibition", "展覧会"), parseOverview(objectForm, sample)?.artworkWords)
+    }
+
     @Test fun longTranscriptsIncludeTheBeginningAndEndWithinTheWorkerBudget() {
         val text = "东岸出发" + "在旧车站集合🚉。".repeat(2600) + "星期五返回"
         val sample = overviewExcerpt(listOf(text))

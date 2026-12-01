@@ -9,6 +9,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecordingBrowserTest {
+    @Test fun aRecordingCanBeFoundByItsSavedSummary() {
+        val dir = File("phone-local/20261120-005346-49f298d3")
+        val row = sessionRow(dir, "Phone", java.util.Locale.US, "Weekly review", summary = "First prototype is ready")
+        assertTrue(row.matches("prototype"))
+        assertNull(sessionRow(dir, "Phone", java.util.Locale.US, summary = " ").summary)
+    }
+
     @Test fun customNameKeepsTheOriginalDateAndSourceSearchable() {
         val folder = File("phone-local/20261120-005346-49f298d3")
         val row = sessionRow(folder, "手机麦克风", java.util.Locale.CHINA, "周一项目讨论")

@@ -46,6 +46,12 @@ internal class RecordingReaderDetails(
     private var offset = state?.getInt("detail_offset") ?: 0
     private var runTime: Long? = null
     private var playableClips: List<SessionClip> = emptyList()
+    private var fullTranscript = false
+
+    fun showingTranscript(expanded: Boolean) {
+        fullTranscript = expanded
+        refresh()
+    }
 
     fun attach(bar: MaterialToolbar) = with(screen) {
         toolbar = bar
@@ -108,7 +114,12 @@ internal class RecordingReaderDetails(
             toolbar.subtitle = screen.getString(R.string.archive_from_recording,
                 format.format(Date(screen.intent.getLongExtra(ARCHIVE_TIME, 0))))
         }
+        if (fullTranscript) {
+            if (!screen.intent.hasExtra(ARCHIVE_ORIGIN)) toolbar.subtitle = toolbar.title
+            toolbar.setTitle(R.string.full_transcript)
+        }
         summary.bind(saved)
+        player().setArtworkWords(saved?.value?.artworkWords.orEmpty())
     }
 
     fun preview(track: AudioTrack, wallMs: Long) {
