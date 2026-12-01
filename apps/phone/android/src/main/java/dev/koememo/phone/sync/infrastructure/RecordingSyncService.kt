@@ -1,8 +1,14 @@
 package dev.koememo.phone.sync.infrastructure
 
 import android.app.*
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Intent
-import android.os.IBinder
+import android.os.Build
+import android.os.PersistableBundle
 import android.util.Log
 import io.github.bardielz.fieldsignal.peer.*
 import dev.watchmemory.transfer.P2P_CHANNEL
@@ -23,18 +29,21 @@ import java.util.concurrent.TimeoutException
 
 private class WatchUnavailable : IOException("手表暂不可达")
 
-abstract class RecordingSyncService : Service() {
+abstract class RecordingSyncService : JobService() {
     companion object {
         const val RESUME = "dev.koememo.phone.RESUME_PENDING"
         const val PENDING = "pending_session"
         internal val libraryChanged = androidx.lifecycle.MutableLiveData<Unit>()
         const val PAUSE = "dev.koememo.phone.PAUSE_SYNC"
-        @Volatile var running = false
-            private set
+        internal const val RECOVERY_JOB = 0x4b53594e
+        private const val DELAY = 60_000L
+        private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        @Volatile private var owner: RecordingSyncService? = null
+        val running get() = owner != null
     }
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
-    private val stopped = CountDownLatch(1)
+    private var stopped = CountDownLatch(1)
     @Volatile private var active: PeerChannel? = null
     private val prefs by lazy { getSharedPreferences("sync_state", MODE_PRIVATE) }
     private lateinit var session: String
@@ -44,38 +53,102 @@ abstract class RecordingSyncService : Service() {
     private var completedEntries = 0
     private var segment = "-"
     private var bytes = 0L
-    private var finished = false
+    private val jobs by lazy { getSystemService(JobScheduler::class.java) }
+    private var job: JobParameters? = null
+    private var foreground = false
+    private var destroyed = false
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    private fun scheduleRecovery(id: String, userInitiated: Boolean = false) {
+        val existing = jobs.getPendingJob(RECOVERY_JOB)
+        if (existing?.extras?.getString(PENDING) == id &&
+            (!userInitiated || Build.VERSION.SDK_INT < 34 || existing.isUserInitiated)) return
+        fun builder() = JobInfo.Builder(RECOVERY_JOB, ComponentName(this, SyncService::class.java))
+            .setExtras(PersistableBundle().apply { putString(PENDING, id) })
+            .setBackoffCriteria(DELAY, JobInfo.BACKOFF_POLICY_EXPONENTIAL).setPersisted(true)
+        if (userInitiated && Build.VERSION.SDK_INT >= 34 &&
+            getSystemService(android.net.ConnectivityManager::class.java).activeNetwork != null) {
+            val transfer = builder().setUserInitiated(true)
+                .setRequiredNetwork(android.net.NetworkRequest.Builder().build()).build()
+            if (runCatching { jobs.schedule(transfer) }.getOrNull() == JobScheduler.RESULT_SUCCESS) return
+        }
+        val info = builder().setMinimumLatency(DELAY).build()
+        if (jobs.schedule(info) != JobScheduler.RESULT_SUCCESS) Log.w("KoeMemoSync", "Could not schedule sync recovery")
+    }
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        val id = params.extras.getString(PENDING) ?: return false
+        if (prefs.getString(PENDING, null) != id) return false
+        job = params
+        if (Build.VERSION.SDK_INT >= 34) {
+            createChannel()
+            setNotification(params, 1, notification(prefs.getString("status", null) ?: getString(R.string.sync_watch)),
+                JOB_END_NOTIFICATION_POLICY_REMOVE)
+        }
+        if (owner === this) return true // The foreground transfer already owns this session.
+        begin(id, restored = true)
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        if (job == null || job?.extras?.getString(PENDING) != params.extras.getString(PENDING)) return false
+        job = null
+        if (Build.VERSION.SDK_INT >= 31 && params.stopReason == JobParameters.STOP_REASON_USER) {
+            prefs.edit().remove(PENDING).commit()
+            stopTransfer()
+            return false
+        }
+        if (!foreground && owner === this) stopTransfer()
+        return prefs.getString(PENDING, null) == params.extras.getString(PENDING)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == PAUSE) {
             prefs.edit().remove(PENDING).commit()
+            jobs.cancel(RECOVERY_JOB)
             if (!running) publish("已暂停，可继续同步")
             Log.i("KoeMemoSync", "side=phone reason=user_pause")
             stopTransfer()
             if (!running) stopSelf()
-        } else if (!running && !finished) {
+        } else {
             val pending = prefs.getString(PENDING, null)
             if ((intent == null || intent.action == RESUME) && pending == null) {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
-            session = pending ?: UUID.randomUUID().toString()
-            running = true
-            notifications.createNotificationChannel(NotificationChannel("transfer", getString(R.string.sync_channel), NotificationManager.IMPORTANCE_LOW))
-            startForeground(1, notification("正在查找手表"))
-            if (!prefs.edit().putString(PENDING, session).commit()) {
-                running = false
+            val id = pending ?: UUID.randomUUID().toString()
+            if (pending == null && !prefs.edit().putString(PENDING, id).commit()) {
                 publish("无法保存同步任务")
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
-            publish(if (pending == null) "正在查找手表" else "正在恢复同步")
-            Log.i("KoeMemoSync", "session=$session side=phone restored=${pending != null}")
-            Thread(::transfer, "KoeMemoSync").start()
+            scheduleRecovery(id, userInitiated = intent != null && intent.action != RESUME)
+            createChannel()
+            try {
+                startForeground(1, notification("正在查找手表"), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+                foreground = true
+            } catch (e: IllegalStateException) {
+                Log.w("KoeMemoSync", "Foreground start deferred to scheduled sync", e)
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            if (owner !== this) begin(id, pending != null)
         }
         return if (running && stopped.count != 0L) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun createChannel() {
+        notifications.createNotificationChannel(NotificationChannel("transfer", getString(R.string.sync_channel), NotificationManager.IMPORTANCE_LOW))
+    }
+
+    private fun begin(id: String, restored: Boolean) {
+        session = id
+        stopped = CountDownLatch(1)
+        owner = this
+        createChannel()
+        val message = if (restored) "正在恢复同步" else "正在查找手表"
+        publish(message)
+        Log.i("KoeMemoSync", "session=$id side=phone restored=$restored scheduled=${!foreground}")
+        worker.execute(::transfer)
     }
 
     private fun notification(message: String): Notification {
@@ -101,14 +174,16 @@ abstract class RecordingSyncService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        Log.w("KoeMemoSync", "session=$session reason=system_time_limit")
+        Log.w("KoeMemoSync", "reason=system_time_limit")
         stopTransfer()
+        foreground = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
     override fun onDestroy() {
-        finished = true
+        destroyed = true
         stopTransfer()
-        running = false
+        if (owner === this) owner = null
         super.onDestroy()
     }
 
@@ -143,7 +218,7 @@ abstract class RecordingSyncService : Service() {
                 if (paused) break
                 if (!retry || attempt == 3) {
                     retainTask = retry
-                    message = if (cause is WatchUnavailable) "等待手表连接，可继续同步" else "同步失败，可重试：" + (cause.message ?: reason)
+                    message = if (retry) getString(R.string.sync_wait_background) else "同步失败，可重试：" + (cause.message ?: reason)
                     break
                 }
                 publish("连接中断，正在等待重试（${attempt+1}/3）")
@@ -160,12 +235,24 @@ abstract class RecordingSyncService : Service() {
             Log.i("KoeMemoSync", "session=$session side=phone reason=stopped stage=$stage segment=$segment bytes=$bytes")
         }
         main.post {
-            if (!finished) {
-                finished = true
-                if (!retainTask) prefs.edit().remove(PENDING).commit()
-                running = false
-                publish(message)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+            if (!destroyed && owner === this) {
+                val pending = prefs.getString(PENDING, null)
+                if (pending != null && pending != session && foreground) {
+                    begin(pending, restored = false)
+                    return@post
+                }
+                val stillPending = pending == session
+                val retry = stillPending && (retainTask || stopped.count == 0L)
+                if (stillPending && !retry) prefs.edit().remove(PENDING).commit()
+                owner = null
+                publish(if (retry) getString(R.string.sync_wait_background) else message)
+                val params = job
+                job = null
+                if (params != null) jobFinished(params, retry)
+                else if (retry) scheduleRecovery(session)
+                if (!prefs.contains(PENDING)) jobs.cancel(RECOVERY_JOB)
+                if (foreground) stopForeground(STOP_FOREGROUND_REMOVE) else notifications.cancel(1)
+                foreground = false
                 stopSelf()
             }
         }

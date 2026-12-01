@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sync_wait_background">Waiting to reconnect. If progress stalls, reopen the recording library to continue.</string>
     <string name="source_all">All</string>
     <string name="date_unknown">Date unavailable</string>
     <string name="today">Today</string>
