@@ -15,6 +15,7 @@ import dev.koememo.phone.sessions.infrastructure.alignedSources
 import dev.koememo.phone.sessions.infrastructure.directoryTimeline
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.sync.ContextWindow
+import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.sync.MarkPosition
 import dev.koememo.sync.PlaybackSpan
 import java.io.File
@@ -62,18 +63,19 @@ internal fun AppCompatActivity.showRecordingDetails(dir: File, io: Executor) {
 }
 private data class ContextItem(val span: PlaybackSpan, val window: ContextWindow, val time: Long?)
 
-internal fun AppCompatActivity.showRecordingContext(dir: File, message: (String) -> Unit, playVerified: (File, Int, String) -> Unit) {
+internal fun AppCompatActivity.showRecordingContext(dir: File, clips: List<SessionClip>, message: (String) -> Unit, playVerified: (File, Int, String) -> Unit) {
     Thread {
         val result = runCatching {
-            directoryTimeline(dir).flatMap { run ->
-                run.spans.flatMap { span -> span.windows.values.map { window ->
-                    ContextItem(span, window, run.timeAt(span.file, window.startMs.toLong()))
-                } }
+            clips.filterNot { it.hashMismatch }.flatMap { clip ->
+                val span = clip.span ?: return@flatMap emptyList()
+                span.windows.values.map { window ->
+                    ContextItem(span, window, clip.run?.timeAt(span.file, window.startMs.toLong()))
+                }
             }
         }
         runOnUiThread {
             if (isDestroyed || isFinishing) return@runOnUiThread
-            val items = result.getOrElse { message("无法读取录音上下文"); return@runOnUiThread }
+            val items = result.getOrElse { message(getString(R.string.health_watch_error)); return@runOnUiThread }
             if (items.isEmpty()) message(getString(R.string.no_motion_samples))
             else contextDialog(dir, items, false, playVerified)
         }
@@ -91,15 +93,15 @@ private fun AppCompatActivity.contextDialog(dir: File, items: List<ContextItem>,
             val sec = item.window.startMs / 1000
             label.isSingleLine = false
             label.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
-            label.text = "%s　%d:%02d\n%s".format(t, sec / 60, sec % 60, item.window.description())
+            label.text = "%s　%d:%02d\n%s".format(t, sec / 60, sec % 60, item.window.description(this@contextDialog))
             return label
         }
     }
-    MaterialAlertDialogBuilder(this).setTitle(if (byMotion) "录音上下文 · 活动由强到弱" else "录音上下文 · 时间顺序")
+    MaterialAlertDialogBuilder(this).setTitle(if (byMotion) R.string.health_by_motion else R.string.health_by_time)
         .setAdapter(adapter) { _, i ->
             val item = sorted[i]
             playVerified(File(dir, item.span.file), item.window.startMs, item.span.hash)
-        }.setNeutralButton(if (byMotion) "按时间" else "按活动强度") { _, _ -> contextDialog(dir, items, !byMotion, playVerified) }
+        }.setNeutralButton(if (byMotion) R.string.health_sort_time else R.string.health_sort_motion) { _, _ -> contextDialog(dir, items, !byMotion, playVerified) }
         .setNegativeButton(getString(R.string.close), null).show()
 }
 
@@ -121,7 +123,7 @@ internal fun AppCompatActivity.showRecordingMarks(dir: File, message: (String) -
             val spans = runs.flatMap { it.spans }.associateBy { it.file }
             val items = marks.map { (mark, position) ->
                 val where = when (position) {
-                    is MarkPosition.Audio -> listOfNotNull("回听", spans[position.file]?.contextAt(position.offsetMs)?.description()).joinToString("\n")
+                    is MarkPosition.Audio -> listOfNotNull("回听", spans[position.file]?.contextAt(position.offsetMs)?.description(this)).joinToString("\n")
                     MarkPosition.Omitted -> "此处静音已省略"
                     MarkPosition.Unknown -> "原音位置未知"
                 }

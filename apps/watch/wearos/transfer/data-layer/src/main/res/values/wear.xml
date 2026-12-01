@@ -7,5 +7,6 @@
         <item>koememo_audio_context_v1</item>
         <item>koememo_audio_p2p_v1</item>
         <item>koememo_audio_p2p_v2</item>
+        <item>koememo_live_audio_v1</item>
     </string-array>
 </resources>

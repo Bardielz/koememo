@@ -3,6 +3,7 @@ package dev.watchmemory.transfer.infrastructure
 import android.content.Context
 import io.github.bardielz.fieldsignal.peer.*
 import dev.watchmemory.transfer.P2P_CHANNEL
+import dev.watchmemory.transfer.ArchiveChannel
 import dev.watchmemory.transfer.P2P_ROUTED_CHANNEL
 import dev.koememo.sync.*
 import dev.koememo.telemetry.SyncMetrics
@@ -39,12 +40,12 @@ class AudioTransferSession(private val context: Context, private val diagnostics
         output.flush()
     }
 
-    fun serve(channel: PeerChannel) {
+    fun serve(peer: PeerChannel) {
+        val channel = peer as? ArchiveChannel ?: ArchiveChannel(peer)
         val timer = java.util.Timer(true)
         val progress = TransferProgress(android.os.SystemClock::elapsedRealtime)
         val routeHints = channel.path.startsWith("$P2P_ROUTED_CHANNEL/")
         val upgrade = routeHints || channel.path.startsWith("$P2P_CHANNEL/")
-        val lan = java.util.concurrent.atomic.AtomicReference<PeerStream?>()
         val withContext = upgrade || channel.path.startsWith("$CONTEXT_CHANNEL/")
         val withTimeline = withContext || channel.path.startsWith("$TIMELINE_CHANNEL/")
         val withReceipts = withTimeline || channel.path.startsWith("$RECEIPTS_CHANNEL/")
@@ -64,7 +65,7 @@ class AudioTransferSession(private val context: Context, private val diagnostics
                     android.util.Log.w("KoeMemoSync", "${details()} reason=idle_timeout")
                     timedOut.set(true)
                     cancel()
-                    try { lan.get()?.close() } finally { channel.close() }
+                    channel.close()
                 }
             }
         }, 5_000L, 5_000L)
@@ -85,7 +86,7 @@ class AudioTransferSession(private val context: Context, private val diagnostics
             if (upgrade) {
                 val recording = context.getSharedPreferences("recording", Context.MODE_PRIVATE).getBoolean("recording", false)
                 WifiPeer.join(context, input, output, permitted = !recording, routeHints = routeHints)?.let { peer ->
-                    lan.set(peer)
+                    channel.attach(peer)
                     input = DataInputStream(peer.input().buffered())
                     output = DataOutputStream(peer.output().buffered())
                     metrics?.transport = "wifi_tls"
@@ -132,7 +133,7 @@ class AudioTransferSession(private val context: Context, private val diagnostics
             android.util.Log.w("KoeMemoSync","${details()} reason=${e.javaClass.simpleName}", e)
         } finally {
             timer.cancel()
-            try { try { lan.get()?.close() } finally { channel.close() } } finally {
+            try { channel.close() } finally {
                 metrics?.finish(if (timedOut.get()) "idle_timeout" else outcome)
             }
         }

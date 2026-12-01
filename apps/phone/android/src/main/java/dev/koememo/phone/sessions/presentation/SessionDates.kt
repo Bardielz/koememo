@@ -23,8 +23,8 @@ internal class SessionDates(private val context: Context) {
     private val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
 
     fun heading(current: BrowserRow, previous: BrowserRow?): String? {
-        val day = current.recordedAt?.toLocalDate()
-        if (previous != null && previous.recordedAt?.toLocalDate() == day) return null
+        val day = current.archiveDay
+        if (previous != null && previous.archiveDay == day) return null
         if (day == null) return context.getString(R.string.date_unknown)
         val today = LocalDate.now()
         return when (day) {

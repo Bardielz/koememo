@@ -1,0 +1,15 @@
+<resources>
+    <string name="watch_unavailable">未发现可实时传输的手表</string>
+    <string name="watch_discover">查找手表中</string>
+    <string name="phone_input">这台手机</string>
+    <string name="watch_input">手表</string>
+    <string name="record_inputs">录音来源</string>
+    <string name="watch_wait">请在手表确认录音传输</string>
+    <string name="watch_pending_short">等待确认</string>
+    <string name="watch_streaming">正在接收手表录音</string>
+    <string name="record_preparing">准备中</string>
+    <string name="watch_stream_interrupted">手表传输中断，可同步取回手表已保存的录音</string>
+    <string name="watch_stream_cancelled">手表录音请求已结束</string>
+    <string name="watch_stream_detached">传输已结束，原录音保存在手表</string>
+    <string name="watch_stream_saved">已保存手表录音</string>
+</resources>

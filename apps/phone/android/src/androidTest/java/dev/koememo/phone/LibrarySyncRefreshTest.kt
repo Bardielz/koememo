@@ -66,9 +66,11 @@ class LibrarySyncRefreshTest {
         val todayWords = checkpoint(part, "Manuscript for the selected run")
         File(archive, TimelineJournal.FILE).writeText("""
             {"event":"run_started","run":"earlier","elapsed_ms":1,"sample_rate":16000,"wall_ms":1795107227077}
-            {"event":"segment_closed","run":"earlier","file":"${early.name}"}
+            {"event":"segment_closed","run":"earlier","file":"${early.name}","playback_start_us":0,"end_pts_us":1000000,"sha256":"${early.sha256()}"}
+            {"event":"audio_context","run":"earlier","file":"${early.name}","sha256":"${early.sha256()}","start_ms":0,"motion_count":1,"mean_enmo":0.2,"heart_count":7,"valid_heart_count":7,"heart_seconds":1,"min_bpm":69,"max_bpm":73}
             {"event":"run_started","run":"today","elapsed_ms":2,"sample_rate":16000,"wall_ms":1796018160000}
-            {"event":"segment_closed","run":"today","file":"${today.name}"}
+            {"event":"segment_closed","run":"today","file":"${today.name}","playback_start_us":0,"end_pts_us":1000000,"sha256":"${part.sha256()}"}
+            {"event":"audio_context","run":"today","file":"${today.name}","sha256":"${part.sha256()}","start_ms":0,"motion_count":1,"mean_enmo":0.2,"heart_count":2,"valid_heart_count":2,"heart_seconds":1,"min_bpm":69,"max_bpm":73}
             {"event":"segment_closed","run":"today","file":"${next.name}"}
         """.trimIndent())
         val library = instrumentation.startActivitySync(Intent(context, LibraryActivity::class.java)
@@ -93,7 +95,8 @@ class LibrarySyncRefreshTest {
             }
             waitUntil {
                 library.window.decorView.descendants().firstOrNull {
-                    it.contentDescription?.contains("Today") == true && it.isClickable && it.isShown
+                    it.contentDescription?.contains("Today") == true && it.contentDescription?.contains("Current run summary") == true &&
+                        it.isClickable && it.isShown
                 }?.performClick() == true
             }
             waitUntil {
@@ -106,13 +109,39 @@ class LibrarySyncRefreshTest {
                 val views = requireNotNull(detail).window.decorView.descendants()
                 val text = views.filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
                 text.any { it.contains("Manuscript for the selected run") } && "Current run summary" in text &&
+                    context.getString(R.string.health_local_summary, 1, context.getString(R.string.health_local_valid, 2)) in text &&
                     text.none { it.contains("other run", ignoreCase = true) }
             }
             instrumentation.runOnMainSync {
                 val menu = requireNotNull(detail).window.decorView.descendants()
                     .filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single().menu
-                assertTrue((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.watch_full_archive) })
+                val archiveItem = (0 until menu.size()).map(menu::getItem).single { it.isVisible && it.title == context.getString(R.string.watch_day_archive) }
+                assertTrue((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.session_motion) })
+                assertTrue((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.health_title) })
                 assertFalse((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.batch_queue) })
+                (menu as androidx.appcompat.view.menu.MenuBuilder).performItemAction(archiveItem, 0)
+            }
+            val until = SystemClock.uptimeMillis() + 10_000
+            val neutralLabel = context.getString(R.string.watch_original_archive)
+            var neutral: android.view.accessibility.AccessibilityNodeInfo? = null
+            while (neutral == null && SystemClock.uptimeMillis() < until) {
+                val window = instrumentation.uiAutomation.rootInActiveWindow
+                neutral = window?.findAccessibilityNodeInfosByText(neutralLabel)?.firstOrNull()
+                if (neutral == null) { SystemClock.sleep(100); continue }
+                assertTrue(window!!.findAccessibilityNodeInfosByText("Earlier").isEmpty())
+                assertTrue(window.findAccessibilityNodeInfosByText("Today").isNotEmpty())
+            }
+            assertTrue(requireNotNull(neutral).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+            val from = detail
+            waitUntil {
+                val original = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<TranscriptionActivity>().firstOrNull { it != from } ?: return@waitUntil false
+                val transport = android.view.inspector.WindowInspector.getGlobalWindowViews().asSequence()
+                    .flatMap { it.descendants() }.filterIsInstance<RecordingPlayer>()
+                    .singleOrNull { it.context === original && it.isShown }
+                if (transport?.currentFile?.canonicalFile != today.canonicalFile) return@waitUntil false
+                original.finish()
+                true
             }
         } finally {
             instrumentation.runOnMainSync { detail?.finish(); library.finish() }

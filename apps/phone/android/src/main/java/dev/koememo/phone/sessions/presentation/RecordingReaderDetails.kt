@@ -10,6 +10,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.domain.SessionPlayback
+import dev.koememo.phone.playback.domain.AudioTrack
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
@@ -44,6 +45,13 @@ internal class RecordingReaderDetails(
     private var restored = state?.getString("detail_file")?.let(::File)
     private var offset = state?.getInt("detail_offset") ?: 0
     private var runTime: Long? = null
+    private var playableClips: List<SessionClip> = emptyList()
+    private var fullTranscript = false
+
+    fun showingTranscript(expanded: Boolean) {
+        fullTranscript = expanded
+        refresh()
+    }
 
     fun attach(bar: MaterialToolbar) = with(screen) {
         toolbar = bar
@@ -67,14 +75,14 @@ internal class RecordingReaderDetails(
             }
         }
         if (watchRun == null) bar.action(getString(R.string.recording_details)) { showRecordingDetails(directory, io) }
-        else bar.action(getString(R.string.watch_full_archive)) {
+        else bar.action(getString(R.string.watch_day_archive)) {
             player().pauseForNavigation()
-            startActivity(recordingReaderIntent(directory))
+            showWatchDayArchive(directory, watchRun, io, player().currentFile, player().currentOffset, message)
         }
         bar.action(getString(R.string.dual_timeline)) { showRecordingAlignment(player(), io, message) }
-        if (!directory.isPhoneSession() && watchRun == null) {
-            bar.action(getString(R.string.session_marks)) { showRecordingMarks(directory, message, playAt) }
-            bar.action(getString(R.string.session_motion)) { showRecordingContext(directory, message, playAt) }
+        if (!directory.isPhoneSession()) {
+            if (watchRun == null) bar.action(getString(R.string.session_marks)) { showRecordingMarks(directory, message, playAt) }
+            bar.action(getString(R.string.session_motion)) { showRecordingContext(directory, playableClips, message, playAt) }
         }
         refresh()
     }
@@ -101,13 +109,36 @@ internal class RecordingReaderDetails(
             name != null || date != null -> source
             else -> null
         }
+        if (screen.intent.hasExtra(ARCHIVE_ORIGIN)) {
+            toolbar.title = name ?: screen.getString(R.string.watch_original_archive)
+            toolbar.subtitle = screen.getString(R.string.archive_from_recording,
+                format.format(Date(screen.intent.getLongExtra(ARCHIVE_TIME, 0))))
+        }
+        if (fullTranscript) {
+            if (!screen.intent.hasExtra(ARCHIVE_ORIGIN)) toolbar.subtitle = toolbar.title
+            toolbar.setTitle(R.string.full_transcript)
+        }
         summary.bind(saved)
+        player().setArtworkWords(saved?.value?.artworkWords.orEmpty())
     }
 
-    fun bind(audio: SessionPlayback, clips: List<SessionClip>, wallMs: Long? = null) {
+    fun preview(track: AudioTrack, wallMs: Long) {
+        if (playlist != null || restored != null || screen.intent.hasExtra("alignedFile") || screen.intent.hasExtra(ARCHIVE_ORIGIN)) return
+        bind(SessionPlayback(listOf(track)), emptyList(), wallMs)
+    }
+
+    fun bind(audio: SessionPlayback, clips: List<SessionClip>, wallMs: Long? = null, originFiles: Set<String> = emptySet()) {
         if (runTime != wallMs) { runTime = wallMs; refresh() }
+        playableClips = clips
         val transport = player()
-        if (playlist?.tracks != audio.tracks) {
+        val origin = screen.intent.getStringExtra(ARCHIVE_ORIGIN)
+        if (origin != null && restored == null && playlist == null) {
+            val valid = clips.filter { !it.hashMismatch && it.file.name in originFiles }
+            val selected = valid.firstOrNull { it.file.name == screen.intent.getStringExtra(ARCHIVE_FILE) }
+            restored = (selected ?: valid.firstOrNull())?.file
+            offset = if (selected == null) 0 else screen.intent.getIntExtra(ARCHIVE_OFFSET, 0)
+        }
+        if (playlist?.tracks != audio.tracks && !transport.updateQueue(audio)) {
             val current = transport.currentFile
             transport.bind(audio, current ?: restored, if (current == null) offset else transport.currentOffset)
             restored = null

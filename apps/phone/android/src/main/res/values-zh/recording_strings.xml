@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sync_wait_background">等待重新连接。若进度长时间停住，可返回录音库续传。</string>
+    <string name="watch_day_archive">查看当日归档</string>
+    <string name="watch_day_title">%1$s · 手表录音</string>
+    <string name="watch_original_archive">原始归档与文字稿</string>
+    <string name="archive_from_recording">从 %1$s 的录音进入</string>
+    <string name="archive_no_words">所选录音还没有文字稿</string>
+    <string name="full_transcript">完整文稿</string>
+    <string name="open_full_transcript">查看完整文稿</string>
     <string name="source_all">全部</string>
     <string name="date_unknown">日期未知</string>
     <string name="today">今天</string>
@@ -93,7 +101,7 @@
     <string name="available_audio">可回听</string>
     <string name="await_audio">等待音频同步</string>
     <string name="watch_archive">手表录音归档</string>
-    <string name="watch_full_archive">查看完整归档与文字稿</string>
+    <string name="archive_origin_no_text">所选录音暂时没有可定位的文字稿。</string>
     <string name="watch_run_available">可回听已到部分 · %1$d/%2$d 段</string>
     <string name="watch_run_ready">已收齐 · 可完整回听</string>
     <string name="sync_wait_catalog">正在等待手表发送录音清单</string>

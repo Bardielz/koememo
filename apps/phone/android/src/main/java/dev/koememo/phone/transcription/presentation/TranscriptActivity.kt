@@ -36,7 +36,15 @@ import dev.koememo.phone.TranscriptLabActivity
 import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.playback.infrastructure.sessionPlayback
+import dev.koememo.phone.playback.infrastructure.firstVerifiedWatchTrack
+import dev.koememo.phone.sessions.presentation.RecordingHealthPanel
+import dev.koememo.phone.sessions.domain.HealthInterval
 import dev.koememo.phone.sessions.presentation.RecordingReaderDetails
+import dev.koememo.phone.sessions.presentation.ARCHIVE_ORIGIN
+import dev.koememo.phone.sessions.presentation.ARCHIVE_FILE
+import dev.koememo.phone.sessions.presentation.ARCHIVE_OFFSET
+import dev.koememo.phone.sessions.presentation.RecordingTranscriptPanel
+import dev.koememo.phone.sessions.presentation.OPEN_FULL_TRANSCRIPT
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
@@ -126,7 +134,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private var restoreTop = 0
     private val watchRun get() = intent.getStringExtra("watchRun")
     private val watchIndex = WatchRecordingIndex()
+    private var pendingArchivePosition = false
+    private var originFiles = emptySet<String>()
     private var awaitingRunFiles = true
+    private var missingRunTimeline = false
     private val refreshRun = Runnable { if (visible && awaitingRunFiles) load() }
     private val bookmarkStore by lazy { TranscriptBookmarks(this, target, watchRun) }
     private var bookmarks = emptyList<ParagraphBookmark>()
@@ -138,6 +149,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var search: EditText
     private lateinit var player: RecordingPlayer
     private var recording: RecordingReaderDetails? = null
+    private var healthPanel: RecordingHealthPanel? = null
+    private var selectedHealthLine: TranscriptLine? = null
+    private var selectedHealthCaption: LiveLine? = null
+    private var transcriptPanel: RecordingTranscriptPanel? = null
     private var trackHashes = emptyMap<File, String>()
     private val io = Executors.newSingleThreadExecutor()
     private var catalog: AudioSession? = null // Owned by io.
@@ -162,6 +177,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var readingArea: LinearLayout
     private lateinit var readingFrame: FrameLayout
     private var playerPreference: Boolean? = null
+    private var detailPlayerCollapsed = false
     private var settingPlayerMode = false
     private lateinit var rail: ParagraphRail
     private lateinit var list: ListView
@@ -196,8 +212,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
         activeSpeaker = state?.getInt("reader_speaker")?.takeIf { it > 0 }
         restoreKey = state?.getString("reading_key")
         restoreTop = state?.getInt("reading_top") ?: 0
+        pendingArchivePosition = state?.getBoolean("pending_archive_position") ?: intent.hasExtra(ARCHIVE_ORIGIN)
         sessionSpeakers = SessionSpeakers(this, directory)
         if (target.isDirectory && intent.getBooleanExtra("recordingDetail", false)) {
+            healthPanel = RecordingHealthPanel(this) { adapter.notifyDataSetChanged() }
             recording = RecordingReaderDetails(this, target, watchRun, { player }, { choice }, io,
                 { text -> status.text = text }, { file, offset, hash ->
                     io.execute {
@@ -211,12 +229,17 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom); insets
         }
-        layout.addView(navigationBar(getString(R.string.transcript), back = true).apply {
-            setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        player = RecordingPlayer(this, showSeekBar = recording != null)
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        layout.addView(header)
+        val reader = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        header.addView(navigationBar(getString(R.string.transcript), back = true).apply {
+            setNavigationOnClickListener { readerBack() }
             subtitle = if (target.isDirectory) RecordingNames(this@TranscriptActivity).get(target)
                 ?: sessionTitle(target, resources.configuration.locales[0]) else target.name
             recording?.attach(this)
-            action(getString(R.string.reader_search), true, ::toggleSearch).setIcon(R.drawable.ic_search_recordings)
+            healthPanel?.let { panel -> action(getString(R.string.health_title)) { panel.configure() } }
+            action(getString(R.string.reader_search), true) { transcriptPanel?.open(); toggleSearch() }.setIcon(R.drawable.ic_search_recordings)
             transcribeMenu = action(getString(R.string.improve_transcript)) { onTranscriptionAction() }
             originalCaptions = action(getString(R.string.recorded_wording)) { showRecordedWording() }
             originalCaptions.isVisible = false
@@ -224,8 +247,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 actionItemsMenu = action(getString(R.string.action_items)) { showActionItems() }.apply { isEnabled = false }
             }
             modelAction = action(getString(R.string.transcript_model)) { selectModel() }
-            action(getString(R.string.reader_bookmarks)) { showBookmarks() }
-            action(getString(R.string.reader_rail_side)) { chooseRailSide() }
+            action(getString(R.string.reader_bookmarks)) { transcriptPanel?.open(); showBookmarks() }
+            action(getString(R.string.reader_rail_side)) { transcriptPanel?.open(); chooseRailSide() }
             if (watchRun == null) action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             if (watchRun == null) action(getString(R.string.batch_schedule)) {
                 MaterialAlertDialogBuilder(this@TranscriptActivity)
@@ -265,28 +288,22 @@ abstract class TranscriptActivity : AppCompatActivity() {
             setText(state?.getString("query").orEmpty())
             visibility = if (text.isNotEmpty() || state?.getBoolean("search_open") == true) View.VISIBLE else View.GONE
         }
-        layout.addView(action); layout.addView(status)
+        header.addView(action); header.addView(status)
         speakerStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
-        layout.addView(speakerStatus)
-        layout.addView(reviewStatus)
-        player = RecordingPlayer(this, showSeekBar = recording != null)
+        header.addView(speakerStatus)
+        header.addView(reviewStatus)
         closeSearchOnBack.isEnabled = search.visibility == View.VISIBLE
         onBackPressedDispatcher.addCallback(this, closeSearchOnBack)
         onBackPressedDispatcher.addCallback(this, closeExcerptOnBack)
-        layout.addView(search)
+        reader.addView(search)
         legend = SpeakerLegendView(this)
-        layout.addView(legend)
+        reader.addView(legend)
         list = ListView(this).apply {
-            // ListView explicitly measures header rows, even when the header itself is GONE.
-            // A wrapping container measures zero while its optional summary child is hidden.
-            recording?.summary?.let { summary ->
-                addHeaderView(FrameLayout(context).apply { addView(summary) }, null, false)
-            }
             divider = null
             isVerticalScrollBarEnabled = false
             // Initial captions and offline pages arrive asynchronously. Keep a newly opened
-            // recording at its summary and first paragraph; playback has its own follow logic.
+            // recording at its first paragraph; playback has its own follow logic.
             transcriptMode = if (recording != null) AbsListView.TRANSCRIPT_MODE_DISABLED else AbsListView.TRANSCRIPT_MODE_NORMAL
             adapter = this@TranscriptActivity.adapter
             setOnItemClickListener { _, _, position, _ ->
@@ -355,7 +372,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         readingFrame.addView(noMatches, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER))
-        layout.addView(readingFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        reader.addView(readingFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         resumeReading = com.google.android.material.button.MaterialButton(this, null, MaterialR.attr.materialButtonTonalStyle).apply {
             setText(R.string.transcript_return_playback)
             visibility = View.GONE
@@ -367,14 +384,35 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         readingFrame.addView(resumeReading, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or
             android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = readingFrame.dp(8) })
-        readingFrame.addView(player, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
+        val detail = recording
+        if (detail == null) {
+            layout.addView(reader, LinearLayout.LayoutParams(-1, 0, 1f))
+            readingFrame.addView(player, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
+        } else {
+            transcriptPanel = RecordingTranscriptPanel(this, header, reader, readingFrame, player, detail.summary, healthPanel?.view, {
+                val full = transcriptPanel?.expanded == true
+                detail.showingTranscript(full)
+                if (!full) {
+                    rail.dismissPreview()
+                    if (search.visibility == View.VISIBLE) toggleSearch()
+                }
+                updatePlayerMode()
+                if (full && followPlayback) cue?.let { followRow(it.row, true) }
+            }, ::readerBack).also { layout.addView(it, LinearLayout.LayoutParams(-1, 0, 1f)) }
+        }
         list.clipToPadding = false
         playerPreference = state?.takeIf { it.containsKey("reader_player_collapsed") }?.getBoolean("reader_player_collapsed")
+        detailPlayerCollapsed = state?.getBoolean("detail_player_collapsed") ?: false
         player.onCollapsedChanged = { collapsed ->
-            if (!settingPlayerMode) playerPreference = collapsed
+            if (!settingPlayerMode) {
+                if (transcriptPanel?.expanded == false) detailPlayerCollapsed = collapsed else playerPreference = collapsed
+            }
             positionPlayer()
         }
-        readingFrame.viewTreeObserver.addOnGlobalLayoutListener { sizeReadingArea() }
+        readingFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> sizeReadingArea() }
+        player.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (player.parent === readingFrame) sizeReadingArea()
+        }
         player.onPosition = ::playbackPosition
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -382,6 +420,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {}
         })
         setContentView(layout)
+        if (state?.getBoolean("full_transcript") ?: intent.getBooleanExtra(OPEN_FULL_TRANSCRIPT, false)) transcriptPanel?.open()
         var lastDone = -1
         if (watchRun == null) sessionSpeakers.observe().observe(this) { jobs ->
             val work = jobs.firstOrNull { !it.state.isFinished }
@@ -411,6 +450,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         TranscriptionQueue.reconcile(this)
         visible = true
         recording?.start()
+        healthPanel?.start()
         OfflineTranscriptionJob.listeners.add(changed)
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         load()
@@ -418,12 +458,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
     override fun onStop() {
         if (::list.isInitialized) list.removeCallbacks(refreshRun)
         recording?.stop()
+        healthPanel?.stop()
         OfflineTranscriptionJob.listeners.remove(changed)
         syncState.unregisterOnSharedPreferenceChangeListener(syncListener)
         visible = false
         super.onStop()
     }
     override fun onDestroy() {
+        transcriptPanel?.close()
         repairWorker.shutdownNow()
         io.shutdownNow()
         if (::player.isInitialized) player.release()
@@ -431,8 +473,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
+        state.putBoolean("full_transcript", transcriptPanel?.expanded == true)
+        state.putBoolean("detail_player_collapsed", detailPlayerCollapsed)
         playerPreference?.let { state.putBoolean("reader_player_collapsed", it) }
         recording?.save(state)
+        state.putBoolean("pending_archive_position", pendingArchivePosition)
         state.putString("pending_gap", pendingGap)
         if (::search.isInitialized) {
             state.putString("query", search.text.toString())
@@ -556,10 +601,13 @@ abstract class TranscriptActivity : AppCompatActivity() {
 
     private fun updatePlayerMode() {
         val hasText = manuscript.isNotEmpty()
+        val detail = transcriptPanel?.expanded == false
         settingPlayerMode = true
         try {
+            player.setRecordingBand(detail)
             player.setCollapsible(recording != null || hasText)
-            player.setCollapsed(playerPreference ?: hasText)
+            player.setCollapsed(if (detail) detailPlayerCollapsed else playerPreference ?: hasText)
+            player.setSeekBarVisible(detail || (recording != null && !hasText))
         } finally {
             settingPlayerMode = false
         }
@@ -577,7 +625,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             params.gravity = gravity
             player.layoutParams = params
         }
-        sizeReadingArea()
+        if (player.parent === readingFrame) sizeReadingArea()
     }
 
     private fun sizeReadingArea() {
@@ -602,6 +650,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun load(changedFile: File? = null) {
         val selectedModel = choice
         val runId = watchRun
+        val previewAudio = runId != null && changedFile == null && recording != null && player.currentFile == null
         val previewCaptions = runId == null && !ready && captions.isEmpty() && target.isDirectory && changedFile == null
         io.execute {
             try {
@@ -610,17 +659,24 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 if (runId != null && scope == null) {
                     catalog = null
                     ui {
+                        missingRunTimeline = true
                         awaitingRunFiles = true
                         ready = false
                         pages.clear()
                         captions = emptyList()
                         clockRun = null
                         trackHashes = emptyMap()
+                        healthPanel?.bind(null, "")
                         recording?.bind(SessionPlayback(emptyList()), emptyList())
                         rebuild()
                         controls()
                     }
                     return@execute
+                }
+                if (previewAudio && scope != null) {
+                    runCatching { firstVerifiedWatchTrack(directory, scope) }.getOrNull()?.let { track ->
+                        ui { recording?.preview(track, scope.wallMs) }
+                    }
                 }
                 val journal: Result<List<LiveLine>>? = if (scope == null && changedFile == null && target.isDirectory) runCatching {
                     if (File(target, CaptionJournal.FILE).isFile) CaptionJournal(target).read() else emptyList()
@@ -648,11 +704,29 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 } else catalog ?: return@execute
                 if (recording != null && changedFile == null) {
                     val audio = sessionPlayback(directory, session)
+                    val run = session.runs.singleOrNull()
+                    val period = run?.endWallMs?.takeIf { it > run.wallMs }?.let { HealthInterval(run.wallMs, it) }
+                    val windows = session.mapped.flatMap { it.span!!.windows.values }
+                    val localSummary = if (windows.isEmpty()) "" else {
+                        val motion = windows.count { it.motionCount > 0 }
+                        val valid = windows.sumOf { it.validHeartCount }
+                        val heart = when {
+                            valid > 0 -> getString(R.string.health_local_valid, valid)
+                            windows.any { it.heartCount > 0 } -> getString(R.string.health_local_invalid)
+                            else -> getString(R.string.health_local_absent)
+                        }
+                        getString(R.string.health_local_summary, motion, heart)
+                    }
                     val hashes = session.clips.filterNot { it.hashMismatch }.associate { it.file to it.hash }
+                    val origin = intent.getStringExtra(ARCHIVE_ORIGIN)?.let { id ->
+                        watchIndex.runs(directory).firstOrNull { it.id == id }
+                    }
                     ui {
+                        originFiles = origin?.files.orEmpty()
                         trackHashes = hashes
                         awaitingRunFiles = scope != null && hashes.size < scope.files.size
-                        recording?.bind(audio, session.clips, scope?.wallMs)
+                        recording?.bind(audio, session.clips, scope?.wallMs, originFiles)
+                        healthPanel?.bind(period, localSummary)
                     }
                 }
                 val live = journal?.mapCatching { savedCaptions(target, session, it, speakerData, speakerNames) }
@@ -688,6 +762,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val top = list.getChildAt(0)?.top ?: 0
         manuscript = manuscriptRows(clockRun, pages.values.flatMap { it.lines }, captions,
             pages.values.flatMap { it.processed }, pages.values.flatMap { it.speech })
+        transcriptPanel?.bind(transcriptExcerpt(manuscript), manuscript.isNotEmpty())
         refreshBookmarks()
         rowVoices = manuscript.map { it.speakerIds() }
         speakerEntries = rowVoices.flatten().distinct().sorted().map { id ->
@@ -708,6 +783,17 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val index = if (exact >= 0) exact else if (time == null) -1 else
                 shown.indexOfLast { item -> location(item)?.let { it <= time } == true }
             if (index >= 0 && index != position) list.setSelectionFromTop(index + list.headerViewsCount, top)
+        }
+        if (ready && pendingArchivePosition) {
+            pendingArchivePosition = false
+            val file = trackHashes.keys.firstOrNull { it.name == intent.getStringExtra(ARCHIVE_FILE) && it.name in originFiles }
+            val row = file?.let { playbackReading.at(it, trackHashes.getValue(it), intent.getIntExtra(ARCHIVE_OFFSET, 0))?.row }
+                ?: shown.indexOfFirst { item -> when (item) {
+                    is ManuscriptRow.Caption -> item.value.audio.any { it.clip.file.name in originFiles }
+                    is ManuscriptRow.Paragraph -> item.parts.any { it.line.clip.file.name in originFiles }
+                } }
+            if (row >= 0) list.setSelectionFromTop(row + list.headerViewsCount, 0)
+            else Toast.makeText(this, R.string.archive_origin_no_text, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -753,6 +839,34 @@ abstract class TranscriptActivity : AppCompatActivity() {
 
     private fun captionText(caption: SavedCaption): String =
         caption.edited ?: caption.repair?.ifBlank { getString(R.string.gap_no_speech) } ?: caption.line.label(this)
+
+    private fun transcriptExcerpt(rows: List<ManuscriptRow>): String = buildString {
+        for (row in rows) {
+            val text = when (row) {
+                is ManuscriptRow.Paragraph -> row.parts.joinToString("") { it.text }
+                is ManuscriptRow.Caption -> if (row.value.line.kind == "sentence" || !row.value.repair.isNullOrBlank())
+                    captionText(row.value) else continue
+            }.trim()
+            if (text.isEmpty()) continue
+            if (isNotEmpty()) append(' ')
+            val remaining = 384 - length
+            if (text.length >= remaining) {
+                val end = if (remaining > 0 && text[remaining - 1].isHighSurrogate()) remaining - 1 else remaining
+                append(text, 0, end)
+                break
+            }
+            append(text)
+        }
+    }.replace(Regex("\\s+"), " ")
+
+    private fun readerBack() {
+        when {
+            closeExcerptOnBack.isEnabled -> rail.dismissPreview()
+            closeSearchOnBack.isEnabled -> toggleSearch()
+            transcriptPanel?.expanded == true -> transcriptPanel?.close()
+            else -> onBackPressedDispatcher.onBackPressed()
+        }
+    }
 
     private val railClock by lazy {
         java.text.SimpleDateFormat("HH:mm:ss", resources.configuration.locales[0])
@@ -841,7 +955,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
         noMatches.visibility = if (manuscript.isNotEmpty() && shown.isEmpty()) View.VISIBLE else View.GONE
         playbackReading = PlaybackReading(shown)
         updatePlayerMode()
-        player.setSeekBarVisible(recording != null && manuscript.isEmpty())
         cue = player.preparedFile?.let { playbackReading.at(it, playingHash, player.currentOffset) }
         adapter.notifyDataSetChanged()
         restoreKey?.let { key ->
@@ -867,7 +980,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             transcribeMenu.isVisible = false
             modelAction.isVisible = false
             status.text = when {
-                !ready -> getString(R.string.watch_run_wait_timeline)
+                !ready -> getString(if (missingRunTimeline) R.string.watch_run_wait_timeline else R.string.loading)
                 pages.isEmpty() -> getString(R.string.reader_wait_audio)
                 manuscript.isEmpty() -> getString(R.string.reader_no_transcript)
                 else -> ""
@@ -1042,6 +1155,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
 
     private fun playCaption(line: LiveLine) {
+        selectedHealthLine = null
+        selectedHealthCaption = line
+        adapter.notifyDataSetChanged()
         io.execute {
             val run = catalog?.runs?.singleOrNull()
             val audio = run?.locateFrame(line.start * run.rate / LiveCaptionSession.RATE) as? MarkPosition.Audio
@@ -1052,6 +1168,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
 
     private fun play(line: TranscriptLine) {
+        selectedHealthCaption = null
+        selectedHealthLine = line
+        adapter.notifyDataSetChanged()
         io.execute { playVerified(line.clip, line.start) }
     }
 
@@ -1267,6 +1386,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
 
     private fun followRow(position: Int, jump: Boolean = false) {
+        if (transcriptPanel?.expanded == false) return
         if (!followPlayback || search.text.isNotEmpty()) return
         val exploring = getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
         if (exploring && !jump) return
@@ -1332,6 +1452,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     if (caption.line.kind == "sentence" || !caption.repair.isNullOrBlank())
                         highlightSentences(row, 0, length, caption.speakerId)
                 }, TextView.BufferType.SPANNABLE)
+                val health = if (selectedHealthCaption == caption.line) healthPanel?.pulseFor(caption.audio) else null
+                row.sensorSummary.text = health
+                row.sensorSummary.visibility = if (health == null) View.GONE else View.VISIBLE
+                if (health != null) row.contentDescription = "${row.contentDescription} · $health"
                 markPlayback(row, position)
                 return row
             }
@@ -1366,7 +1490,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     }
                 }
             }
-            val context = paragraph.mapNotNull { it.line.sensorWindow?.description() }.distinct().joinToString(" · ")
+            val selected = paragraph.firstOrNull { it.line == selectedHealthLine }?.line
+            val context = listOfNotNull(selected?.sensorWindow?.description(this@TranscriptActivity), selected?.let {
+                healthPanel?.pulseFor(listOf(CaptionAudio(it.clip, it.start * 1000L, it.end * 1000L)))
+            }).joinToString(" · ")
             row.time.text = badge
             row.time.visibility = if (badge.isEmpty()) View.GONE else View.VISIBLE
             row.contentDescription = listOf(speakerLabel, readingPosition(position), badge, body.toString(), context).filter(String::isNotBlank).joinToString(" · ")

@@ -1,0 +1,37 @@
+<resources>
+    <string name="health_title">Health Connect records</string>
+    <string name="health_explanation">On Android 14 or later, KoeMemo can read workouts, steps and measured heart rates from Health Connect for this recording’s time range. You choose each permission. Results appear locally in the reader and are never sent to a model. You can turn this off here or revoke access in system settings.</string>
+    <string name="health_unavailable">Health Connect is unavailable on this phone. Synced watch measurements remain accessible.</string>
+    <string name="health_no_permissions">Health Connect · Permission required</string>
+    <string name="health_no_clock">Health Connect · A single recording with a known start and end is required</string>
+    <string name="health_loading">Reading Health Connect…</string>
+    <string name="health_partial">Partial access</string>
+    <string name="health_empty">No matching health records yet</string>
+    <string name="health_error">Could not read Health Connect. Check access or retry later.</string>
+    <string name="health_enable">Choose permissions</string>
+    <string name="health_refresh">Refresh</string>
+    <string name="health_disable">Turn off</string>
+    <string name="health_walk">Walk</string>
+    <string name="health_run">Run</string>
+    <string name="health_cycle">Cycling</string>
+    <string name="health_swim">Swimming</string>
+    <string name="health_workout">Other exercise</string>
+    <string name="health_overlap">%1$s · %2$s</string>
+    <string name="health_steps">%1$d steps</string>
+    <string name="health_pulse">%1$d bpm</string>
+    <string name="health_pulse_range">%1$d–%2$d bpm</string>
+    <string name="health_local_summary">Watch · %1$d motion windows · %2$s</string>
+    <string name="health_local_valid">%1$d valid pulse samples</string>
+    <string name="health_local_invalid">No valid pulse (poor contact or signal)</string>
+    <string name="health_local_absent">No pulse samples</string>
+    <string name="health_motion">Wrist motion %1$.2f m/s²</string>
+    <string name="health_no_motion">No motion samples</string>
+    <string name="health_watch_pulse">Heart rate %1$s bpm</string>
+    <string name="health_watch_pulse_range">Heart rate %1$s–%2$s bpm</string>
+    <string name="health_coverage">Valid pulse samples: %1$d/%2$d · %3$d/%4$d seconds without a valid reading</string>
+    <string name="health_by_motion">Watch samples · strongest motion first</string>
+    <string name="health_by_time">Watch samples · chronological</string>
+    <string name="health_sort_time">Sort by time</string>
+    <string name="health_sort_motion">Sort by motion</string>
+    <string name="health_watch_error">Could not read watch samples</string>
+</resources>

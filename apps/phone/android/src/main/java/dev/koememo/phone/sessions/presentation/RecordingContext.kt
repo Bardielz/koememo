@@ -1,18 +1,17 @@
 package dev.koememo.phone.sessions.presentation
 
+import android.content.Context
+import dev.koememo.phone.R
 import dev.koememo.sync.ContextWindow
-import java.util.Locale
+import java.text.NumberFormat
 
-internal fun ContextWindow.description(): String {
-    val motion = meanMotion?.let { String.format(Locale.getDefault(), "腕部活动 %.2f m/s²", it) }
-        ?: "无运动样本"
+internal fun ContextWindow.description(context: Context): String = with(context) {
+    val motion = meanMotion?.let { getString(R.string.health_motion, it) } ?: getString(R.string.health_no_motion)
+    val format = NumberFormat.getNumberInstance(resources.configuration.locales[0]).apply { maximumFractionDigits = 1 }
     val heart = when {
-        validHeartCount == 0 -> if (heartCount == 0) "未收到心率" else "无有效心率"
-        minBpm == maxBpm -> "心率 ${formatBpm(minBpm!!)} BPM"
-        else -> "心率 ${formatBpm(minBpm!!)}–${formatBpm(maxBpm!!)} BPM"
+        validHeartCount == 0 -> getString(if (heartCount == 0) R.string.health_local_absent else R.string.health_local_invalid)
+        minBpm == maxBpm -> getString(R.string.health_watch_pulse, format.format(minBpm))
+        else -> getString(R.string.health_watch_pulse_range, format.format(minBpm), format.format(maxBpm))
     }
-    return "$motion　$heart\n有效心率 $validHeartCount/$heartCount 条，${seconds - heartSeconds}/${seconds} 个秒格无有效读数"
+    "$motion · $heart\n" + getString(R.string.health_coverage, validHeartCount, heartCount, seconds - heartSeconds, seconds)
 }
-
-private fun formatBpm(bpm: Double): String = if (bpm == bpm.toInt().toDouble()) bpm.toInt().toString()
-    else String.format(Locale.getDefault(), "%.1f", bpm)

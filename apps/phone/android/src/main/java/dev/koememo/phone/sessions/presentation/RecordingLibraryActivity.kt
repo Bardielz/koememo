@@ -31,7 +31,8 @@ import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
 import dev.koememo.phone.recording.infrastructure.RecordingLiveNotification
 import dev.koememo.phone.recording.infrastructure.PhoneCaptureService
-import dev.koememo.phone.recording.infrastructure.PhoneMicrophone
+import dev.koememo.phone.recording.infrastructure.RecordingInputs
+import dev.koememo.phone.recording.infrastructure.WatchStreamService
 import dev.koememo.phone.recording.infrastructure.inputLabel
 import dev.koememo.phone.sessions.infrastructure.watchRecordingListing
 import dev.koememo.phone.sessions.infrastructure.WatchRecordingIndex
@@ -73,6 +74,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private val root get() = File(filesDir, "audio")
     private val captureState by lazy { getSharedPreferences(PhoneCaptureService.STATE, MODE_PRIVATE) }
     private lateinit var recordAction: MaterialButton
+    private lateinit var inputAction: ImageButton
+    private val inputs by lazy { RecordingInputs(this) { if (::inputAction.isInitialized) renderCapture() } }
+    private var permissionStart: Bundle? = null
+    private val tick = Runnable { renderRecordButton() }
     private lateinit var recordStatus: TextView
     private lateinit var openSaved: MenuItem
     private lateinit var liveSwitch: MaterialButton
@@ -130,6 +135,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        permissionStart = state?.getBundle("permissionStart")
         intent.getStringExtra("segments")?.let {
             val dir = File(it).canonicalFile
             if (dir == root.canonicalFile || !dir.toPath().startsWith(root.canonicalFile.toPath()) || !dir.isDirectory) { finish(); return }
@@ -189,6 +195,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
             capture.addView(actions)
             recordAction = MaterialButton(this).apply {
+                fontFeatureSettings = "tnum"
                 minimumHeight = dp(48)
                 cornerRadius = dp(24)
                 insetTop = 0
@@ -201,6 +208,13 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 setOnClickListener { phoneRecording() }
             }
             actions.addView(recordAction)
+            inputAction = ImageButton(this).apply {
+                setImageResource(R.drawable.ic_record_inputs)
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                imageTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                setOnClickListener { chooseRecordingInputs(inputs, ::renderCapture) }
+            }
+            actions.addView(inputAction, LinearLayout.LayoutParams(actions.dp(48), actions.dp(48)))
             actions.addView(View(this), LinearLayout.LayoutParams(actions.dp(6), 1, 1f))
             liveSwitch = MaterialButton(this).apply {
                 cornerRadius = dp(24)
@@ -242,6 +256,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 }
             }
             LiveTranscription.display.observe(this, dock::update)
+            WatchStreamService.state.observe(this) { renderCapture() }
             if (state?.getBoolean("liveSheet") == true || (state == null && intent.action == RecordingLiveNotification.OPEN_LIVE))
                 dock.post { dock.expand() }
         }
@@ -389,15 +404,15 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val saving = active && savedState == PhoneCaptureService.STOPPING
         val finishing = active && savedState == PhoneCaptureService.FINISHING_CAPTIONS
         updateCaptureDock()
-        recordAction.isEnabled = !saving && !finishing
-        recordAction.setIconResource(if (active) R.drawable.ic_stop_record else R.drawable.ic_record_dot)
-        recordAction.setText(when {
-            saving -> R.string.record_saving
-            finishing -> R.string.record_saved
-            active -> R.string.stop_save
-            else -> R.string.record_phone
-        })
-        liveSwitch.isEnabled = !active && !importingLiveModel && download?.state?.isFinished != false
+        val remote = WatchStreamService.state.value
+        val streaming = remote?.active == true
+        renderRecordButton()
+        inputAction.isEnabled = !active && !streaming
+        val localInputs = if (inputAction.isEnabled) inputs.local() else emptyList()
+        val chosen = listOfNotNull(inputs.microphone(localInputs)?.label(this), inputs.watch?.let { inputs.watches[it] })
+        inputAction.contentDescription = (listOf(getString(R.string.record_inputs)) + chosen).joinToString(" · ")
+        inputAction.tooltipText = inputAction.contentDescription
+        liveSwitch.isEnabled = !active && !streaming && !importingLiveModel && download?.state?.isFinished != false
         liveSwitch.isChecked = captureState.getBoolean(LiveModel.ENABLED, false) && LiveAsrEngine.installed(this)
         liveSwitch.iconTint = ColorStateList.valueOf(MaterialColors.getColor(liveSwitch, if (liveSwitch.isChecked)
             MaterialR.attr.colorOnSecondaryContainer else MaterialR.attr.colorOnSurfaceVariant))
@@ -409,6 +424,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         recordStatus.text = when {
             saving -> ""
             finishing -> getString(R.string.record_finishing_captions)
+            active && PhoneCaptureService.firstFrameElapsed == 0L -> getString(R.string.record_preparing)
             active -> getString(R.string.record_source, inputLabel(captureState.getString("headset", null)))
             download?.state == WorkInfo.State.RUNNING -> {
                 val percent = download?.progress?.getInt(LiveModelDownload.PERCENT, 0) ?: 0
@@ -423,6 +439,12 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             savedState == "error" -> getString(R.string.record_stopped, captureState.getString("detail", null) ?: getString(R.string.record_error))
             else -> captureState.getString("status", "").orEmpty()
         }
+        if (remote != null && remote.label != 0 && (streaming || !active)) {
+            recordStatus.text = listOf(recordStatus.text.toString(), getString(remote.label))
+                .filter { it.isNotBlank() }.joinToString(" · ")
+        }
+        if (!active && !streaming && recordStatus.text.isBlank() && (inputs.watch != null || chosen.size == 1 && inputs.microphone(localInputs)?.headset != null))
+            recordStatus.text = chosen.joinToString(" + ")
         recordStatus.visibility = if (recordStatus.text.isEmpty()) View.GONE else View.VISIBLE
         capturePanel?.let { dock ->
             val params = dock.layoutParams ?: return@let
@@ -435,8 +457,34 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderRecordButton() {
+        refreshHandler.removeCallbacks(tick)
+        val remote = WatchStreamService.state.value
+        val local = PhoneCaptureService.running
+        val phase = captureState.getString("state", null)
+        val localStopping = phase == PhoneCaptureService.STOPPING || phase == PhoneCaptureService.FINISHING_CAPTIONS
+        val canStop = local && !localStopping || remote?.active == true && remote.label != R.string.record_saving
+        val active = local || remote?.active == true
+        val since = listOfNotNull(PhoneCaptureService.firstFrameElapsed.takeIf { local && !localStopping && it > 0 },
+            remote?.since?.takeIf { remote.active && it > 0 }).minOrNull()
+        recordAction.isEnabled = canStop || !active && !inputs.waitingForSelectedWatch
+        val icon = if (active) R.drawable.ic_stop_record else R.drawable.ic_record_dot
+        if (recordAction.tag != icon) { recordAction.setIconResource(icon); recordAction.tag = icon }
+        val label = when {
+            !active -> getString(if (inputs.waitingForSelectedWatch) R.string.watch_discover else R.string.record_phone)
+            !canStop -> getString(if (phase == PhoneCaptureService.FINISHING_CAPTIONS && local) R.string.record_saved else R.string.record_saving)
+            since != null -> android.text.format.DateUtils.formatElapsedTime((android.os.SystemClock.elapsedRealtime() - since).coerceAtLeast(0) / 1000)
+            local -> getString(R.string.record_preparing)
+            else -> getString(R.string.watch_pending_short)
+        }
+        recordAction.text = label
+        recordAction.contentDescription = if (canStop) getString(R.string.stop_notification) + " · " + label else label
+        if (canStop && since != null && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+            refreshHandler.postDelayed(tick, 1000 - (android.os.SystemClock.elapsedRealtime() - since).coerceAtLeast(0) % 1000)
+    }
+
     private fun updateCaptureDock() {
-        capturePanel?.visibility = if (keyboardShown && !PhoneCaptureService.running) View.GONE else View.VISIBLE
+        capturePanel?.visibility = if (keyboardShown && !PhoneCaptureService.running && WatchStreamService.state.value?.active != true) View.GONE else View.VISIBLE
         updateCaptureDockInset()
     }
 
@@ -448,12 +496,24 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
 
     private fun phoneRecording() {
+        val stopWatch = WatchStreamService.state.value?.active == true
+        if (stopWatch) startService(Intent(this, WatchStreamService::class.java).setAction(WatchStreamService.STOP))
         if (PhoneCaptureService.running) {
+            if (captureState.getString("state", null) == PhoneCaptureService.FINISHING_CAPTIONS) return
             captureState.edit().putString("state", PhoneCaptureService.STOPPING).apply()
             startService(Intent(this, PhoneRecordingService::class.java).setAction(PhoneCaptureService.STOP))
             return
         }
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (stopWatch) return
+        val item = inputs.microphone(inputs.local())
+        val node = inputs.watch
+        if (item == null && node == null) { message(getString(R.string.record_no_mics)); return }
+        val start = Bundle().apply {
+            if (item != null) { putInt("input", item.id); putBoolean("communication", item.communication) }
+            putString("node", node)
+        }
+        if (item != null && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            permissionStart = start
             val permissions = mutableListOf(android.Manifest.permission.RECORD_AUDIO)
             if (android.os.Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -461,21 +521,27 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             requestPermissions(permissions.toTypedArray(), 3)
             return
         }
-        val choices = PhoneMicrophone.available(getSystemService(android.media.AudioManager::class.java))
-        if (choices.isEmpty()) { message(getString(R.string.record_no_mics)); return }
-        MaterialAlertDialogBuilder(this).setTitle(getString(R.string.record_choose))
-            .setItems(choices.map { it.label(this) }.toTypedArray()) { _, index ->
-                val item = choices[index]
-                startForegroundService(Intent(this, PhoneRecordingService::class.java).setAction(PhoneCaptureService.START)
-                    .putExtra("input", item.id).putExtra("communication", item.communication))
-            }.setNegativeButton(android.R.string.cancel, null).show()
+        startInputs(start)
+    }
+
+    private fun startInputs(start: Bundle) {
+        if (WatchStreamService.state.value?.active != true)
+            WatchStreamService.state.value = dev.koememo.phone.recording.infrastructure.WatchStreamState()
+        if (start.containsKey("input")) startForegroundService(Intent(this, PhoneRecordingService::class.java)
+            .setAction(PhoneCaptureService.START).putExtras(start))
+        start.getString("node")?.let { startForegroundService(Intent(this, WatchStreamService::class.java).putExtra("node", it)) }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 3 && directory == null) {
-            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) phoneRecording()
-            else message(getString(R.string.record_permission))
+            val start = permissionStart ?: return
+            permissionStart = null
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                start.remove("input")
+                message(getString(R.string.record_permission))
+            }
+            startInputs(start)
         }
     }
 
@@ -523,6 +589,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         recordingNames.overviews.registerOnSharedPreferenceChangeListener(overviewListener)
         if (directory == null) {
+            inputs.start()
             if (!returningFromSession && !RecordingSyncService.running && syncState.contains(RecordingSyncService.PENDING))
                 startForegroundService(Intent(this, SyncService::class.java).setAction(RecordingSyncService.RESUME))
             returningFromSession = false
@@ -533,6 +600,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         refresh()
     }
     override fun onStop() {
+        if (directory == null) inputs.stop()
+        refreshHandler.removeCallbacks(tick)
         recordingNames.overviews.unregisterOnSharedPreferenceChangeListener(overviewListener)
         refreshHandler.removeCallbacks(refreshAfterTransfer)
         refreshPending = false
@@ -540,6 +609,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         syncState.unregisterOnSharedPreferenceChangeListener(syncListener)
         captureState.unregisterOnSharedPreferenceChangeListener(captureListener)
         super.onStop()
+    }
+    override fun onResume() {
+        super.onResume()
+        if (::recordAction.isInitialized) refreshHandler.post(tick)
     }
     override fun onDestroy() {
         capturePanel?.collapse()
@@ -564,6 +637,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 var mapped = emptyMap<String, PlaybackSpan>()
                 val rows = if (dir == null) {
                     val locale = resources.configuration.locales[0]
+                    val archive = root.listFiles().orEmpty().filter { it.isDirectory && it.name != PHONE_SOURCE }
+                        .flatMap { recordingIndex.archive(it) }.associate { (folder, run, day) -> (folder to run.id) to day }
                     root.walkTopDown().filter { it.isAudioSegment() || it.name == SyncCatalogFile.FILE }
                         .groupBy { it.parentFile!! }.flatMap { (session, files) ->
                             val local = files.filter { it.name != SyncCatalogFile.FILE }.mapTo(mutableSetOf()) { it.name }
@@ -578,15 +653,17 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                                 }
                                 val digest = recordingNames.overview(session, run.id)?.value
                                 sessionRow(session, "$source · $progress", locale, recordingNames.manualName(session, run.id) ?: digest?.title,
-                                    run.startedAt(), run.id, digest?.keywords.orEmpty()).copy(hasAudio = received > 0)
+                                    run.startedAt(), run.id, digest?.keywords.orEmpty(), digest?.summary).copy(hasAudio = received > 0,
+                                        archiveDay = archive[session to run.id] ?: run.startedAt().toLocalDate())
                             }
                             if (!listing.needsArchive) rows else {
                                 val availability = getString(if (local.isEmpty()) R.string.await_audio else R.string.available_audio)
                                 val digest = recordingNames.overview(session, null)?.value
                                 val name = recordingNames.manualName(session) ?: digest?.title ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
-                                rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty()).copy(hasAudio = local.isNotEmpty())
+                                rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty(),
+                                    summary = digest?.summary).copy(hasAudio = local.isNotEmpty())
                             }
-                        }.sortedWith(compareByDescending<BrowserRow> { it.recordedAt }.thenBy { it.key })
+                        }.sortedWith(compareByDescending<BrowserRow> { it.archiveDay }.thenByDescending { it.recordedAt }.thenBy { it.key })
                 } else {
                     val hasTimeline = File(dir, TimelineJournal.FILE).isFile
                     val session = if (hasTimeline || selectedRun != null) loadAudioSession(dir, run = selectedRun) else null
@@ -743,6 +820,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
+        state.putBundle("permissionStart", permissionStart)
         state.putBoolean("liveSheet", capturePanel?.expanded == true)
         if (!::list.isInitialized) return
         state.putString("query", search.query.toString())

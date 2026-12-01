@@ -3,6 +3,7 @@ package dev.koememo.phone.playback.presentation
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.media.MediaPlayer
 import android.text.format.DateUtils
@@ -42,6 +43,21 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private val endTime = TextView(context)
     private val contextLabel = TextView(context)
     private val seek = SeekBar(context).apply { contentDescription = context.getString(R.string.playback_position) }
+    private fun createEndMark() = View(context).apply {
+        setBackgroundColor(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val startMark = createEndMark()
+    private val endMark = createEndMark()
+    private val seekWindow = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(startMark, LayoutParams(dp(1), dp(9)))
+        addView(seek, LayoutParams(0, -1, 1f))
+        addView(endMark, LayoutParams(dp(1), dp(9)))
+    }
+    private var showBand = false
+    private var artworkWords = emptyList<String>()
+    private var band: LayerDrawable? = null
     private val toggle = ImageButton(context)
     private val times = LinearLayout(context)
     private val transport = LinearLayout(context)
@@ -107,7 +123,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         seek.progressTintList = accent
         seek.thumbTintList = accent
         seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
-        if (largeText) addView(seek, LayoutParams(-1, dp(48)))
+        if (largeText) addView(seekWindow, LayoutParams(-1, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -115,7 +131,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             }
         }
         times.gravity = Gravity.CENTER_VERTICAL
-        if (!largeText) times.addView(seek, LayoutParams(0, dp(48), 1f))
+        if (!largeText) times.addView(seekWindow, LayoutParams(0, dp(48), 1f))
         else times.addView(View(context), LayoutParams(0, 1, 1f))
         addView(times)
         toggle.apply {
@@ -175,6 +191,19 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         renderLayout()
     }
 
+    fun setRecordingBand(enabled: Boolean) {
+        if (showBand == enabled) return
+        showBand = enabled
+        renderLayout()
+    }
+
+    fun setArtworkWords(words: List<String>) {
+        if (artworkWords == words) return
+        artworkWords = words
+        band = null
+        if (showBand && !isCollapsed) renderLayout()
+    }
+
     fun setCollapsible(enabled: Boolean) {
         if (enabled == collapsible) return
         collapsible = enabled
@@ -205,16 +234,23 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         fold.visibility = if (collapsible) VISIBLE else GONE
         fold.rotation = if (isCollapsed) 0f else 180f
         fold.contentDescription = context.getString(if (isCollapsed) R.string.expand_player else R.string.collapse_player)
-        seek.visibility = if (showTimeline && !isCollapsed) VISIBLE else GONE
+        seekWindow.visibility = if (showTimeline && !isCollapsed) VISIBLE else GONE
+        val expandedBand = showBand && !isCollapsed
+        startMark.visibility = if (expandedBand) VISIBLE else GONE
+        endMark.visibility = startMark.visibility
+        val clockGap = if (expandedBand && !largeText) dp(8) else 0
+        time.setPaddingRelative(0, 0, clockGap, 0)
+        endTime.setPaddingRelative(clockGap, 0, 0, 0)
         times.visibility = if (inlineClocks || isCollapsed) GONE else VISIBLE
         title.visibility = if (!isCollapsed && !session && title.text.isNotEmpty()) VISIBLE else GONE
         contextLabel.visibility = if (!isCollapsed && !contextSpan?.windows.isNullOrEmpty()) VISIBLE else GONE
-        val inset = if (isCollapsed) 0 else dp(8)
-        setPaddingRelative(inset, 0, inset, 0)
         background = if (isCollapsed) GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
             setColor(MaterialColors.getColor(this@RecordingPlayer, MaterialR.attr.colorSurfaceContainerHigh))
-        } else null
+        } else if (expandedBand) band ?: recordingBand(artworkWords).also { band = it } else null
+        val inset = when { isCollapsed -> 0; expandedBand -> dp(16); else -> dp(8) }
+        val rim = if (expandedBand) dp(RECORDING_BAND_INSET_DP) else 0
+        setPaddingRelative(inset, rim, inset, rim)
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
@@ -257,6 +293,20 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
                 move((elapsed + deltaMs).coerceIn(0, total))
             }
         }
+
+    /** Expand the verified queue around the active decoder without interrupting playback. */
+    fun updateQueue(playlist: SessionPlayback): Boolean {
+        if (!session || player == null || ended) return false
+        val position = playlist.tracks.indexOfFirst { it.file == currentFile }
+        if (position < 0) return false
+        queue = playlist
+        index = position
+        if (prepared) {
+            configureSeek()
+            render(currentOffset)
+        }
+        return true
+    }
 
     fun bind(playlist: SessionPlayback, resumeFile: File? = null, resumeMs: Int = 0) {
         release()
@@ -411,7 +461,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         val window = span.contextAt(ms)
         if (shownWindow != window) {
             shownWindow = window
-            contextLabel.text = window?.description() ?: context.getString(R.string.no_sensor_sample)
+            contextLabel.text = window?.description(context) ?: context.getString(R.string.no_sensor_sample)
         }
     }
     private fun setContext(span: PlaybackSpan, ms: Int) {
@@ -419,7 +469,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         contextSpan = span
         contextLabel.visibility = if (isCollapsed) GONE else VISIBLE
         shownWindow = span.contextAt(ms)
-        contextLabel.text = shownWindow?.description() ?: context.getString(R.string.no_sensor_sample)
+        contextLabel.text = shownWindow?.description(context) ?: context.getString(R.string.no_sensor_sample)
     }
     private fun renderTimes(ms: Long) {
         val elapsed = DateUtils.formatElapsedTime(ms / 1000)

@@ -13,6 +13,8 @@ import dev.watchmemory.bootstrap.AppGraph
 import dev.watchmemory.recording.domain.*
 import dev.watchmemory.recording.application.*
 import dev.watchmemory.recording.infrastructure.storage.*
+import dev.watchmemory.transfer.infrastructure.LiveWatchRun
+import dev.watchmemory.transfer.infrastructure.WatchLiveAudio
 
 /** Android lifecycle adapter: foreground notification, wake lock, worker and timer ownership. */
 open class RecordingService : Service(), CaptureObserver {
@@ -80,7 +82,10 @@ open class RecordingService : Service(), CaptureObserver {
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action?.uppercase(java.util.Locale.ROOT)) {
-            RecordingCommand.START.name -> if (!runtime.busy) begin()
+            RecordingCommand.START.name -> if (!runtime.busy) {
+                val id = intent.getStringExtra(WatchLiveAudio.REQUEST)
+                if (id == null || WatchLiveAudio.mayStart(id)) begin(id) else stopSelf()
+            }
             RecordingCommand.MARK.name -> if (runtime.busy && stopReason == null) log("marker", mapOf("marker_boottime_ns" to SystemClock.elapsedRealtimeNanos(), "run_ms" to (SystemClock.elapsedRealtime() - runtime.startedAt)))
             RecordingCommand.PAUSE.name -> if (runtime.busy) requestStop("已暂停") else stopSelf()
             RecordingCommand.FINISH.name -> {
@@ -92,7 +97,7 @@ open class RecordingService : Service(), CaptureObserver {
         }
         return START_NOT_STICKY
     }
-    private fun begin() {
+    private fun begin(liveRequest: String?) {
         failureFields = emptyMap()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             runtime.status = "需要麦克风权限"
@@ -125,6 +130,7 @@ open class RecordingService : Service(), CaptureObserver {
             quietPaused = false; lastQuietReadAt = 0L
             lastLoudAt = runtime.startedAt; runtime.frames = 0; runtime.muted = false
             ending = false; stopReason = null; runtime.status = "正在启动录音"; runtime.busy = true
+            WatchLiveAudio.began(LiveWatchRun(plan, graph.repository.directory(plan.sessionId), liveRequest), liveRequest)
             if (config.sensorTimeline) {
                 sensorLog = RecordingSensors(this) { event, fields ->
                     graph.repository.append(plan.sessionId, event, fields + ("run" to plan.runId))
@@ -232,6 +238,7 @@ open class RecordingService : Service(), CaptureObserver {
             releaseWakeLock(if (error == null) "save_complete" else "recording_error")
             wakePlan = null
             wakeLock = null; runtime.status = finalStatus; runtime.busy = false
+            WatchLiveAudio.ended(error != null)
             stopForeground(STOP_FOREGROUND_REMOVE)
         }
         if (error != null || (stopReason != null && stopReason !in listOf("已暂停", "本次记录已结束"))) {
@@ -245,6 +252,7 @@ open class RecordingService : Service(), CaptureObserver {
     override fun configured(fields: Map<String, Any>) { sessions.recordEvent("audio_configuration", fields) }
     override fun level(db: Double) { runtime.db = db; if (db > -55) lastLoudAt = SystemClock.elapsedRealtime() }
     override fun frames(count: Int) {
+        if (runtime.frames == 0L && count > 0) WatchLiveAudio.current?.firstFrame = SystemClock.elapsedRealtime()
         if (runtime.frames == 0L) handler.post {
             // A stop already queued on the main thread owns the lock until final save.
             if (!stopping) releaseWakeLock("first_frames")

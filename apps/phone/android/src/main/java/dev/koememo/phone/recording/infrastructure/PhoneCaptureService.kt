@@ -40,6 +40,8 @@ abstract class PhoneCaptureService : Service() {
         const val STOPPING = "stopping"
         const val FINISHING_CAPTIONS = "finishing_captions"
         const val PLAYABLE_SESSION = "playable_session"
+        @Volatile var firstFrameElapsed = 0L
+            private set
         @Volatile var running = false
             private set
     }
@@ -78,6 +80,7 @@ abstract class PhoneCaptureService : Service() {
         notice = notification
         startForeground(RecordingLiveNotification.ID, notification.preparing(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         stopping = false
+        firstFrameElapsed = 0L
         running = true
         LiveTranscription.display.value = LiveCaption()
         prefs.edit().putBoolean("active", true).putString("state", "recording").putString("headset", input.headset)
@@ -142,7 +145,13 @@ abstract class PhoneCaptureService : Service() {
                 if (!announced && count > 0) {
                     announced = true
                     val firstAudio = System.currentTimeMillis()
-                    main.post { if (!stopping) notice?.started(dir, firstAudio) }
+                    firstFrameElapsed = SystemClock.elapsedRealtime()
+                    main.post {
+                        if (!stopping) {
+                            prefs.edit().putLong("first_frame_elapsed", firstFrameElapsed).apply()
+                            notice?.started(dir, firstAudio)
+                        }
+                    }
                 }
             }
             override fun silenced(value: Boolean) { check(!value) { getString(R.string.record_muted) } }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="archive_background">点按以保持后台传输</string>
+    <string name="archive_transfer">正在向手机传送录音</string>
+</resources>

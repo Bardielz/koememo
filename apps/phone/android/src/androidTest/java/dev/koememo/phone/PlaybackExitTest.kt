@@ -46,6 +46,13 @@ class PlaybackExitTest {
                 val timeout = SystemClock.elapsedRealtime() + 5000
                 while (position() < 150 && SystemClock.elapsedRealtime() < timeout) SystemClock.sleep(50)
                 assertTrue(position() >= 150)
+                val beforeExpansion = position()
+                scenario.onActivity {
+                    assertTrue(player.updateQueue(SessionPlayback(listOf(AudioTrack(wav, 10000, null),
+                        AudioTrack(File(wav.parentFile, "next.wav"), null, null)))))
+                }
+                SystemClock.sleep(350)
+                assertTrue("Loading the rest of the recording must keep playing", position() > beforeExpansion)
                 scenario.moveToState(Lifecycle.State.CREATED)
                 val paused = position()
                 inst.runOnMainSync { assertFalse(player.playFrom(wav, 0)) }
