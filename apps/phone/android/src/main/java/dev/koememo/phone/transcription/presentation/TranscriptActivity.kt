@@ -37,6 +37,9 @@ import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.playback.infrastructure.sessionPlayback
 import dev.koememo.phone.sessions.presentation.RecordingReaderDetails
+import dev.koememo.phone.sessions.presentation.ARCHIVE_ORIGIN
+import dev.koememo.phone.sessions.presentation.ARCHIVE_FILE
+import dev.koememo.phone.sessions.presentation.ARCHIVE_OFFSET
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
@@ -126,6 +129,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private var restoreTop = 0
     private val watchRun get() = intent.getStringExtra("watchRun")
     private val watchIndex = WatchRecordingIndex()
+    private var pendingArchivePosition = false
+    private var originFiles = emptySet<String>()
     private var awaitingRunFiles = true
     private val refreshRun = Runnable { if (visible && awaitingRunFiles) load() }
     private val bookmarkStore by lazy { TranscriptBookmarks(this, target, watchRun) }
@@ -196,6 +201,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         activeSpeaker = state?.getInt("reader_speaker")?.takeIf { it > 0 }
         restoreKey = state?.getString("reading_key")
         restoreTop = state?.getInt("reading_top") ?: 0
+        pendingArchivePosition = state?.getBoolean("pending_archive_position") ?: intent.hasExtra(ARCHIVE_ORIGIN)
         sessionSpeakers = SessionSpeakers(this, directory)
         if (target.isDirectory && intent.getBooleanExtra("recordingDetail", false)) {
             recording = RecordingReaderDetails(this, target, watchRun, { player }, { choice }, io,
@@ -433,6 +439,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         super.onSaveInstanceState(state)
         playerPreference?.let { state.putBoolean("reader_player_collapsed", it) }
         recording?.save(state)
+        state.putBoolean("pending_archive_position", pendingArchivePosition)
         state.putString("pending_gap", pendingGap)
         if (::search.isInitialized) {
             state.putString("query", search.text.toString())
@@ -649,10 +656,14 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 if (recording != null && changedFile == null) {
                     val audio = sessionPlayback(directory, session)
                     val hashes = session.clips.filterNot { it.hashMismatch }.associate { it.file to it.hash }
+                    val origin = intent.getStringExtra(ARCHIVE_ORIGIN)?.let { id ->
+                        watchIndex.runs(directory).firstOrNull { it.id == id }
+                    }
                     ui {
+                        originFiles = origin?.files.orEmpty()
                         trackHashes = hashes
                         awaitingRunFiles = scope != null && hashes.size < scope.files.size
-                        recording?.bind(audio, session.clips, scope?.wallMs)
+                        recording?.bind(audio, session.clips, scope?.wallMs, originFiles)
                     }
                 }
                 val live = journal?.mapCatching { savedCaptions(target, session, it, speakerData, speakerNames) }
@@ -708,6 +719,17 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val index = if (exact >= 0) exact else if (time == null) -1 else
                 shown.indexOfLast { item -> location(item)?.let { it <= time } == true }
             if (index >= 0 && index != position) list.setSelectionFromTop(index + list.headerViewsCount, top)
+        }
+        if (ready && pendingArchivePosition) {
+            pendingArchivePosition = false
+            val file = trackHashes.keys.firstOrNull { it.name == intent.getStringExtra(ARCHIVE_FILE) && it.name in originFiles }
+            val row = file?.let { playbackReading.at(it, trackHashes.getValue(it), intent.getIntExtra(ARCHIVE_OFFSET, 0))?.row }
+                ?: shown.indexOfFirst { item -> when (item) {
+                    is ManuscriptRow.Caption -> item.value.audio.any { it.clip.file.name in originFiles }
+                    is ManuscriptRow.Paragraph -> item.parts.any { it.line.clip.file.name in originFiles }
+                } }
+            if (row >= 0) list.setSelectionFromTop(row + list.headerViewsCount, 0)
+            else Toast.makeText(this, R.string.archive_origin_no_text, Toast.LENGTH_LONG).show()
         }
     }
 

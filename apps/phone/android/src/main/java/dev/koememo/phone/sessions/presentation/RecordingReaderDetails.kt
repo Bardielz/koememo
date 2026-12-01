@@ -67,9 +67,9 @@ internal class RecordingReaderDetails(
             }
         }
         if (watchRun == null) bar.action(getString(R.string.recording_details)) { showRecordingDetails(directory, io) }
-        else bar.action(getString(R.string.watch_full_archive)) {
+        else bar.action(getString(R.string.watch_day_archive)) {
             player().pauseForNavigation()
-            startActivity(recordingReaderIntent(directory))
+            showWatchDayArchive(directory, watchRun, io, player().currentFile, player().currentOffset, message)
         }
         bar.action(getString(R.string.dual_timeline)) { showRecordingAlignment(player(), io, message) }
         if (!directory.isPhoneSession() && watchRun == null) {
@@ -101,12 +101,24 @@ internal class RecordingReaderDetails(
             name != null || date != null -> source
             else -> null
         }
+        if (screen.intent.hasExtra(ARCHIVE_ORIGIN)) {
+            toolbar.title = name ?: screen.getString(R.string.watch_original_archive)
+            toolbar.subtitle = screen.getString(R.string.archive_from_recording,
+                format.format(Date(screen.intent.getLongExtra(ARCHIVE_TIME, 0))))
+        }
         summary.bind(saved)
     }
 
-    fun bind(audio: SessionPlayback, clips: List<SessionClip>, wallMs: Long? = null) {
+    fun bind(audio: SessionPlayback, clips: List<SessionClip>, wallMs: Long? = null, originFiles: Set<String> = emptySet()) {
         if (runTime != wallMs) { runTime = wallMs; refresh() }
         val transport = player()
+        val origin = screen.intent.getStringExtra(ARCHIVE_ORIGIN)
+        if (origin != null && restored == null && playlist == null) {
+            val valid = clips.filter { !it.hashMismatch && it.file.name in originFiles }
+            val selected = valid.firstOrNull { it.file.name == screen.intent.getStringExtra(ARCHIVE_FILE) }
+            restored = (selected ?: valid.firstOrNull())?.file
+            offset = if (selected == null) 0 else screen.intent.getIntExtra(ARCHIVE_OFFSET, 0)
+        }
         if (playlist?.tracks != audio.tracks) {
             val current = transport.currentFile
             transport.bind(audio, current ?: restored, if (current == null) offset else transport.currentOffset)

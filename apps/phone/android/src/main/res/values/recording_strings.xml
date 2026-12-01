@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="watch_day_archive">View day archive</string>
+    <string name="watch_day_title">%1$s · Watch recordings</string>
+    <string name="watch_original_archive">Original archive and transcript</string>
+    <string name="archive_from_recording">Opened from %1$s</string>
+    <string name="archive_no_words">No transcript yet for the selected recording.</string>
     <string name="source_all">All</string>
     <string name="date_unknown">Date unavailable</string>
     <string name="today">Today</string>
@@ -93,7 +98,7 @@
     <string name="available_audio">Ready to play</string>
     <string name="await_audio">Waiting for audio to sync</string>
     <string name="watch_archive">Watch recording archive</string>
-    <string name="watch_full_archive">Open full archive and transcript</string>
+    <string name="archive_origin_no_text">The selected recording has no available transcript yet.</string>
     <string name="watch_run_available">Partially playable · %1$d/%2$d files</string>
     <string name="watch_run_ready">Ready to play in full</string>
     <string name="sync_wait_catalog">Waiting for the watch recording list</string>
