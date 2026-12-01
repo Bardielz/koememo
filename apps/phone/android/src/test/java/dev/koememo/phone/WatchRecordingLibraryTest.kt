@@ -1,6 +1,11 @@
 package dev.koememo.phone
 
 import dev.koememo.phone.sessions.infrastructure.WatchRecordingIndex
+import dev.koememo.phone.sessions.infrastructure.WatchRecordingRun
+import dev.koememo.phone.playback.infrastructure.firstVerifiedWatchTrack
+import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
+import dev.koememo.sync.Segment
+import dev.koememo.sync.sha256
 import dev.koememo.phone.sessions.infrastructure.isAudioSegment
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.sessions.infrastructure.watchRecordingListing
@@ -17,6 +22,19 @@ import org.junit.rules.TemporaryFolder
 
 class WatchRecordingLibraryTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun earlyPlaybackOnlyUsesVerifiedAudioFromTheSelectedRun() {
+        val archive = temporary.newFolder("session")
+        val files = listOf("other.ogg", "broken.ogg", "ready.ogg").map { name ->
+            File(archive, name).apply { writeText(name) }
+        }
+        SyncCatalogFile.save(archive, files.map { Segment(archive.name, it.name, it.length(), it.sha256()) }, 1)
+        files[1].appendText("changed")
+        val run = WatchRecordingRun("selected", 1, linkedSetOf("missing.ogg", "broken.ogg", "ready.ogg"))
+        assertEquals(files.last(), firstVerifiedWatchTrack(archive, run)?.file)
+        files.last().delete()
+        assertNull(firstVerifiedWatchTrack(archive, run))
+    }
 
     @Test fun separateRecordingDatesInOneArchiveUpdateOnlyAfterAnAudioFileIsCommitted() {
         val archive = temporary.newFolder("20261120-005346-49f298d3")

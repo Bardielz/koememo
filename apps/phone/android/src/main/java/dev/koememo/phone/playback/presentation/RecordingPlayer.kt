@@ -258,6 +258,20 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             }
         }
 
+    /** Expand the verified queue around the active decoder without interrupting playback. */
+    fun updateQueue(playlist: SessionPlayback): Boolean {
+        if (!session || player == null || ended) return false
+        val position = playlist.tracks.indexOfFirst { it.file == currentFile }
+        if (position < 0) return false
+        queue = playlist
+        index = position
+        if (prepared) {
+            configureSeek()
+            render(currentOffset)
+        }
+        return true
+    }
+
     fun bind(playlist: SessionPlayback, resumeFile: File? = null, resumeMs: Int = 0) {
         release()
         queue = playlist

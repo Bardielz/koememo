@@ -10,6 +10,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.domain.SessionPlayback
+import dev.koememo.phone.playback.domain.AudioTrack
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
@@ -104,10 +105,15 @@ internal class RecordingReaderDetails(
         summary.bind(saved)
     }
 
+    fun preview(track: AudioTrack, wallMs: Long) {
+        if (playlist != null || restored != null || screen.intent.hasExtra("alignedFile")) return
+        bind(SessionPlayback(listOf(track)), emptyList(), wallMs)
+    }
+
     fun bind(audio: SessionPlayback, clips: List<SessionClip>, wallMs: Long? = null) {
         if (runTime != wallMs) { runTime = wallMs; refresh() }
         val transport = player()
-        if (playlist?.tracks != audio.tracks) {
+        if (playlist?.tracks != audio.tracks && !transport.updateQueue(audio)) {
             val current = transport.currentFile
             transport.bind(audio, current ?: restored, if (current == null) offset else transport.currentOffset)
             restored = null

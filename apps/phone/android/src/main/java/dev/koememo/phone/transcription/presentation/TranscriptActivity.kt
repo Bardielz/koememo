@@ -36,6 +36,7 @@ import dev.koememo.phone.TranscriptLabActivity
 import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.playback.infrastructure.sessionPlayback
+import dev.koememo.phone.playback.infrastructure.firstVerifiedWatchTrack
 import dev.koememo.phone.sessions.presentation.RecordingReaderDetails
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
@@ -127,6 +128,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private val watchRun get() = intent.getStringExtra("watchRun")
     private val watchIndex = WatchRecordingIndex()
     private var awaitingRunFiles = true
+    private var missingRunTimeline = false
     private val refreshRun = Runnable { if (visible && awaitingRunFiles) load() }
     private val bookmarkStore by lazy { TranscriptBookmarks(this, target, watchRun) }
     private var bookmarks = emptyList<ParagraphBookmark>()
@@ -602,6 +604,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun load(changedFile: File? = null) {
         val selectedModel = choice
         val runId = watchRun
+        val previewAudio = runId != null && changedFile == null && recording != null && player.currentFile == null
         val previewCaptions = runId == null && !ready && captions.isEmpty() && target.isDirectory && changedFile == null
         io.execute {
             try {
@@ -610,6 +613,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 if (runId != null && scope == null) {
                     catalog = null
                     ui {
+                        missingRunTimeline = true
                         awaitingRunFiles = true
                         ready = false
                         pages.clear()
@@ -621,6 +625,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
                         controls()
                     }
                     return@execute
+                }
+                if (previewAudio && scope != null) {
+                    runCatching { firstVerifiedWatchTrack(directory, scope) }.getOrNull()?.let { track ->
+                        ui { recording?.preview(track, scope.wallMs) }
+                    }
                 }
                 val journal: Result<List<LiveLine>>? = if (scope == null && changedFile == null && target.isDirectory) runCatching {
                     if (File(target, CaptionJournal.FILE).isFile) CaptionJournal(target).read() else emptyList()
@@ -867,7 +876,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             transcribeMenu.isVisible = false
             modelAction.isVisible = false
             status.text = when {
-                !ready -> getString(R.string.watch_run_wait_timeline)
+                !ready -> getString(if (missingRunTimeline) R.string.watch_run_wait_timeline else R.string.loading)
                 pages.isEmpty() -> getString(R.string.reader_wait_audio)
                 manuscript.isEmpty() -> getString(R.string.reader_no_transcript)
                 else -> ""

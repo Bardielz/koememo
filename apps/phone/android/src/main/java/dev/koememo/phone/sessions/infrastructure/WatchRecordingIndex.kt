@@ -23,17 +23,21 @@ internal fun watchRecordingListing(runs: List<WatchRecordingRun>, localNames: Se
     return WatchRecordingListing(entries, entries.isEmpty() || remaining.isNotEmpty())
 }
 
-/** Activity-local cache. Only the serial I/O executor uses it; audio downloads do not rewrite the journal. */
+/** Reuse the library's run index when opening its reader. Atomic timeline replacements invalidate it. */
 internal class WatchRecordingIndex {
     private data class Snapshot(val modified: Long, val bytes: Long, val runs: List<WatchRecordingRun>)
-    private val snapshots = mutableMapOf<File, Snapshot>()
+    private companion object {
+        val snapshots = java.util.Collections.synchronizedMap(object : LinkedHashMap<File, Snapshot>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<File, Snapshot>?) = size > 24
+        })
+    }
 
     fun runs(directory: File): List<WatchRecordingRun> {
         val file = File(directory, TimelineJournal.FILE)
         if (!file.isFile) return emptyList()
         val modified = file.lastModified()
         val bytes = file.length()
-        snapshots[file]?.takeIf { it.modified == modified && it.bytes == bytes }?.let { return it.runs }
+        snapshots.get(file)?.takeIf { it.modified == modified && it.bytes == bytes }?.let { return it.runs }
         val runs = runCatching {
             val starts = linkedMapOf<String, Long>()
             val names = mutableMapOf<String, MutableSet<String>>()
@@ -47,7 +51,7 @@ internal class WatchRecordingIndex {
             }
             starts.mapNotNull { (id, wallMs) -> names[id]?.let { WatchRecordingRun(id, wallMs, it) } }
         }.getOrElse { return emptyList() }
-        snapshots[file] = Snapshot(modified, bytes, runs)
+        snapshots.put(file, Snapshot(modified, bytes, runs))
         return runs
     }
 }

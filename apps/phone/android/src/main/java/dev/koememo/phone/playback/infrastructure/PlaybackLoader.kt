@@ -9,8 +9,20 @@ import dev.koememo.phone.sessions.domain.AudioSession
 import dev.koememo.phone.sessions.infrastructure.localSegments
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
 import dev.koememo.sync.PlaybackSpan
+import dev.koememo.sync.sha256
 import dev.koememo.sync.TimelineJournal
 import java.io.File
+
+internal fun firstVerifiedWatchTrack(dir: File, run: WatchRecordingRun): AudioTrack? {
+    val hashes = SyncCatalogFile.read(dir)?.hashes ?: return null
+    val files = localSegments(dir).associateBy { it.name }
+    for (name in run.files) {
+        val file = files[name] ?: continue
+        val expected = hashes[name] ?: continue
+        if (file.sha256() == expected) return AudioTrack(file, null, null)
+    }
+    return null
+}
 
 internal fun loadSessionPlayback(dir: File, run: WatchRecordingRun? = null): SessionPlayback {
     val session = if (run != null || File(dir, TimelineJournal.FILE).exists() || File(dir, SyncCatalogFile.FILE).exists())
