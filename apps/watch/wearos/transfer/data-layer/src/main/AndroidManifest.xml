@@ -6,5 +6,11 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/koememo/audio/v1"/>
             </intent-filter>
         </service>
+        <service android:name="dev.watchmemory.LiveTransferService" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT"/>
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/koememo/live/v1/"/>
+            </intent-filter>
+        </service>
     </application>
 </manifest>
