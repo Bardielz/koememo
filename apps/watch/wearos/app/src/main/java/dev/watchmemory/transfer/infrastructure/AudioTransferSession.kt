@@ -3,6 +3,7 @@ package dev.watchmemory.transfer.infrastructure
 import android.content.Context
 import io.github.bardielz.fieldsignal.peer.*
 import dev.watchmemory.transfer.P2P_CHANNEL
+import dev.watchmemory.transfer.P2P_ROUTED_CHANNEL
 import dev.koememo.sync.*
 import dev.koememo.telemetry.SyncMetrics
 import dev.koememo.telemetry.TelemetrySource
@@ -41,12 +42,13 @@ class AudioTransferSession(private val context: Context, private val diagnostics
     fun serve(channel: PeerChannel) {
         val timer = java.util.Timer(true)
         val progress = TransferProgress(android.os.SystemClock::elapsedRealtime)
-        val upgrade = channel.path.startsWith("$P2P_CHANNEL/")
+        val routeHints = channel.path.startsWith("$P2P_ROUTED_CHANNEL/")
+        val upgrade = routeHints || channel.path.startsWith("$P2P_CHANNEL/")
         val lan = java.util.concurrent.atomic.AtomicReference<PeerStream?>()
         val withContext = upgrade || channel.path.startsWith("$CONTEXT_CHANNEL/")
         val withTimeline = withContext || channel.path.startsWith("$TIMELINE_CHANNEL/")
         val withReceipts = withTimeline || channel.path.startsWith("$RECEIPTS_CHANNEL/")
-        val prefix = when { upgrade -> P2P_CHANNEL; withContext -> CONTEXT_CHANNEL; withTimeline -> TIMELINE_CHANNEL; withReceipts -> RECEIPTS_CHANNEL; else -> CHANNEL }
+        val prefix = when { routeHints -> P2P_ROUTED_CHANNEL; upgrade -> P2P_CHANNEL; withContext -> CONTEXT_CHANNEL; withTimeline -> TIMELINE_CHANNEL; withReceipts -> RECEIPTS_CHANNEL; else -> CHANNEL }
         val session = channel.path.removePrefix("$prefix/").takeIf {
             it.matches(Regex("[0-9a-f-]{36}"))
         }
@@ -82,7 +84,7 @@ class AudioTransferSession(private val context: Context, private val diagnostics
             output.flush()
             if (upgrade) {
                 val recording = context.getSharedPreferences("recording", Context.MODE_PRIVATE).getBoolean("recording", false)
-                WifiPeer.join(context, input, output, permitted = !recording)?.let { peer ->
+                WifiPeer.join(context, input, output, permitted = !recording, routeHints = routeHints)?.let { peer ->
                     lan.set(peer)
                     input = DataInputStream(peer.input().buffered())
                     output = DataOutputStream(peer.output().buffered())

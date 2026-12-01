@@ -4,7 +4,7 @@
 
 录音库的列表、搜索、同步状态和回听交互见[手机 Material UI 源码对照](../../docs/phone-material-ui.md)。
 
-**手表同步路径。** 手机通过 FieldSignalKit 的 Wear Data Layer 适配器发现已配对设备和读取清单。首次尝试估计尚缺至少 8 MiB、手表未录音且双方已有可用 IPv4 Wi-Fi 时，尝试带证书固定的一次性 HTTPS 隧道。界面显示「Wi-Fi 直连」或「Wear 系统通道」。Wear OS 选择系统通道的实际路由。小任务、旧手表和直连协商失败时继续使用系统通道。中断后从已有文件偏移续传，两条路径使用同一套 SHA-256 校验和回执。
+**手表同步路径。** 手机通过 FieldSignalKit 的 Wear Data Layer 适配器发现已配对设备和读取清单。首次连接时若估计尚缺至少 8 MiB、手表未录音且双方已有可用 IPv4 Wi-Fi 时，尝试带证书固定的一次性 HTTPS 隧道。两端均支持新版协商时，手机按手表报告的 Wi-Fi 网段选取监听地址，可以同时连接上游 Wi-Fi 并向手表共享热点。若传输中断，第一次自动重试走系统通道；再次中断后，新版设备在第二次重试时重新评估一次直连。界面显示「Wi-Fi 直连」或「Wear 系统通道」。Wear OS 选择系统通道的实际路由。小任务、未支持直连的旧手表和直连协商失败时使用系统通道。中断后从已有文件偏移续传，两条路径使用同一套 SHA-256 校验和回执。
 
 在仓库根目录执行 `apps/watch/wearos/gradlew -p apps/watch/wearos :phone:assembleDebug :app:assembleDebug`。将同一次构建的 phone-debug.apk 安装到安卓手机、app-debug.apk 安装到配对手表。两端需要相同的 applicationId、签名和可用的 Google Play services。
 

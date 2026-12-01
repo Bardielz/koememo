@@ -7,6 +7,8 @@ import android.util.Log
 import io.github.bardielz.fieldsignal.peer.*
 import dev.watchmemory.transfer.P2P_CHANNEL
 import dev.watchmemory.transfer.P2P_CAPABILITY
+import dev.watchmemory.transfer.P2P_ROUTED_CAPABILITY
+import dev.watchmemory.transfer.P2P_ROUTED_CHANNEL
 import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.R
 import dev.koememo.phone.SyncService
@@ -121,7 +123,7 @@ abstract class RecordingSyncService : Service() {
                 stage = "discover"
                 segment = "-"
                 bytes = 0
-                val count = receive(session, metrics, tryWifi = attempt == 0)
+                val count = receive(session, metrics, attempt)
                 outcome = "completed"
                 message = "同步完成，已校验 ${count} 段"
                 Log.i("KoeMemoSync", "session=$session side=phone reason=completed count=$count")
@@ -169,7 +171,7 @@ abstract class RecordingSyncService : Service() {
         }
     }
 
-    private fun receive(session: String, metrics: SyncMetrics?, tryWifi: Boolean): Int {
+    private fun receive(session: String, metrics: SyncMetrics?, attempt: Int): Int {
         val progress = TransferProgress(android.os.SystemClock::elapsedRealtime)
         fun enter(phase: String) {
             progress.enter(phase)
@@ -183,12 +185,14 @@ abstract class RecordingSyncService : Service() {
         val nodes = capabilities[CAPABILITY].orEmpty()
         if (nodes.isEmpty()) throw WatchUnavailable()
         val watch = nodes.singleOrNull() ?: error("请仅连接一台手表")
-        val upgrade = tryWifi && watch in capabilities[P2P_CAPABILITY].orEmpty()
+        val routeHints = (attempt == 0 || attempt == 2) && watch in capabilities[P2P_ROUTED_CAPABILITY].orEmpty()
+        val upgrade = routeHints || (attempt == 0 && watch in capabilities[P2P_CAPABILITY].orEmpty())
         val withContext = upgrade || watch in capabilities[CONTEXT_CAPABILITY].orEmpty()
         val withTimeline = withContext || watch in capabilities[TIMELINE_CAPABILITY].orEmpty()
         val withReceipts = withTimeline || watch in capabilities[RECEIPTS_CAPABILITY].orEmpty()
         val withSession = watch in capabilities[SESSION_CAPABILITY].orEmpty()
         val path = when {
+            routeHints -> "$P2P_ROUTED_CHANNEL/$session"
             upgrade -> "$P2P_CHANNEL/$session"
             withContext -> "$CONTEXT_CHANNEL/$session"
             withTimeline -> "$TIMELINE_CHANNEL/$session"
@@ -231,7 +235,7 @@ abstract class RecordingSyncService : Service() {
             if (upgrade) {
                 enter("negotiate")
                 val remainingBytes = entries.sumOf { it.remainingBytes }
-                val peer = WifiPeer.host(this, input, output, remainingBytes >= 8L * 1024 * 1024)
+                val peer = WifiPeer.host(this, input, output, remainingBytes >= 8L * 1024 * 1024, routeHints)
                 if (peer != null) {
                     lan = peer
                     metrics?.transport = "wifi_tls"
@@ -241,7 +245,7 @@ abstract class RecordingSyncService : Service() {
                     route = getString(R.string.sync_route_wifi)
                 }
             }
-            Log.i("KoeMemoSync", "session=$session route=$route attemptWifi=$tryWifi")
+            Log.i("KoeMemoSync", "session=$session route=$route attempt=$attempt upgrade=$upgrade routeHints=$routeHints")
             val observedMs = System.currentTimeMillis()
             entries.map { it.item }.groupBy { it.session }.forEach { (id, segments) ->
                 try { SyncCatalogFile.save(File(nodeDirectory, id), segments, observedMs) }
