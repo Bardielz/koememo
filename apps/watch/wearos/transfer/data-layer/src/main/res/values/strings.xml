@@ -1,3 +1,4 @@
 <resources>
+    <string name="archive_background">Tap to keep sending in the background</string>
     <string name="archive_transfer">Sending recordings to phone</string>
 </resources>
