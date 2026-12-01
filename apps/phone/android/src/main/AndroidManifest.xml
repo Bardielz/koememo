@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <queries>
         <package android:name="com.google.android.wearable.app.cn" />
     </queries>
@@ -23,6 +26,13 @@
         <service android:name=".TranscriptionJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
         <activity android:name=".TranscriptionActivity" android:exported="false" />
         <activity android:name=".TranscriptLabActivity" android:exported="false" />
+        <activity android:name=".sessions.presentation.HealthUsageActivity" android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity>
         <activity android:name=".SpeakerActivity" android:exported="false" />
         <activity android:name=".LibraryActivity" android:exported="true"><intent-filter>
             <action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/>

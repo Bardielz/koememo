@@ -258,6 +258,20 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             }
         }
 
+    /** Expand the verified queue around the active decoder without interrupting playback. */
+    fun updateQueue(playlist: SessionPlayback): Boolean {
+        if (!session || player == null || ended) return false
+        val position = playlist.tracks.indexOfFirst { it.file == currentFile }
+        if (position < 0) return false
+        queue = playlist
+        index = position
+        if (prepared) {
+            configureSeek()
+            render(currentOffset)
+        }
+        return true
+    }
+
     fun bind(playlist: SessionPlayback, resumeFile: File? = null, resumeMs: Int = 0) {
         release()
         queue = playlist
@@ -411,7 +425,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         val window = span.contextAt(ms)
         if (shownWindow != window) {
             shownWindow = window
-            contextLabel.text = window?.description() ?: context.getString(R.string.no_sensor_sample)
+            contextLabel.text = window?.description(context) ?: context.getString(R.string.no_sensor_sample)
         }
     }
     private fun setContext(span: PlaybackSpan, ms: Int) {
@@ -419,7 +433,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         contextSpan = span
         contextLabel.visibility = if (isCollapsed) GONE else VISIBLE
         shownWindow = span.contextAt(ms)
-        contextLabel.text = shownWindow?.description() ?: context.getString(R.string.no_sensor_sample)
+        contextLabel.text = shownWindow?.description(context) ?: context.getString(R.string.no_sensor_sample)
     }
     private fun renderTimes(ms: Long) {
         val elapsed = DateUtils.formatElapsedTime(ms / 1000)
