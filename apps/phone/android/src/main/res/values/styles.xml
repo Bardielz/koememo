@@ -15,6 +15,14 @@
     </style>
     <style name="PhoneTheme" parent="Theme.Material3Expressive.DayNight.NoActionBar">
         <item name="materialButtonStyle">@style/PhoneButton</item>
+        <item name="colorAccent">@color/koe_primary</item>
+        <item name="android:colorAccent">@color/koe_primary</item>
+        <item name="colorControlActivated">@color/koe_primary</item>
+        <item name="android:colorControlActivated">@color/koe_primary</item>
+        <item name="colorControlNormal">@color/koe_on_surface_variant</item>
+        <item name="android:colorControlNormal">@color/koe_on_surface_variant</item>
+        <item name="android:textColorPrimary">@color/koe_widget_text</item>
+        <item name="android:textColorSecondary">@color/koe_widget_secondary_text</item>
         <item name="colorPrimary">@color/koe_primary</item>
         <item name="colorOnPrimary">@color/koe_on_primary</item>
         <item name="colorPrimaryContainer">@color/koe_primary_container</item>

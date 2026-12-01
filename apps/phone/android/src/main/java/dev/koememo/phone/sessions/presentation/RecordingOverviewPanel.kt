@@ -36,12 +36,6 @@ internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) 
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             setBackgroundColor(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
         }, LayoutParams(-1, dp(1)).apply { topMargin = dp(12) })
-        addView(TextView(context).apply {
-            setText(R.string.overview_recording_details)
-            setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleMedium)
-            setPadding(0, dp(12), 0, 0)
-            isAccessibilityHeading = true
-        })
     }
 
     fun bind(saved: SavedOverview?) {

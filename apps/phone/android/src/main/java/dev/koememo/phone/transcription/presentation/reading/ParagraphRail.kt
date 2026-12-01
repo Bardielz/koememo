@@ -5,20 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Bundle
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
-import android.widget.TextView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
 import dev.koememo.phone.R
@@ -28,25 +22,21 @@ import kotlin.math.roundToInt
 
 /** An edge dial over filtered paragraphs. A tap pins an excerpt, a drag previews until release. */
 internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) : View(context) {
-    var previewText: (Int) -> String = { "" }
+    var excerptFor: (Int) -> ParagraphExcerpt = { ParagraphExcerpt("") }
+    var minuteLabel: (Int) -> String = { positionLabel(it) }
+    var isBookmarked: (Int) -> Boolean = { false }
+    var toggleBookmark: (Int) -> Unit = {}
     var positionLabel: (Int) -> String = { context.getString(R.string.rail_paragraph, it + 1) }
     var onPinned: (Boolean) -> Unit = {}
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     private val activeInk = MaterialColors.getColor(this, MaterialR.attr.colorOnSurface)
     private val secondary = MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
     private val inactive = MaterialColors.getColor(this, MaterialR.attr.colorOutline)
-    private val labelInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = secondary
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10f, resources.displayMetrics)
-    }
-    val preferredWidth get() = maxOf(dp(48), dp(10) + labelInk.measureText("00:00:00").toInt())
-    private val preview = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
-        setTextColor(activeInk)
-        setPaddingRelative(dp(10), dp(6), dp(10), dp(6))
-        maxLines = 4
-        ellipsize = TextUtils.TruncateAt.END
-        setBackgroundColor(MaterialColors.getColor(this@ParagraphRail, MaterialR.attr.colorSurfaceContainerHigh))
+    val preferredWidth get() = dp(24)
+    private val preview: ParagraphExcerptCard = ParagraphExcerptCard(context) {
+        toggleBookmark(selected)
+        bindPreview(selected)
+    }.apply {
         setOnClickListener { dismissPreview() }
     }
     private var host: FrameLayout? = null
@@ -58,12 +48,30 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
     private var previewIndex = -1
     private var selected = 0
     private var count = 0
-    private val labelHeight get() = (labelInk.descent() - labelInk.ascent()).roundToInt()
-    private val usableHeight get() = (height - 2 * minOf(labelHeight + dp(6), height / 3)).coerceAtLeast(1)
-    private val markCount get() = minOf(count, 1 + usableHeight / (labelHeight + dp(6))).coerceAtLeast(1)
-    private val trackHeight get() = minOf(usableHeight.toFloat(), (markCount - 1) * maxOf(dp(20), labelHeight + dp(8)).toFloat())
+    private var zoom = 1f
+    private var firstMark = 0
+    private var scaledGesture = false
+    private val visibleCount get() = (count / zoom).roundToInt().coerceIn(minOf(count, 3), count)
+    private val usableHeight get() = (height - dp(16)).coerceAtLeast(1)
+    private val markCount get() = minOf(visibleCount, 1 + usableHeight / dp(10)).coerceAtLeast(1)
+    private val trackHeight get() = minOf(usableHeight.toFloat(), (markCount - 1) * dp(14).toFloat())
     private val trackTop get() = (height - trackHeight) / 2f
     private val leftSide get() = (parent as? View)?.let { left <= it.width - right } ?: true
+    private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            scaledGesture = true
+            return count > 3
+        }
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            val anchor = indexAt(detector.focusY)
+            zoom = (zoom * detector.scaleFactor).coerceIn(1f, maxOf(1f, minOf(8f, count / 3f)))
+            val fraction = ((detector.focusY - trackTop) / trackHeight.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            firstMark = (anchor - fraction * (visibleCount - 1)).roundToInt().coerceIn(0, count - visibleCount)
+            go(anchor)
+            showPreview(anchor, detector.focusY)
+            return true
+        }
+    }).apply { isQuickScaleEnabled = false }
 
     init {
         visibility = GONE
@@ -75,9 +83,14 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
     fun update(size: Int, current: Int) {
         // A ListView may bottom-align several final paragraphs at the same scroll position.
         if ((scrubbing || pinned) && size == count) return
-        if (size != count) dismissPreview()
+        if (size != count) {
+            dismissPreview()
+            zoom = 1f
+            firstMark = 0
+        }
         count = size
         selected = current.coerceIn(0, (size - 1).coerceAtLeast(0))
+        revealSelected()
         visibility = if (size > 0) VISIBLE else GONE
         updateDescription()
         invalidate()
@@ -90,60 +103,60 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
 
     private fun go(index: Int) {
         selected = index.coerceIn(0, count - 1)
+        revealSelected()
         updateDescription()
         invalidate()
         jump(selected)
+    }
+
+    private fun revealSelected() {
+        if (count > 0 && selected !in firstMark until firstMark + visibleCount) {
+            firstMark = (selected - visibleCount / 2).coerceIn(0, count - visibleCount)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (count == 0) return
         val marks = markCount
-        val active = (selected.toFloat() * (marks - 1) / (count - 1).coerceAtLeast(1)).roundToInt()
+        val active = ((selected - firstMark).toFloat() * (marks - 1) / (visibleCount - 1).coerceAtLeast(1)).roundToInt()
         val step = trackHeight / (marks - 1).coerceAtLeast(1)
         val left = leftSide
-        val edge = if (left) dp(5).toFloat() else (width - dp(5)).toFloat()
+        val edge = if (left) dp(4).toFloat() else (width - dp(4)).toFloat()
         for (i in 0 until marks) {
             val distance = abs(i - active)
-            val length = dp(when (distance) { 0 -> 18; 1 -> 13; 2 -> 10; 3 -> 7; else -> 5 })
+            val length = dp(when (distance) { 0 -> 18; 1 -> 14; 2 -> 10; 3 -> 7; else -> 4 })
             ink.color = when (distance) { 0 -> activeInk; 1 -> secondary; else -> inactive }
             ink.strokeWidth = dp(if (distance == 0) 2 else 1).toFloat()
             val y = trackTop + i * step
             canvas.drawLine(edge, y, if (left) edge + length else edge - length, y, ink)
         }
-        val label = positionLabel(selected)
-        labelInk.textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
-        val baseline = trackTop + active * step - dp(3) - labelInk.descent()
-        canvas.drawText(label, edge, baseline, labelInk)
     }
 
-    private fun indexAt(y: Float) = (((y - trackTop) / trackHeight.coerceAtLeast(1f))
-        .coerceIn(0f, 1f) * (count - 1)).roundToInt()
+    private fun indexAt(y: Float) = firstMark + (((y - trackTop) / trackHeight.coerceAtLeast(1f))
+        .coerceIn(0f, 1f) * (visibleCount - 1)).roundToInt()
+
+    private fun bindPreview(index: Int) {
+        preview.bind(excerptFor(index), if (pinned) positionLabel(index) else minuteLabel(index), pinned, isBookmarked(index))
+    }
 
     private fun showPreview(index: Int, y: Float) {
         val frame = generateSequence(parent as? android.view.ViewGroup) { it.parent as? android.view.ViewGroup }
             .filterIsInstance<FrameLayout>().firstOrNull() ?: return
         val box = Rect(0, 0, width, height)
         frame.offsetDescendantRectToMyCoords(this, box)
-        val gap = dp(3)
+        val gap = dp(4)
         val room = if (leftSide) frame.width - box.right - gap else box.left - gap
         if (room <= 0 || frame.height == 0) return
         if (previewIndex != index || host == null) {
-            val excerpt = previewText(index).ifBlank { positionLabel(index) }
-            val styled = SpannableStringBuilder(excerpt)
-            val headerEnd = excerpt.indexOf('\n')
-            if (headerEnd > 0) {
-                styled.setSpan(RelativeSizeSpan(0.90f), 0, headerEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                styled.setSpan(ForegroundColorSpan(secondary), 0, headerEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            preview.text = styled
+            bindPreview(index)
             previewIndex = index
         }
         if (host == null) {
             frame.addView(preview, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT))
             host = frame
         }
-        preview.measure(MeasureSpec.makeMeasureSpec(minOf(room, dp(276)), MeasureSpec.AT_MOST),
+        preview.measure(MeasureSpec.makeMeasureSpec(minOf(room - dp(4), dp(320)).coerceAtLeast(1), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(frame.height, MeasureSpec.AT_MOST))
         val x = if (leftSide) box.right + gap else box.left - gap - preview.measuredWidth
         val top = (box.top + y - preview.measuredHeight / 2f).roundToInt()
@@ -155,7 +168,6 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
         lp.topMargin = top
         preview.layoutParams = lp
         preview.layout(x, top, x + lp.width, top + lp.height)
-        preview.importantForAccessibility = if (pinned) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     fun dismissPreview(): Boolean {
@@ -169,6 +181,7 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
 
     private fun pin(y: Float) {
         pinned = true
+        previewIndex = -1
         showPreview(selected, y)
         onPinned(true)
     }
@@ -176,11 +189,15 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (count == 0) return false
         val y = event.y
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) scaledGesture = false
+        scaleDetector.onTouchEvent(event)
+        if (scaledGesture && event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downY = y
                 moved = false
                 previousPin = if (pinned) selected else -1
+                dismissPreview()
                 scrubbing = true
                 parent.requestDisallowInterceptTouchEvent(true)
                 go(indexAt(y))
@@ -192,8 +209,8 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
                 showPreview(selected, y)
             }
             MotionEvent.ACTION_UP -> if (scrubbing) {
-                if (indexAt(y) != selected) go(indexAt(y))
-                if (!moved && previousPin != selected) pin(y) else dismissPreview()
+                if (!scaledGesture && indexAt(y) != selected) go(indexAt(y))
+                if (!scaledGesture && !moved && previousPin != selected) pin(y) else dismissPreview()
                 scrubbing = false
                 parent.requestDisallowInterceptTouchEvent(false)
                 super.performClick()
@@ -218,7 +235,7 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
         super.performClick()
         if (pinned) dismissPreview() else {
             go(selected)
-            pin(trackTop + selected.toFloat() / (count - 1).coerceAtLeast(1) * trackHeight)
+            pin(trackTop + (selected - firstMark).toFloat() / (visibleCount - 1).coerceAtLeast(1) * trackHeight)
         }
         return true
     }
@@ -239,7 +256,9 @@ internal class ParagraphRail(context: Context, private val jump: (Int) -> Unit) 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         if (count == 0) return
-        info.text = previewText(selected).ifBlank { positionLabel(selected) }
+        val excerpt = excerptFor(selected)
+        info.text = listOf(positionLabel(selected), excerpt.speakers, excerpt.title, excerpt.detail)
+            .filter(String::isNotBlank).joinToString("\n")
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,
             context.getString(if (pinned) R.string.rail_hide_excerpt else R.string.rail_show_excerpt)))
         if (count == 1) return

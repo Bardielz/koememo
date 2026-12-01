@@ -1,0 +1,4 @@
+<resources>
+    <string name="collapse_player">Collapse audio player</string>
+    <string name="expand_player">Expand audio player</string>
+</resources>

@@ -102,6 +102,7 @@
     <string name="sync_interrupted">Sync interrupted · Retry available</string>
     <string name="open_recent_watch">Open watch recording · %1$s %2$s</string>
     <string name="watch_run_missing">This recording’s timeline is no longer available.</string>
+    <string name="watch_run_wait_timeline">Waiting for this watch recording’s timeline</string>
     <string name="audio_unavailable">No audio is available for playback</string>
     <string name="audio_not_ready">Audio is still loading. Try again shortly.</string>
     <string name="audio_integrity_error">Audio is missing or failed verification. Sync it again.</string>

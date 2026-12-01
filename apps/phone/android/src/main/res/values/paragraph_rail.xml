@@ -5,4 +5,7 @@
     <string name="rail_show_excerpt">Show paragraph excerpt</string>
     <string name="rail_hide_excerpt">Hide paragraph excerpt</string>
     <string name="rail_excerpt">Excerpt</string>
+    <string name="rail_elapsed_minutes">%1$d min</string>
+    <string name="rail_add_bookmark">Bookmark paragraph</string>
+    <string name="rail_remove_bookmark">Remove paragraph bookmark</string>
 </resources>

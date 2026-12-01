@@ -1,0 +1,4 @@
+<resources>
+    <string name="collapse_player">收起播放器</string>
+    <string name="expand_player">展开播放器</string>
+</resources>

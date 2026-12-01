@@ -142,17 +142,14 @@ class TranscriptReadingTest {
     @Test fun recordingTimeCaptionsOpenInTheTranscriptReaderWithoutAnOfflineResult() {
         val audio = File(ctx.filesDir, "audio/${dev.koememo.phone.sessions.domain.PHONE_SOURCE}").apply { mkdirs() }
         val dir = Files.createTempDirectory(audio.toPath(), "captions").toFile()
+        val source = File(dir, "source.aac").apply { writeText(dir.name) }
         CaptionJournal(dir).append(LiveLine("sentence", 0, 16000, "A recorded sentence"))
         CaptionJournal(dir).append(LiveLine("gap", 16000, 32000, ""))
-        val library = inst.startActivitySync(Intent(ctx, LibraryActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("segments", dir.path))
         val monitor = inst.addMonitor(TranscriptionActivity::class.java.name, null, false)
         var reader: android.app.Activity? = null
         try {
-            inst.runOnMainSync {
-                views(library.window.decorView).filterIsInstance<android.widget.Button>()
-                    .single { it.text == ctx.getString(R.string.transcript) }.performClick()
-            }
+            ctx.startActivity(Intent(ctx, LibraryActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("segments", dir.path))
             val activity = requireNotNull(inst.waitForMonitorWithTimeout(monitor, 5000))
             reader = activity
             val root = activity.window.decorView
@@ -160,20 +157,32 @@ class TranscriptReadingTest {
             inst.runOnMainSync { list = views(root).filterIsInstance<ListView>().single() }
             for (i in 0 until 100) {
                 var loaded = false
-                inst.runOnMainSync { loaded = list.count == 2 }
+                inst.runOnMainSync {
+                    val player = views(root).filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
+                    loaded = list.count - list.headerViewsCount == 2 && player.currentFile == source
+                }
                 if (loaded) break
                 SystemClock.sleep(50)
             }
             inst.runOnMainSync {
-                assertEquals(2, list.count)
-                assertEquals("gap", (list.adapter.getItem(1) as ManuscriptRow.Caption).value.line.kind)
+                assertEquals(2, list.count - list.headerViewsCount)
+                val player = views(root).filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
+                assertEquals(source.canonicalFile, player.currentFile?.canonicalFile)
+                val rail = views(root).filterIsInstance<ParagraphRail>().single()
+                assertTrue(rail.performAccessibilityAction(android.R.id.accessibilityActionSetProgress, Bundle().apply {
+                    putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 2f)
+                }))
+                val resume = views(root).filterIsInstance<TextView>().single { it.text == ctx.getString(R.string.transcript_return_playback) }
+                assertFalse("Browsing before playback should keep the return button hidden", resume.isShown)
+                assertFalse(views(player).filterIsInstance<android.widget.SeekBar>().single().isShown)
+                assertEquals("gap", (list.adapter.getItem(list.headerViewsCount + 1) as ManuscriptRow.Caption).value.line.kind)
                 views(root).filterIsInstance<EditText>().single().setText("recorded")
-                assertEquals(1, list.count)
-                assertEquals("A recorded sentence", (list.adapter.getItem(0) as ManuscriptRow.Caption).value.line.text)
+                assertEquals(1, list.count - list.headerViewsCount)
+                assertEquals("A recorded sentence", (list.adapter.getItem(list.headerViewsCount) as ManuscriptRow.Caption).value.line.text)
             }
         } finally {
             inst.removeMonitor(monitor)
-            inst.runOnMainSync { reader?.finish(); library.finish() }
+            inst.runOnMainSync { reader?.finish() }
             dir.deleteRecursively()
         }
     }
@@ -270,7 +279,7 @@ class TranscriptReadingTest {
                 val activeRow = list.getChildAt(0) as CaptionRow
                 assertEquals(View.GONE, activeRow.time.visibility)
                 assertFalse(list.isVerticalScrollBarEnabled)
-                assertTrue(views(root).none { it is android.widget.SeekBar })
+                assertTrue(views(root).none { it is android.widget.SeekBar && it.isShown })
                 assertTrue(activeRow.contentDescription.contains("乙"))
                 assertEquals(android.graphics.Typeface.SERIF, activeRow.words.typeface)
                 assertTrue(activeRow.words.lineSpacingMultiplier > 1f)
@@ -290,9 +299,8 @@ class TranscriptReadingTest {
                 val single = views(root).filterIsInstance<ParagraphRail>().single()
                 assertEquals(View.VISIBLE, single.visibility)
                 assertTrue(single.performClick())
-                assertTrue(views(root).filterIsInstance<android.widget.TextView>().any {
-                    it.isShown && it.text.contains(ctx.getString(R.string.rail_excerpt)) && it.text.contains("段落 19")
-                })
+                val excerpt = views(root).filterIsInstance<dev.koememo.phone.transcription.presentation.reading.ParagraphExcerptCard>().single()
+                assertTrue(views(excerpt).filterIsInstance<android.widget.TextView>().any { it.isShown && it.text.contains("段落 19") })
                 (activity as androidx.activity.ComponentActivity).onBackPressedDispatcher.onBackPressed()
                 assertFalse(activity.isFinishing)
                 assertFalse(single.dismissPreview())
@@ -401,8 +409,8 @@ class TranscriptReadingTest {
                 list.performItemClick(list.getChildAt(0), 0, list.adapter.getItemId(0))
             }
             await {
-                views(screen.window.decorView).filterIsInstance<android.widget.Button>()
-                    .any { it.contentDescription == ctx.getString(R.string.pause_playback) }
+                views(screen.window.decorView)
+                    .any { it.isShown && it.contentDescription == screen.getString(R.string.pause_playback) }
             }
             assertEquals(listOf(gap, tail), journal.read())
         } finally {

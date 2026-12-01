@@ -1,17 +1,26 @@
 package dev.koememo.phone.playback.presentation
 
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
 import android.media.MediaPlayer
 import android.text.format.DateUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.google.android.material.button.MaterialButton
+import com.google.android.material.R as MaterialR
+import com.google.android.material.color.MaterialColors
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.domain.AudioPosition
 import dev.koememo.phone.playback.domain.AudioTrack
@@ -33,9 +42,23 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private val endTime = TextView(context)
     private val contextLabel = TextView(context)
     private val seek = SeekBar(context).apply { contentDescription = context.getString(R.string.playback_position) }
-    private val toggle = MaterialButton(context, null, com.google.android.material.R.attr.materialIconButtonFilledStyle)
-    private val backward = skipButton(R.string.skip_back_15_short, R.string.skip_back_15, -15000)
-    private val forward = skipButton(R.string.skip_forward_15_short, R.string.skip_forward_15, 15000)
+    private val toggle = ImageButton(context)
+    private val times = LinearLayout(context)
+    private val transport = LinearLayout(context)
+    private val leading = LinearLayout(context).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
+    private val trailing = LinearLayout(context).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+    private val largeText = resources.configuration.screenWidthDp / resources.configuration.fontScale < 360
+    private val backward = skipButton(R.drawable.ic_replay_15, R.string.skip_back_15, -15000)
+    private val forward = skipButton(R.drawable.ic_forward_15, R.string.skip_forward_15, 15000)
+    private val fold = plainButton(R.drawable.ic_expand_captions)
+    private var showTimeline = showSeekBar
+    private var collapsible = false
+    private var folded = false
+    val isCollapsed get() = folded
+    var onCollapsedChanged: ((Boolean) -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var queue = SessionPlayback(emptyList())
     private var index = 0
     private var offset = 0
@@ -52,6 +75,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     var onPosition: ((File?, Int) -> Long?)? = null
     private var updateDelay = 500L
     val currentFile get() = queue.tracks.getOrNull(index)?.file
+    val preparedFile get() = currentFile.takeIf { prepared && !ended }
     val currentOffset get() = if (prepared && !seeking) player?.currentPosition ?: offset else offset
     private val update = object : Runnable {
         override fun run() {
@@ -67,41 +91,58 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             if (event == Lifecycle.Event.ON_STOP) pauseWhenHidden()
         })
         orientation = VERTICAL
-        setPadding(dp(16), dp(12), dp(16), dp(8))
+        contextLabel.setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
+        contextLabel.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
         for (label in listOf(time, endTime)) {
-            label.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+            label.setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelMedium)
+            label.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
             label.fontFeatureSettings = "tnum"
         }
         endTime.gravity = Gravity.END
         visibility = View.GONE
         addView(title)
         addView(contextLabel)
-        if (showSeekBar) addView(seek, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        val accent = ColorStateList.valueOf(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
+        seek.progressTintList = accent
+        seek.thumbTintList = accent
+        seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
+        if (largeText) addView(seek, LayoutParams(-1, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
                 info.stateDescription = listOf(time.text, endTime.text).filter { it.isNotEmpty() }.joinToString(" / ")
             }
         }
-        addView(LinearLayout(context).apply {
-            addView(time, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            addView(endTime, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        })
+        times.gravity = Gravity.CENTER_VERTICAL
+        if (!largeText) times.addView(seek, LayoutParams(0, dp(48), 1f))
+        else times.addView(View(context), LayoutParams(0, 1, 1f))
+        addView(times)
         toggle.apply {
-            insetTop = 0
-            insetBottom = 0
+            scaleType = ImageView.ScaleType.CENTER
+            val fill = ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh), accent.defaultColor)
+            )
+            background = InsetDrawable(RippleDrawable(ColorStateList.valueOf(MaterialColors.getColor(this, android.R.attr.colorControlHighlight)),
+                GradientDrawable().apply { shape = GradientDrawable.OVAL; color = fill }, null), dp(4))
             setPadding(0, 0, 0, 0)
-            iconSize = dp(32)
-            iconPadding = 0
-            cornerRadius = dp(32)
+            imageTintList = ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant), MaterialColors.getColor(this, MaterialR.attr.colorOnPrimary))
+            )
         }
-        addView(LinearLayout(context).apply {
+        addView(transport.apply {
             gravity = Gravity.CENTER
-            addView(backward)
-            addView(toggle, LayoutParams(dp(64), dp(64)).apply { setMargins(dp(12), dp(4), dp(12), dp(4)) })
-            addView(forward)
+            addView(leading, LayoutParams(0, -2, 1f))
+            addView(backward, iconSize())
+            addView(toggle, iconSize())
+            addView(forward, iconSize())
+            addView(trailing, LayoutParams(0, -2, 1f))
         })
+        trailing.addView(fold, iconSize())
+        fold.setOnClickListener { setCollapsed(!isCollapsed) }
+        renderLayout()
         toggle.setOnClickListener {
             val current = player
             when {
@@ -128,15 +169,87 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         })
     }
 
-    private fun skipButton(shortLabel: Int, description: Int, deltaMs: Int) =
-        MaterialButton(context, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
-            minWidth = dp(48)
-            minHeight = dp(48)
-            setPaddingRelative(dp(12), 0, dp(12), 0)
-            insetTop = 0
-            insetBottom = 0
-            cornerRadius = dp(24)
-            setText(shortLabel)
+    fun setSeekBarVisible(visible: Boolean) {
+        if (visible == showTimeline) return
+        showTimeline = visible
+        renderLayout()
+    }
+
+    fun setCollapsible(enabled: Boolean) {
+        if (enabled == collapsible) return
+        collapsible = enabled
+        if (!enabled && isCollapsed) setCollapsed(false) else renderLayout()
+    }
+
+    fun setCollapsed(collapsed: Boolean) {
+        if (isCollapsed == collapsed || (collapsed && !collapsible)) return
+        folded = collapsed
+        renderLayout()
+        onCollapsedChanged?.invoke(collapsed)
+    }
+
+    private fun iconSize() = LayoutParams(dp(48), dp(48))
+
+    private fun renderLayout() {
+        val inlineClocks = !showTimeline && !largeText
+        val start = if (inlineClocks) leading else times
+        val end = if (inlineClocks) trailing else times
+        if (time.parent !== start) {
+            (time.parent as? LinearLayout)?.removeView(time)
+            (endTime.parent as? LinearLayout)?.removeView(endTime)
+            start.addView(time, 0)
+            end.addView(endTime, if (inlineClocks) 0 else end.childCount)
+        }
+        for (view in listOf(backward, forward, leading, endTime)) view.visibility = if (isCollapsed) GONE else VISIBLE
+        trailing.layoutParams = if (isCollapsed) iconSize() else LayoutParams(0, -2, 1f)
+        fold.visibility = if (collapsible) VISIBLE else GONE
+        fold.rotation = if (isCollapsed) 0f else 180f
+        fold.contentDescription = context.getString(if (isCollapsed) R.string.expand_player else R.string.collapse_player)
+        seek.visibility = if (showTimeline && !isCollapsed) VISIBLE else GONE
+        times.visibility = if (inlineClocks || isCollapsed) GONE else VISIBLE
+        title.visibility = if (!isCollapsed && !session && title.text.isNotEmpty()) VISIBLE else GONE
+        contextLabel.visibility = if (!isCollapsed && !contextSpan?.windows.isNullOrEmpty()) VISIBLE else GONE
+        val inset = if (isCollapsed) 0 else dp(8)
+        setPaddingRelative(inset, 0, inset, 0)
+        background = if (isCollapsed) GradientDrawable().apply {
+            cornerRadius = dp(24).toFloat()
+            setColor(MaterialColors.getColor(this@RecordingPlayer, MaterialR.attr.colorSurfaceContainerHigh))
+        } else null
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        if (!collapsible) return super.onInterceptTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) { downX = event.x; downY = event.y }
+        if (event.actionMasked == MotionEvent.ACTION_MOVE && foldSwipe(event)) return true
+        return super.onInterceptTouchEvent(event)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!collapsible) return super.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP && foldSwipe(event)) setCollapsed(!isCollapsed)
+        return true
+    }
+
+    private fun foldSwipe(event: MotionEvent): Boolean {
+        val dy = event.y - downY
+        return (if (isCollapsed) -dy else dy) > slop * 2 && kotlin.math.abs(dy) > kotlin.math.abs(event.x - downX)
+    }
+
+    private fun plainButton(icon: Int) = ImageButton(context).apply {
+        val selectable = android.util.TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, selectable, true)
+        setBackgroundResource(selectable.resourceId)
+        setPadding(0, 0, 0, 0)
+        scaleType = ImageView.ScaleType.CENTER
+        setImageResource(icon)
+        imageTintList = ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(MaterialColors.getColor(this, MaterialR.attr.colorOutline), MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+        )
+    }
+
+    private fun skipButton(icon: Int, description: Int, deltaMs: Int) =
+        plainButton(icon).apply {
             contentDescription = context.getString(description)
             setOnClickListener {
                 val at = if (ended) offset else currentOffset
@@ -167,7 +280,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         session = false
         queue = SessionPlayback(listOf(AudioTrack(file, null, verifiedSpan)))
         title.text = label
-        title.visibility = View.VISIBLE
+        title.visibility = if (isCollapsed) GONE else VISIBLE
         visibility = View.VISIBLE
         open(0, startMs, true)
     }
@@ -267,7 +380,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     }
     private fun transportLabel(label: Int) {
         toggle.contentDescription = context.getString(label)
-        toggle.setIconResource(if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play)
+        toggle.setImageResource(if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play)
     }
 
     private fun pauseWhenHidden() {
@@ -290,7 +403,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
 
     private fun render(ms: Int) {
         offset = ms
-        if (!seeking) updateDelay = onPosition?.invoke(currentFile.takeIf { prepared && !ended }, ms)?.coerceIn(40L, 500L) ?: 500L
+        if (!seeking) updateDelay = onPosition?.invoke(preparedFile, ms)?.coerceIn(40L, 500L) ?: 500L
         val elapsed = if (queue.totalMs != null) queue.elapsed(index, ms).coerceAtMost(total) else ms.toLong()
         seek.progress = if (total > Int.MAX_VALUE) (elapsed.toDouble() / total * seek.max).toInt() else elapsed.toInt()
         renderTimes(elapsed)
@@ -304,7 +417,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private fun setContext(span: PlaybackSpan, ms: Int) {
         if (span.windows.isEmpty()) return
         contextSpan = span
-        contextLabel.visibility = View.VISIBLE
+        contextLabel.visibility = if (isCollapsed) GONE else VISIBLE
         shownWindow = span.contextAt(ms)
         contextLabel.text = shownWindow?.description() ?: context.getString(R.string.no_sensor_sample)
     }

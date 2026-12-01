@@ -1,0 +1,6 @@
+<resources>
+    <string name="reader_bookmarks">Paragraph bookmarks</string>
+    <string name="reader_bookmarks_empty">Tap a paragraph mark and bookmark its excerpt.</string>
+    <string name="reader_bookmark_missing">Paragraph unavailable. Saved excerpt: %1$s</string>
+    <string name="reader_bookmark_remove">Remove bookmark</string>
+</resources>

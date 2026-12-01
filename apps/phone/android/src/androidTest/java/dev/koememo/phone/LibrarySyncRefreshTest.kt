@@ -10,6 +10,13 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.sessions.presentation.BrowserRow
+import dev.koememo.phone.sessions.presentation.recordingReaderIntent
+import dev.koememo.phone.sessions.infrastructure.RecordingNames
+import dev.koememo.phone.sessions.infrastructure.SavedOverview
+import dev.koememo.phone.transcription.domain.RecordingOverview
+import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.writeJson
+import dev.koememo.sync.sha256
 import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.sync.TimelineJournal
 import java.io.File
@@ -40,10 +47,23 @@ class LibrarySyncRefreshTest {
         val context = instrumentation.targetContext
         val source = File(context.filesDir, "audio/test-${UUID.randomUUID()}")
         val archive = File(source, "20261120-005346-49f298d3").apply { mkdirs() }
-        val early = File(archive, "run-earlier-0001.ogg").apply { writeText("earlier fixture") }
+        val early = File(archive, "run-earlier-0001.ogg").apply { writeText("earlier " + source.name) }
         val today = File(archive, "run-today-0001.ogg")
         val next = File(archive, "run-today-0002.ogg")
-        val part = File(archive, today.name + ".hash.part").apply { writeText("later fixture") }
+        val part = File(archive, today.name + ".hash.part").apply { writeText("later " + source.name) }
+        val names = RecordingNames(context)
+        names.saveOverview(archive, "earlier", SavedOverview(RecordingOverview("Earlier", listOf("early"), "Other run summary"), false, "e"))
+        names.saveOverview(archive, "today", SavedOverview(RecordingOverview("Today", listOf("today"), "Current run summary"), false, "t"))
+        val choice = AsrChoice.from(context.getSharedPreferences("asr-model", 0).getString("selected", null))
+        fun checkpoint(file: File, words: String): File {
+            val json = org.json.JSONObject().put("windows", org.json.JSONArray()
+                .put(org.json.JSONObject().put("start_ms", 0).put("end_ms", 1000).put("text", words)))
+            return File(context.filesDir, "transcripts/${choice.key}-15s-v1-${file.sha256()}.json").also {
+                writeJson(android.util.AtomicFile(it), json)
+            }
+        }
+        val earlierWords = checkpoint(early, "Manuscript from the other run")
+        val todayWords = checkpoint(part, "Manuscript for the selected run")
         File(archive, TimelineJournal.FILE).writeText("""
             {"event":"run_started","run":"earlier","elapsed_ms":1,"sample_rate":16000,"wall_ms":1795107227077}
             {"event":"segment_closed","run":"earlier","file":"${early.name}"}
@@ -58,7 +78,7 @@ class LibrarySyncRefreshTest {
             return (0 until list.count).map { list.getItemAtPosition(it) as BrowserRow }
                 .firstOrNull { it.file == archive && it.runId == "today" }
         }
-        var detail: LibraryActivity? = null
+        var detail: TranscriptionActivity? = null
         try {
             waitUntil { row()?.subtitle?.contains(context.getString(R.string.await_audio)) == true }
             assertTrue(part.renameTo(today))
@@ -72,21 +92,53 @@ class LibrarySyncRefreshTest {
                 list.setSelection((0 until list.count).first { list.getItemAtPosition(it) == row() })
             }
             waitUntil {
-                val target = requireNotNull(row())
-                val description = context.getString(R.string.session_row_description, target.title, target.subtitle)
                 library.window.decorView.descendants().firstOrNull {
-                    it.contentDescription == description && it.isShown
+                    it.contentDescription?.contains("Today") == true && it.isClickable && it.isShown
                 }?.performClick() == true
             }
             waitUntil {
                 detail = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<LibraryActivity>().firstOrNull { it !== library }
+                    .filterIsInstance<TranscriptionActivity>().firstOrNull()
                 detail?.window?.decorView?.descendants()?.filterIsInstance<RecordingPlayer>()
                     ?.singleOrNull()?.currentFile?.canonicalFile == today.canonicalFile
             }
+            waitUntil {
+                val views = requireNotNull(detail).window.decorView.descendants()
+                val text = views.filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+                text.any { it.contains("Manuscript for the selected run") } && "Current run summary" in text &&
+                    text.none { it.contains("other run", ignoreCase = true) }
+            }
+            instrumentation.runOnMainSync {
+                val menu = requireNotNull(detail).window.decorView.descendants()
+                    .filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single().menu
+                assertTrue((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.watch_full_archive) })
+                assertFalse((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.batch_queue) })
+            }
         } finally {
             instrumentation.runOnMainSync { detail?.finish(); library.finish() }
+            earlierWords.delete()
+            todayWords.delete()
+            val key = archive.relativeTo(File(context.filesDir, "audio")).invariantSeparatorsPath
+            names.overviews.edit().remove("$key#today").remove("$key#earlier").commit()
             source.deleteRecursively()
+        }
+    }
+
+    @Test fun missingWatchTimelineNeverFallsBackToTheArchive() {
+        val context = instrumentation.targetContext
+        val archive = File(context.filesDir, "audio/waiting-${UUID.randomUUID()}").apply { mkdirs() }
+        File(archive, "unrelated.ogg").writeText("another recording")
+        val screen = instrumentation.startActivitySync(context.recordingReaderIntent(archive)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("watchRun", "unknown"))
+        try {
+            waitUntil {
+                val views = screen.window.decorView.descendants()
+                views.filterIsInstance<android.widget.TextView>().any { it.isShown && it.text.toString() == screen.getString(R.string.watch_run_wait_timeline) } &&
+                    views.filterIsInstance<RecordingPlayer>().single().currentFile == null
+            }
+        } finally {
+            instrumentation.runOnMainSync { screen.finish() }
+            archive.deleteRecursively()
         }
     }
 }
