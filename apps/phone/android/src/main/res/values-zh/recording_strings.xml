@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="sync_wait_background">等待重新连接，系统将从断点继续同步</string>
+    <string name="sync_wait_background">等待重新连接。若进度长时间停住，可返回录音库续传。</string>
     <string name="source_all">全部</string>
     <string name="date_unknown">日期未知</string>
     <string name="today">今天</string>
