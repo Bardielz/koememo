@@ -45,6 +45,7 @@ internal class RecordingReaderDetails(
     private var restored = state?.getString("detail_file")?.let(::File)
     private var offset = state?.getInt("detail_offset") ?: 0
     private var runTime: Long? = null
+    private var playableClips: List<SessionClip> = emptyList()
 
     fun attach(bar: MaterialToolbar) = with(screen) {
         toolbar = bar
@@ -73,9 +74,9 @@ internal class RecordingReaderDetails(
             startActivity(recordingReaderIntent(directory))
         }
         bar.action(getString(R.string.dual_timeline)) { showRecordingAlignment(player(), io, message) }
-        if (!directory.isPhoneSession() && watchRun == null) {
-            bar.action(getString(R.string.session_marks)) { showRecordingMarks(directory, message, playAt) }
-            bar.action(getString(R.string.session_motion)) { showRecordingContext(directory, message, playAt) }
+        if (!directory.isPhoneSession()) {
+            if (watchRun == null) bar.action(getString(R.string.session_marks)) { showRecordingMarks(directory, message, playAt) }
+            bar.action(getString(R.string.session_motion)) { showRecordingContext(directory, playableClips, message, playAt) }
         }
         refresh()
     }
@@ -112,6 +113,7 @@ internal class RecordingReaderDetails(
 
     fun bind(audio: SessionPlayback, clips: List<SessionClip>, wallMs: Long? = null) {
         if (runTime != wallMs) { runTime = wallMs; refresh() }
+        playableClips = clips
         val transport = player()
         if (playlist?.tracks != audio.tracks && !transport.updateQueue(audio)) {
             val current = transport.currentFile

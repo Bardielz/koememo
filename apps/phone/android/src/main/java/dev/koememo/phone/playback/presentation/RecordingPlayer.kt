@@ -425,7 +425,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         val window = span.contextAt(ms)
         if (shownWindow != window) {
             shownWindow = window
-            contextLabel.text = window?.description() ?: context.getString(R.string.no_sensor_sample)
+            contextLabel.text = window?.description(context) ?: context.getString(R.string.no_sensor_sample)
         }
     }
     private fun setContext(span: PlaybackSpan, ms: Int) {
@@ -433,7 +433,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         contextSpan = span
         contextLabel.visibility = if (isCollapsed) GONE else VISIBLE
         shownWindow = span.contextAt(ms)
-        contextLabel.text = shownWindow?.description() ?: context.getString(R.string.no_sensor_sample)
+        contextLabel.text = shownWindow?.description(context) ?: context.getString(R.string.no_sensor_sample)
     }
     private fun renderTimes(ms: Long) {
         val elapsed = DateUtils.formatElapsedTime(ms / 1000)
