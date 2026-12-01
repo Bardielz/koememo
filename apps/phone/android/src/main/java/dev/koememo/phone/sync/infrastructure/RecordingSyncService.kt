@@ -58,12 +58,20 @@ abstract class RecordingSyncService : JobService() {
     private var foreground = false
     private var destroyed = false
 
-    private fun scheduleRecovery(id: String) {
-        if (jobs.getPendingJob(RECOVERY_JOB)?.extras?.getString(PENDING) == id) return
-        val info = JobInfo.Builder(RECOVERY_JOB, ComponentName(this, SyncService::class.java))
+    private fun scheduleRecovery(id: String, userInitiated: Boolean = false) {
+        val existing = jobs.getPendingJob(RECOVERY_JOB)
+        if (existing?.extras?.getString(PENDING) == id &&
+            (!userInitiated || Build.VERSION.SDK_INT < 34 || existing.isUserInitiated)) return
+        fun builder() = JobInfo.Builder(RECOVERY_JOB, ComponentName(this, SyncService::class.java))
             .setExtras(PersistableBundle().apply { putString(PENDING, id) })
-            .setMinimumLatency(DELAY).setBackoffCriteria(DELAY, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-            .setPersisted(true).build()
+            .setBackoffCriteria(DELAY, JobInfo.BACKOFF_POLICY_EXPONENTIAL).setPersisted(true)
+        if (userInitiated && Build.VERSION.SDK_INT >= 34 &&
+            getSystemService(android.net.ConnectivityManager::class.java).activeNetwork != null) {
+            val transfer = builder().setUserInitiated(true)
+                .setRequiredNetwork(android.net.NetworkRequest.Builder().build()).build()
+            if (runCatching { jobs.schedule(transfer) }.getOrNull() == JobScheduler.RESULT_SUCCESS) return
+        }
+        val info = builder().setMinimumLatency(DELAY).build()
         if (jobs.schedule(info) != JobScheduler.RESULT_SUCCESS) Log.w("KoeMemoSync", "Could not schedule sync recovery")
     }
 
@@ -71,6 +79,11 @@ abstract class RecordingSyncService : JobService() {
         val id = params.extras.getString(PENDING) ?: return false
         if (prefs.getString(PENDING, null) != id) return false
         job = params
+        if (Build.VERSION.SDK_INT >= 34) {
+            createChannel()
+            setNotification(params, 1, notification(prefs.getString("status", null) ?: getString(R.string.sync_watch)),
+                JOB_END_NOTIFICATION_POLICY_REMOVE)
+        }
         if (owner === this) return true // The foreground transfer already owns this session.
         begin(id, restored = true)
         return true
@@ -79,6 +92,11 @@ abstract class RecordingSyncService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         if (job == null || job?.extras?.getString(PENDING) != params.extras.getString(PENDING)) return false
         job = null
+        if (Build.VERSION.SDK_INT >= 31 && params.stopReason == JobParameters.STOP_REASON_USER) {
+            prefs.edit().remove(PENDING).commit()
+            stopTransfer()
+            return false
+        }
         if (!foreground && owner === this) stopTransfer()
         return prefs.getString(PENDING, null) == params.extras.getString(PENDING)
     }
@@ -103,10 +121,10 @@ abstract class RecordingSyncService : JobService() {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
-            scheduleRecovery(id)
+            scheduleRecovery(id, userInitiated = intent != null && intent.action != RESUME)
             createChannel()
             try {
-                startForeground(1, notification("正在查找手表"))
+                startForeground(1, notification("正在查找手表"), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
                 foreground = true
             } catch (e: IllegalStateException) {
                 Log.w("KoeMemoSync", "Foreground start deferred to scheduled sync", e)
@@ -128,8 +146,6 @@ abstract class RecordingSyncService : JobService() {
         owner = this
         createChannel()
         val message = if (restored) "正在恢复同步" else "正在查找手表"
-        if (!foreground && Build.VERSION.SDK_INT >= 34)
-            job?.let { setNotification(it, 1, notification(message), JOB_END_NOTIFICATION_POLICY_REMOVE) }
         publish(message)
         Log.i("KoeMemoSync", "session=$id side=phone restored=$restored scheduled=${!foreground}")
         worker.execute(::transfer)
