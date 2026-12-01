@@ -44,6 +44,12 @@ internal class RecordingReaderDetails(
     private var restored = state?.getString("detail_file")?.let(::File)
     private var offset = state?.getInt("detail_offset") ?: 0
     private var runTime: Long? = null
+    private var fullTranscript = false
+
+    fun showingTranscript(expanded: Boolean) {
+        fullTranscript = expanded
+        refresh()
+    }
 
     fun attach(bar: MaterialToolbar) = with(screen) {
         toolbar = bar
@@ -69,7 +75,7 @@ internal class RecordingReaderDetails(
         if (watchRun == null) bar.action(getString(R.string.recording_details)) { showRecordingDetails(directory, io) }
         else bar.action(getString(R.string.watch_full_archive)) {
             player().pauseForNavigation()
-            startActivity(recordingReaderIntent(directory))
+            startActivity(recordingReaderIntent(directory).putExtra(OPEN_FULL_TRANSCRIPT, true))
         }
         bar.action(getString(R.string.dual_timeline)) { showRecordingAlignment(player(), io, message) }
         if (!directory.isPhoneSession() && watchRun == null) {
@@ -100,6 +106,10 @@ internal class RecordingReaderDetails(
             name != null && date != null -> "$date · $source"
             name != null || date != null -> source
             else -> null
+        }
+        if (fullTranscript) {
+            toolbar.subtitle = toolbar.title
+            toolbar.setTitle(R.string.full_transcript)
         }
         summary.bind(saved)
     }

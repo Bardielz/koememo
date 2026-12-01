@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="full_transcript">完整文稿</string>
+    <string name="open_full_transcript">查看完整文稿</string>
     <string name="source_all">全部</string>
     <string name="date_unknown">日期未知</string>
     <string name="today">今天</string>

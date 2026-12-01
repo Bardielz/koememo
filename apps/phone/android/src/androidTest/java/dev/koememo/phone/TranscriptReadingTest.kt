@@ -4,6 +4,7 @@ import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.content.Intent
 import dev.koememo.phone.transcription.presentation.CaptionRow
+import dev.koememo.phone.playback.presentation.RecordingPlayer
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.AtomicFile
@@ -16,6 +17,7 @@ import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
+import dev.koememo.phone.sessions.presentation.recordingReaderIntent
 import dev.koememo.phone.speakers.domain.SpeakerProfiles
 import dev.koememo.phone.speakers.domain.SpeakerTurn
 import dev.koememo.phone.speakers.infrastructure.SpeakerStore
@@ -49,17 +51,21 @@ class TranscriptReadingTest {
         if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(views(v.getChildAt(i)))
     }
 
-    @Test fun mediaClockMovesUnderlineFromFirstToSecondAlignedWord() {
-        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
-        val dir = Files.createTempDirectory(root.toPath(), "playback").toFile()
-        val file = File(dir, "clock.aac")
+    private fun silence(file: File, seconds: Int) {
         val rate = 16000
-        val size = rate * 2 * 4
+        val size = rate * 2 * seconds
         val wav = java.nio.ByteBuffer.allocate(44 + size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         wav.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
             .putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
             .put("data".toByteArray()).putInt(size)
         file.writeBytes(wav.array())
+    }
+
+    @Test fun mediaClockMovesUnderlineFromFirstToSecondAlignedWord() {
+        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "playback").toFile()
+        val file = File(dir, "clock.aac")
+        silence(file, 4)
         val clip = loadAudioSession(dir).clips.single()
         val settings = ctx.getSharedPreferences("asr-model", 0)
         val old = settings.getString("selected", null)
@@ -139,11 +145,40 @@ class TranscriptReadingTest {
         assertSame(second, paragraphs.last().first().line)
     }
 
+    @Test fun aRecordingWithoutTextCanPlayFromItsDetailPage() {
+        val root = File(ctx.filesDir, "audio/${dev.koememo.phone.sessions.domain.PHONE_SOURCE}").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "audio-only").toFile()
+        val source = File(dir, "test.aac").canonicalFile.apply { silence(this, 3) }
+        val screen = inst.startActivitySync(ctx.recordingReaderIntent(dir).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            var started = false
+            var prepared = false
+            val until = SystemClock.uptimeMillis() + 5000
+            while (!prepared && SystemClock.uptimeMillis() < until) {
+                inst.runOnMainSync {
+                    val all = views(screen.window.decorView)
+                    val player = all.filterIsInstance<RecordingPlayer>().single()
+                    assertFalse(all.filterIsInstance<TextView>().any { it.text == ctx.getString(R.string.open_full_transcript) && it.isShown })
+                    if (!started && player.isShown && player.currentFile == source) {
+                        started = views(player).single { it.contentDescription == ctx.getString(R.string.play_audio) }.performClick()
+                    }
+                    prepared = player.preparedFile == source
+                }
+                if (!prepared) SystemClock.sleep(50)
+            }
+            assertTrue("Audio-only recording should play without opening a reader", prepared)
+        } finally {
+            inst.runOnMainSync { screen.finish() }
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun recordingTimeCaptionsOpenInTheTranscriptReaderWithoutAnOfflineResult() {
         val audio = File(ctx.filesDir, "audio/${dev.koememo.phone.sessions.domain.PHONE_SOURCE}").apply { mkdirs() }
         val dir = Files.createTempDirectory(audio.toPath(), "captions").toFile()
-        val source = File(dir, "source.aac").apply { writeText(dir.name) }
-        CaptionJournal(dir).append(LiveLine("sentence", 0, 16000, "A recorded sentence"))
+        val source = File(dir, "source.aac").canonicalFile.apply { silence(this, 12) }
+        val sentence = "A recorded sentence. ".repeat(20).trim()
+        CaptionJournal(dir).append(LiveLine("sentence", 0, 16000, sentence))
         CaptionJournal(dir).append(LiveLine("gap", 16000, 32000, ""))
         val monitor = inst.addMonitor(TranscriptionActivity::class.java.name, null, false)
         var reader: android.app.Activity? = null
@@ -152,21 +187,31 @@ class TranscriptReadingTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("segments", dir.path))
             val activity = requireNotNull(inst.waitForMonitorWithTimeout(monitor, 5000))
             reader = activity
-            val root = activity.window.decorView
-            lateinit var list: ListView
-            inst.runOnMainSync { list = views(root).filterIsInstance<ListView>().single() }
+            val detail = activity.window.decorView
+            lateinit var player: RecordingPlayer
+            inst.runOnMainSync { player = views(detail).filterIsInstance<RecordingPlayer>().single() }
+            var opened = false
+            var previewState = ""
             for (i in 0 until 100) {
-                var loaded = false
                 inst.runOnMainSync {
-                    val player = views(root).filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
-                    loaded = list.count - list.headerViewsCount == 2 && player.currentFile == source
+                    val preview = views(detail).filterIsInstance<TextView>().firstOrNull { it.text.startsWith("A recorded sentence") }
+                    previewState = "lines=${preview?.lineCount}, file=${player.currentFile}, expected=$source"
+                    if (preview?.lineCount == 2 && player.currentFile == source) {
+                        assertTrue(preview.layout.getEllipsisCount(1) > 0)
+                        assertTrue(views(detail).none { it is ParagraphRail })
+                        opened = (preview.parent as View).performClick()
+                    }
                 }
-                if (loaded) break
+                if (opened) break
                 SystemClock.sleep(50)
             }
+            assertTrue(previewState, opened)
+            inst.waitForIdleSync()
             inst.runOnMainSync {
+                val root = player.rootView
+                assertNotSame(detail, root)
+                val list = views(root).filterIsInstance<ListView>().single()
                 assertEquals(2, list.count - list.headerViewsCount)
-                val player = views(root).filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
                 assertEquals(source.canonicalFile, player.currentFile?.canonicalFile)
                 val rail = views(root).filterIsInstance<ParagraphRail>().single()
                 assertTrue(rail.performAccessibilityAction(android.R.id.accessibilityActionSetProgress, Bundle().apply {
@@ -178,7 +223,26 @@ class TranscriptReadingTest {
                 assertEquals("gap", (list.adapter.getItem(list.headerViewsCount + 1) as ManuscriptRow.Caption).value.line.kind)
                 views(root).filterIsInstance<EditText>().single().setText("recorded")
                 assertEquals(1, list.count - list.headerViewsCount)
-                assertEquals("A recorded sentence", (list.adapter.getItem(list.headerViewsCount) as ManuscriptRow.Caption).value.line.text)
+                assertEquals(sentence, (list.adapter.getItem(list.headerViewsCount) as ManuscriptRow.Caption).value.line.text)
+                assertTrue(player.playFrom(source, 1500))
+            }
+            for (i in 0 until 100) {
+                var prepared = false
+                inst.runOnMainSync { prepared = player.preparedFile == source && player.currentOffset >= 1500 }
+                if (prepared) break
+                SystemClock.sleep(50)
+            }
+            inst.runOnMainSync {
+                player.pauseForNavigation()
+                assertEquals(source, player.preparedFile)
+            }
+            inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            inst.waitForIdleSync()
+            inst.runOnMainSync {
+                assertSame(detail, player.rootView)
+                assertTrue(player.isShown)
+                assertEquals(source, player.preparedFile)
+                assertTrue(player.currentOffset >= 1500)
             }
         } finally {
             inst.removeMonitor(monitor)

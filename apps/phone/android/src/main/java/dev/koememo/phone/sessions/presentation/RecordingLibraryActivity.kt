@@ -578,13 +578,14 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                                 }
                                 val digest = recordingNames.overview(session, run.id)?.value
                                 sessionRow(session, "$source · $progress", locale, recordingNames.manualName(session, run.id) ?: digest?.title,
-                                    run.startedAt(), run.id, digest?.keywords.orEmpty()).copy(hasAudio = received > 0)
+                                    run.startedAt(), run.id, digest?.keywords.orEmpty(), digest?.summary).copy(hasAudio = received > 0)
                             }
                             if (!listing.needsArchive) rows else {
                                 val availability = getString(if (local.isEmpty()) R.string.await_audio else R.string.available_audio)
                                 val digest = recordingNames.overview(session, null)?.value
                                 val name = recordingNames.manualName(session) ?: digest?.title ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
-                                rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty()).copy(hasAudio = local.isNotEmpty())
+                                rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty(),
+                                    summary = digest?.summary).copy(hasAudio = local.isNotEmpty())
                             }
                         }.sortedWith(compareByDescending<BrowserRow> { it.recordedAt }.thenBy { it.key })
                 } else {

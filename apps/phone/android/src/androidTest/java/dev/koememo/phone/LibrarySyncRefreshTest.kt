@@ -93,7 +93,8 @@ class LibrarySyncRefreshTest {
             }
             waitUntil {
                 library.window.decorView.descendants().firstOrNull {
-                    it.contentDescription?.contains("Today") == true && it.isClickable && it.isShown
+                    it.contentDescription?.contains("Today") == true && it.contentDescription?.contains("Current run summary") == true &&
+                        it.isClickable && it.isShown
                 }?.performClick() == true
             }
             waitUntil {
