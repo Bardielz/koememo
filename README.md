@@ -147,7 +147,7 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 展开实时字幕后可向上回读。收到新识别结果时，回读位置会保留；点「回到实时字幕」即可跟进最新内容。文字稿中点原话回听时，下划线跟随音频位置。已对齐的词按词标记，只有时间范围的识别结果按整个可定位的文字单元标记。手动翻阅或拖动段落导航会暂停跟随，点「回到播放位置」即可继续。
 
-打开录音先看整场摘要和磁带样式的原音播放器，双盘之间可拖动定位。播放器下方最多显示两行转写预览，点「查看完整文稿」展开全文，点原话回听。展开和收起文稿会保留播放位置。没有文字稿时，已收到的音频也可播放。侧边长刻度表示当前段。拖动或双指缩放刻度时，预览时间显示到分钟。轻点固定后显示到秒、发言人及该段摘录，可点书签收藏，再从菜单的收藏列表回到原段。刻度可换到右侧。点发言人图例可筛选，再点一次恢复全部，长按可重命名。
+打开录音先看整场摘要和原音播放器。带面用本场摘要关键词和已有译词铺成浅色底纹，拖动中央进度条定位。播放器下方最多显示两行转写预览，点「查看完整文稿」展开全文，点原话回听。展开和收起文稿会保留播放位置。没有文字稿时，已收到的音频也可播放。侧边长刻度表示当前段。拖动或双指缩放刻度时，预览时间显示到分钟。轻点固定后显示到秒、发言人及该段摘录，可点书签收藏，再从菜单的收藏列表回到原段。刻度可换到右侧。点发言人图例可筛选，再点一次恢复全部，长按可重命名。
 
 有文稿时，播放器默认收在底边，位于段落刻度的另一侧。小条可以直接播放或暂停，点展开键或上滑可使用前后 15 秒等控制，下滑即可收起。纯音频录音默认显示可拖动的进度条。
 
@@ -252,6 +252,7 @@ docs/                       # 设计、验证方案和变更记录
 | 用途 | 项目与贡献 |
 | --- | --- |
 | 手机端语音识别与模型运行 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 的 Android 绑定、[X-ASR 流式模型](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)及  csukuangfj 的模型转换；[SenseVoice](https://github.com/FunAudioLLM/SenseVoice)、[Fun-ASR / Fun-ASR-Nano](https://github.com/QwenAudio/Fun-ASR)、[FunASR / Paraformer](https://github.com/modelscope/FunASR)、[Qwen3-ASR 与 ForcedAligner](https://github.com/QwenLM/Qwen3-ASR) 的转写及对齐工作；[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) 的 GGUF 运行时、量化及移动后端；[ONNX Runtime](https://github.com/microsoft/onnxruntime) 的端侧推理。各模型的具体适配与权重来源见[手机说明](apps/phone/README.md)。 |
+| 播放器关键词底纹 | [Ant Design Watermark](https://github.com/ant-design/ant-design/blob/cc3be0d7677e19addfa0a5b50557160b35275adb/components/watermark/useClips.ts) 的交错平铺图块，以及 [Android WaterMarkDrawable](https://github.com/xinyuan4android/Watermark/blob/7e1e3544b4f25af9b60ff697423a0509a2058329/watermark/src/main/java/com/pcitc/watermark/WaterMarkDrawable.java) 的控件背景绘制。KoeMemo 使用原生 Canvas 和 BitmapShader。 |
 | 实时字幕阅读 | [LrcView](https://github.com/wangchenyan/lrcview) 的当前行跟随和手动拖动阅读交互。 |
 | 回听时的文字呈现 | [Apple Music 同步歌词](https://support.apple.com/en-us/105076)、[iPhone 语音备忘录文稿](https://support.apple.com/guide/iphone/iph00953a982/ios) 和 [减弱动态效果](https://support.apple.com/guide/iphone/iph0b691d3ed/ios) 的时间定位与阅读交互。 |
 | 发言人、语音区间与音频实验 | [pyannote.audio](https://github.com/pyannote/pyannote-audio) 的发言区间模型，[3D-Speaker](https://github.com/modelscope/3D-Speaker) 的 CAM++、ERes2Net，[FunASR](https://github.com/modelscope/FunASR) 的 FSMN-VAD 与谱聚类，[Silero VAD](https://github.com/snakers4/silero-vad) 的语音概率模型。[RNNoise](https://github.com/xiph/rnnoise) 用于手表降噪对照；[SpeexDSP](https://github.com/xiph/speexdsp)、[WebRTC](https://webrtc.googlesource.com/src/)、[GTCRN](https://github.com/Xiaobin-Rong/gtcrn) 用于嵌入式降噪调研，[miniaudio](https://github.com/mackron/miniaudio) 用于移动音频前端开发。 |

@@ -112,6 +112,7 @@ internal class RecordingReaderDetails(
             toolbar.setTitle(R.string.full_transcript)
         }
         summary.bind(saved)
+        player().setArtworkWords(saved?.value?.artworkWords.orEmpty())
     }
 
     fun bind(audio: SessionPlayback, clips: List<SessionClip>, wallMs: Long? = null) {

@@ -198,6 +198,14 @@ class TranscriptReadingTest {
                     previewState = "lines=${preview?.lineCount}, file=${player.currentFile}, expected=$source"
                     if (preview?.lineCount == 2 && player.currentFile == source) {
                         assertTrue(preview.layout.getEllipsisCount(1) > 0)
+                        val band = player.background as android.graphics.drawable.LayerDrawable
+                        val outer = band.getDrawable(0)
+                        val inner = band.getDrawable(band.numberOfLayers - 1)
+                        val outerArc = android.graphics.Outline().also(outer::getOutline).radius
+                        val innerArc = android.graphics.Outline().also(inner::getOutline).radius
+                        val inset = (6 * player.resources.displayMetrics.density + 0.5f).toInt()
+                        assertEquals(android.graphics.Rect(outer.bounds).apply { inset(inset, inset) }, inner.bounds)
+                        assertEquals(outerArc - inset, innerArc, 0.01f)
                         assertTrue(views(detail).none { it is ParagraphRail })
                         opened = (preview.parent as View).performClick()
                     }

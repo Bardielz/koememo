@@ -215,6 +215,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom); insets
         }
+        player = RecordingPlayer(this, showSeekBar = recording != null)
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layout.addView(header)
         val reader = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -277,7 +278,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
         reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         header.addView(speakerStatus)
         header.addView(reviewStatus)
-        player = RecordingPlayer(this, showSeekBar = recording != null)
         closeSearchOnBack.isEnabled = search.visibility == View.VISIBLE
         onBackPressedDispatcher.addCallback(this, closeSearchOnBack)
         onBackPressedDispatcher.addCallback(this, closeExcerptOnBack)
@@ -586,7 +586,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val detail = transcriptPanel?.expanded == false
         settingPlayerMode = true
         try {
-            player.setCassette(detail)
+            player.setRecordingBand(detail)
             player.setCollapsible(recording != null || hasText)
             player.setCollapsed(if (detail) detailPlayerCollapsed else playerPreference ?: hasText)
             player.setSeekBarVisible(detail || (recording != null && !hasText))

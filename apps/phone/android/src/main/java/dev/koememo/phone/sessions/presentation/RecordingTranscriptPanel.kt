@@ -16,7 +16,6 @@ import com.google.android.material.color.MaterialColors
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.dp
-import dev.koememo.phone.presentation.roundedSurface
 
 internal const val OPEN_FULL_TRANSCRIPT = "openFullTranscript"
 
@@ -61,9 +60,7 @@ internal class RecordingTranscriptPanel(
     init {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedSurface(MaterialR.attr.colorSurfaceContainerLow, 16)
-            clipToOutline = true
-            addView(playerSlot, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4), dp(4), dp(4), 0) })
+            addView(playerSlot, LinearLayout.LayoutParams(-1, -2))
             addView(preview)
         }
         addView(LinearLayout(context).apply {

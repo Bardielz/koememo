@@ -25,7 +25,7 @@ class RecordingOverviewStoreTest {
         }
     }
 
-    @Test fun libraryOpensOnePageWithEditableManuscriptAndScrollableOverview() {
+    @Test fun liveSummaryUpdatesAboveThePlayerAndOpeningTheManuscriptPreservesLibrarySearch() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         val parent = File(ctx.filesDir, "audio/" + dev.koememo.phone.sessions.domain.PHONE_SOURCE).apply { mkdirs() }
@@ -77,30 +77,30 @@ class RecordingOverviewStoreTest {
                     } while (android.os.SystemClock.elapsedRealtime() < deadline)
                     fail("Reader did not reach the expected state")
                 }
-                await {
-                    list = root.descendants().filterIsInstance<android.widget.ListView>().single()
-                    list.count == 49 && root.descendants().filterIsInstance<TextView>().any { it.text.contains("Saved sentence 0.") }
-                }
+                fun preview() = root.descendants().filterIsInstance<TextView>()
+                    .firstOrNull { it.isShown && it.text.contains("Saved sentence 0.") }
+                await { preview() != null }
                 inst.runOnMainSync {
-                    val firstParagraph = list.getChildAt(list.headerViewsCount - list.firstVisiblePosition)
-                    assertTrue("A missing overview leaves no gap before the first paragraph",
-                        firstParagraph.top <= list.paddingTop + 1)
+                    assertTrue(root.descendants().filterIsInstance<TextView>().none {
+                        it.isShown && it.text == ctx.getString(R.string.overview_heading) })
+                    player = root.descendants().filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
                 }
                 names.saveOverview(dir, null, SavedOverview(value, false, "test"))
-                await { list.descendants().filterIsInstance<TextView>().any { it.isShown && it.text == value.summary } }
+                await { root.descendants().filterIsInstance<TextView>().any { it.isShown && it.text == value.summary } }
                 inst.runOnMainSync {
-                    val header = list.getChildAt(0)
-                    val firstParagraph = list.getChildAt(1)
-                    assertEquals(0, list.firstVisiblePosition)
-                    assertTrue("The summary takes its measured height before the first paragraph",
-                        header.height > 0 && firstParagraph.top == header.bottom)
-                    val text = list.descendants().filterIsInstance<TextView>()
+                    val text = root.descendants().filterIsInstance<TextView>()
                         .filter { it.isShown }.map { it.text.toString() }.toList()
                     val summary = text.indexOf(value.summary)
                     val keyword = text.indexOfFirst { it.contains("旧车站") && it.contains(ctx.getString(R.string.overview_from_transcript)) }
                     assertTrue(summary >= 0 && keyword > summary && text.indexOfFirst { it.contains("Saved sentence 0.") } > keyword)
                     assertEquals(title, root.descendants().filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single().title)
-                    player = root.descendants().filterIsInstance<dev.koememo.phone.playback.presentation.RecordingPlayer>().single()
+                    assertTrue((requireNotNull(preview()).parent as View).performClick())
+                }
+                await {
+                    list = player.rootView.descendants().filterIsInstance<android.widget.ListView>().single()
+                    list.count == 48 && player.isCollapsed
+                }
+                inst.runOnMainSync {
                     assertTrue("Text opens with the player docked", player.isCollapsed)
                     val area = list.parent as View
                     assertEquals(0, (area.layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin)
@@ -111,8 +111,10 @@ class RecordingOverviewStoreTest {
                 inst.runOnMainSync { player.setCollapsed(true) }
                 await { player.isCollapsed && ((list.parent as View).layoutParams as android.widget.FrameLayout.LayoutParams).bottomMargin == 0 }
                 inst.runOnMainSync { list.setSelection(list.count - 1) }
-                await { list.firstVisiblePosition >= 30 && list.descendants().filterIsInstance<TextView>().none { it.isShown && it.text == value.summary } }
+                await { list.firstVisiblePosition >= 30 }
                 await { list.lastVisiblePosition == list.count - 1 && list.paddingBottom >= player.height }
+                inst.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                await { player.rootView === root && preview() != null }
                 inst.runOnMainSync { (screen as TranscriptionActivity).onBackPressedDispatcher.onBackPressed() }
                 inst.waitForIdleSync()
                 library.onActivity {
@@ -132,7 +134,8 @@ class RecordingOverviewStoreTest {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(ctx.filesDir, "audio/test-overview/" + UUID.randomUUID())
         val names = RecordingNames(ctx)
-        val value = RecordingOverview("去东岸", listOf("旧车站", "周六"), "约好周六在旧车站见面。")
+        val value = RecordingOverview("去东岸", listOf("旧车站", "周六"), "约好周六在旧车站见面。",
+            mapOf("旧车站" to listOf("old station", "旧駅")))
         names.save(dir, "手工标题", "morning")
         try {
             names.saveOverview(dir, "morning", SavedOverview(value, false, "test"))
@@ -140,6 +143,7 @@ class RecordingOverviewStoreTest {
             assertNull(names.get(dir, "evening"))
             assertNull(names.get(dir))
             val stored = requireNotNull(names.overview(dir, "morning"))
+            assertEquals(value, stored.value)
             assertTrue(sessionRow(dir, "", Locale.CHINA, names.get(dir, "morning"), keywords = stored.value.keywords).matches("旧车站"))
             names.save(dir, "", "morning")
             assertEquals("去东岸", names.get(dir, "morning"))

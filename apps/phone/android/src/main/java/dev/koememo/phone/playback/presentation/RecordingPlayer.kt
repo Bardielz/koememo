@@ -3,6 +3,7 @@ package dev.koememo.phone.playback.presentation
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.media.MediaPlayer
 import android.text.format.DateUtils
@@ -42,24 +43,21 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private val endTime = TextView(context)
     private val contextLabel = TextView(context)
     private val seek = SeekBar(context).apply { contentDescription = context.getString(R.string.playback_position) }
-    private fun hub() = ImageView(context).apply {
-        setImageResource(R.drawable.ic_cassette_hub)
-        scaleType = ImageView.ScaleType.CENTER
+    private fun createEndMark() = View(context).apply {
+        setBackgroundColor(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val leftHub = hub()
-    private val rightHub = hub()
+    private val startMark = createEndMark()
+    private val endMark = createEndMark()
     private val seekWindow = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        addView(leftHub, LayoutParams(dp(28), -1))
+        addView(startMark, LayoutParams(dp(1), dp(9)))
         addView(seek, LayoutParams(0, -1, 1f))
-        addView(rightHub, LayoutParams(dp(28), -1))
+        addView(endMark, LayoutParams(dp(1), dp(9)))
     }
-    private val lowerEdge = ImageView(context).apply {
-        setImageResource(R.drawable.cassette_lower_edge)
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    private var cassette = false
+    private var showBand = false
+    private var artworkWords = emptyList<String>()
+    private var band: LayerDrawable? = null
     private val toggle = ImageButton(context)
     private val times = LinearLayout(context)
     private val transport = LinearLayout(context)
@@ -159,7 +157,6 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             addView(trailing, LayoutParams(0, -2, 1f))
         })
         trailing.addView(fold, iconSize())
-        addView(lowerEdge, LayoutParams(dp(112), dp(7)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         fold.setOnClickListener { setCollapsed(!isCollapsed) }
         renderLayout()
         toggle.setOnClickListener {
@@ -194,10 +191,17 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         renderLayout()
     }
 
-    fun setCassette(enabled: Boolean) {
-        if (cassette == enabled) return
-        cassette = enabled
+    fun setRecordingBand(enabled: Boolean) {
+        if (showBand == enabled) return
+        showBand = enabled
         renderLayout()
+    }
+
+    fun setArtworkWords(words: List<String>) {
+        if (artworkWords == words) return
+        artworkWords = words
+        band = null
+        if (showBand && !isCollapsed) renderLayout()
     }
 
     fun setCollapsible(enabled: Boolean) {
@@ -231,26 +235,22 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         fold.rotation = if (isCollapsed) 0f else 180f
         fold.contentDescription = context.getString(if (isCollapsed) R.string.expand_player else R.string.collapse_player)
         seekWindow.visibility = if (showTimeline && !isCollapsed) VISIBLE else GONE
-        val showCassette = cassette && !isCollapsed
-        val outline = if (showCassette) VISIBLE else GONE
-        leftHub.visibility = outline
-        rightHub.visibility = outline
-        lowerEdge.visibility = outline
-        val clockGap = if (showCassette && !largeText) dp(6) else 0
+        val expandedBand = showBand && !isCollapsed
+        startMark.visibility = if (expandedBand) VISIBLE else GONE
+        endMark.visibility = startMark.visibility
+        val clockGap = if (expandedBand && !largeText) dp(8) else 0
         time.setPaddingRelative(0, 0, clockGap, 0)
         endTime.setPaddingRelative(clockGap, 0, 0, 0)
-        seekWindow.setBackgroundResource(if (showCassette) R.drawable.cassette_window else 0)
-        // Keep the native scrubber's full height inside the narrower visual window.
-        seekWindow.setPadding(0, 0, 0, 0)
         times.visibility = if (inlineClocks || isCollapsed) GONE else VISIBLE
         title.visibility = if (!isCollapsed && !session && title.text.isNotEmpty()) VISIBLE else GONE
         contextLabel.visibility = if (!isCollapsed && !contextSpan?.windows.isNullOrEmpty()) VISIBLE else GONE
         background = if (isCollapsed) GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
             setColor(MaterialColors.getColor(this@RecordingPlayer, MaterialR.attr.colorSurfaceContainerHigh))
-        } else if (showCassette) context.getDrawable(R.drawable.cassette_shell) else null
-        val inset = if (isCollapsed) 0 else dp(8)
-        setPaddingRelative(inset, if (showCassette) dp(3) else 0, inset, 0)
+        } else if (expandedBand) band ?: recordingBand(artworkWords).also { band = it } else null
+        val inset = when { isCollapsed -> 0; expandedBand -> dp(16); else -> dp(8) }
+        val rim = if (expandedBand) dp(RECORDING_BAND_INSET_DP) else 0
+        setPaddingRelative(inset, rim, inset, rim)
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
