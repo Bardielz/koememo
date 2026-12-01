@@ -4,25 +4,25 @@ import dev.watchmemory.recording.presentation.RotaryScrollView
 import dev.watchmemory.bootstrap.AppGraph
 import dev.watchmemory.SettingsActivity
 import dev.watchmemory.recording.application.RecordingCommand
+import dev.watchmemory.transfer.infrastructure.WatchLiveAudio
 import android.Manifest
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.*
 import android.view.Gravity
 import android.view.View
 import android.widget.*
-import java.util.Locale
 
 open class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var state: TextView
-    private lateinit var timer: TextView
     private lateinit var detail: TextView
     private lateinit var main: Button
+    private lateinit var share: Button
+    private var shareRequest: String? = null
     private lateinit var mark: Button
     private lateinit var finish: Button
     private lateinit var playback: Button
@@ -48,6 +48,7 @@ open class MainActivity : Activity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        shareRequest = savedInstanceState?.getString("shareRequest")
         if (!graph.state.busy) graph.sessions.recoverAfterProcessDeath { graph.processExitEvidence() }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -61,7 +62,6 @@ open class MainActivity : Activity() {
             column.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
         }
         label("KoeMemo", 15f, Color.rgb(126, 226, 198))
-        timer = label("00:00:00", 27f, Color.WHITE).apply { typeface = Typeface.MONOSPACE }
         state = label("准备记录", 13f, Color.LTGRAY)
         fun button(text: String, primary: Boolean = false, action: () -> Unit): Button = Button(this).apply {
             this.text = text; textSize = 14f; isAllCaps = false; minHeight = dp(48)
@@ -74,7 +74,12 @@ open class MainActivity : Activity() {
             setOnClickListener { action() }
         }
         main = button("开始记录", true) {
+            shareRequest = null
             if (graph.state.busy) send(RecordingCommand.PAUSE) else requestStart()
+        }
+        share = button("同意手机录音请求") {
+            shareRequest = WatchLiveAudio.pending()
+            if (shareRequest != null) requestStart()
         }
         mark = button("标记此刻") {
             send(RecordingCommand.MARK)
@@ -85,6 +90,7 @@ open class MainActivity : Activity() {
                 .setPositiveButton("结束") { _, _ -> send(RecordingCommand.FINISH) }
                 .setNegativeButton("取消", null).show()
         }
+        finish.setCompoundDrawablesRelativeWithIntrinsicBounds(dev.watchmemory.R.drawable.ic_record_finish, 0, 0, 0)
         playback = button("试听最新片段") { playLatest() }
         settingsButton = button("设置") { startActivity(Intent(this, SettingsActivity::class.java)) }
         detail = label("", 11f, Color.LTGRAY).apply { setPadding(0, dp(10), 0, 0) }
@@ -101,12 +107,17 @@ open class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode == 10) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
-            else Toast.makeText(this, "请允许麦克风权限后再开始", Toast.LENGTH_LONG).show()
+            else {
+                shareRequest = null
+                Toast.makeText(this, "请允许麦克风权限后再开始", Toast.LENGTH_LONG).show()
+            }
         }
     }
     private fun startRecording() {
         try {
-            graph.controls.send(RecordingCommand.START)
+            val request = shareRequest
+            shareRequest = null
+            if (request != null) WatchLiveAudio.accept(this, request) else graph.controls.send(RecordingCommand.START)
         } catch (e: Exception) {
             Toast.makeText(this, "无法启动：${e.message}", Toast.LENGTH_LONG).show()
         }
@@ -114,14 +125,33 @@ open class MainActivity : Activity() {
     private fun send(action: RecordingCommand) { graph.controls.send(action); render() }
     private fun render() {
         val active = graph.state.busy
+        share.visibility = if (WatchLiveAudio.pending() != null) View.VISIBLE else View.GONE
+        share.text = if (active) "将本次录音传到手机" else "开始录音并传到手机"
         settingsButton.isEnabled = !active
         val saved = graph.sessions.saved()
         val hasSession = saved.sessionId != null
         state.updateText(if (active) graph.state.status else saved.status)
         state.setTextColor(if (graph.state.muted && active) Color.rgb(255, 180, 110) else Color.LTGRAY)
-        val seconds = if (active) (SystemClock.elapsedRealtime() - graph.state.startedAt) / 1000 else 0
-        timer.updateText(String.format(Locale.US, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60))
-        main.updateText(if (active) "暂停录音" else if (hasSession) "继续记录" else "开始记录")
+        val first = WatchLiveAudio.current?.firstFrame ?: 0
+        val elapsed = if (first > 0) android.text.format.DateUtils.formatElapsedTime((SystemClock.elapsedRealtime() - first) / 1000) else null
+        val saving = graph.state.status == "正在保存…"
+        val title = when {
+            saving -> graph.state.status
+            active -> elapsed ?: "准备录音"
+            hasSession -> "继续记录"
+            else -> "开始记录"
+        }
+        main.updateText(title)
+        main.contentDescription = if (active && !saving) "暂停录音 · $title" else title
+        val icon = when {
+            active -> dev.watchmemory.R.drawable.ic_record_pause
+            hasSession -> dev.watchmemory.R.drawable.ic_record_resume
+            else -> dev.watchmemory.R.drawable.ic_record_start
+        }
+        if (main.tag != icon) {
+            main.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            main.tag = icon
+        }
         main.isEnabled = graph.state.status != "正在保存…"
         mark.visibility = if (active) View.VISIBLE else View.GONE
         mark.isEnabled = main.isEnabled
@@ -168,5 +198,9 @@ open class MainActivity : Activity() {
         handler.removeCallbacks(refresh)
         stopPlayback()
         super.onPause()
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("shareRequest", shareRequest)
     }
 }

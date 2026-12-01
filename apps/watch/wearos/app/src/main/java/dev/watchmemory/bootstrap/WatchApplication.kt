@@ -14,6 +14,10 @@ class WatchApplication : Application(), IncomingTransferHandler {
     }
 
     override fun serve(channel: PeerChannel) {
+        if (channel.path.startsWith(dev.watchmemory.transfer.LiveAudio.PATH)) {
+            dev.watchmemory.transfer.infrastructure.WatchLiveAudio.serve(this, channel)
+            return
+        }
         AudioTransferSession(this, graph.settings.diagnosticsEnabled, graph.telemetry).serve(channel)
     }
 }

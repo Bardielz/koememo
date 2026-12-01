@@ -19,6 +19,7 @@
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <service android:name=".PhoneRecordingService" android:exported="false" android:foregroundServiceType="microphone" />
+        <service android:name=".recording.infrastructure.WatchStreamService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".SyncService" android:exported="false" android:foregroundServiceType="dataSync" />
         <receiver android:name="dev.koememo.phone.transcription.infrastructure.offline.TranscriptionUpdateReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>

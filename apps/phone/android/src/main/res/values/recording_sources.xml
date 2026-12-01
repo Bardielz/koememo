@@ -1,0 +1,15 @@
+<resources>
+    <string name="watch_unavailable">No watch available for live recording</string>
+    <string name="watch_discover">Finding watch…</string>
+    <string name="phone_input">This phone</string>
+    <string name="watch_input">Watch</string>
+    <string name="record_inputs">Recording sources</string>
+    <string name="watch_wait">Confirm on your watch to start sharing audio</string>
+    <string name="watch_pending_short">Waiting</string>
+    <string name="watch_streaming">Receiving watch audio</string>
+    <string name="record_preparing">Preparing…</string>
+    <string name="watch_stream_interrupted">Watch stream interrupted. Sync to retrieve saved watch audio.</string>
+    <string name="watch_stream_cancelled">Watch request ended</string>
+    <string name="watch_stream_detached">Transfer ended. The original is on your watch.</string>
+    <string name="watch_stream_saved">Watch audio saved</string>
+</resources>
