@@ -63,7 +63,7 @@ internal class RecordingTranscriptPanel(
             orientation = LinearLayout.VERTICAL
             background = roundedSurface(MaterialR.attr.colorSurfaceContainerLow, 16)
             clipToOutline = true
-            addView(playerSlot)
+            addView(playerSlot, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4), dp(4), dp(4), 0) })
             addView(preview)
         }
         addView(LinearLayout(context).apply {

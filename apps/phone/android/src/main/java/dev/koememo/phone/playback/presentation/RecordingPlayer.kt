@@ -42,6 +42,24 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private val endTime = TextView(context)
     private val contextLabel = TextView(context)
     private val seek = SeekBar(context).apply { contentDescription = context.getString(R.string.playback_position) }
+    private fun hub() = ImageView(context).apply {
+        setImageResource(R.drawable.ic_cassette_hub)
+        scaleType = ImageView.ScaleType.CENTER
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val leftHub = hub()
+    private val rightHub = hub()
+    private val seekWindow = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(leftHub, LayoutParams(dp(28), -1))
+        addView(seek, LayoutParams(0, -1, 1f))
+        addView(rightHub, LayoutParams(dp(28), -1))
+    }
+    private val lowerEdge = ImageView(context).apply {
+        setImageResource(R.drawable.cassette_lower_edge)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private var cassette = false
     private val toggle = ImageButton(context)
     private val times = LinearLayout(context)
     private val transport = LinearLayout(context)
@@ -107,7 +125,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         seek.progressTintList = accent
         seek.thumbTintList = accent
         seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
-        if (largeText) addView(seek, LayoutParams(-1, dp(48)))
+        if (largeText) addView(seekWindow, LayoutParams(-1, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -115,7 +133,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             }
         }
         times.gravity = Gravity.CENTER_VERTICAL
-        if (!largeText) times.addView(seek, LayoutParams(0, dp(48), 1f))
+        if (!largeText) times.addView(seekWindow, LayoutParams(0, dp(48), 1f))
         else times.addView(View(context), LayoutParams(0, 1, 1f))
         addView(times)
         toggle.apply {
@@ -141,6 +159,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             addView(trailing, LayoutParams(0, -2, 1f))
         })
         trailing.addView(fold, iconSize())
+        addView(lowerEdge, LayoutParams(dp(112), dp(7)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         fold.setOnClickListener { setCollapsed(!isCollapsed) }
         renderLayout()
         toggle.setOnClickListener {
@@ -175,6 +194,12 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         renderLayout()
     }
 
+    fun setCassette(enabled: Boolean) {
+        if (cassette == enabled) return
+        cassette = enabled
+        renderLayout()
+    }
+
     fun setCollapsible(enabled: Boolean) {
         if (enabled == collapsible) return
         collapsible = enabled
@@ -205,16 +230,27 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         fold.visibility = if (collapsible) VISIBLE else GONE
         fold.rotation = if (isCollapsed) 0f else 180f
         fold.contentDescription = context.getString(if (isCollapsed) R.string.expand_player else R.string.collapse_player)
-        seek.visibility = if (showTimeline && !isCollapsed) VISIBLE else GONE
+        seekWindow.visibility = if (showTimeline && !isCollapsed) VISIBLE else GONE
+        val showCassette = cassette && !isCollapsed
+        val outline = if (showCassette) VISIBLE else GONE
+        leftHub.visibility = outline
+        rightHub.visibility = outline
+        lowerEdge.visibility = outline
+        val clockGap = if (showCassette && !largeText) dp(6) else 0
+        time.setPaddingRelative(0, 0, clockGap, 0)
+        endTime.setPaddingRelative(clockGap, 0, 0, 0)
+        seekWindow.setBackgroundResource(if (showCassette) R.drawable.cassette_window else 0)
+        // Keep the native scrubber's full height inside the narrower visual window.
+        seekWindow.setPadding(0, 0, 0, 0)
         times.visibility = if (inlineClocks || isCollapsed) GONE else VISIBLE
         title.visibility = if (!isCollapsed && !session && title.text.isNotEmpty()) VISIBLE else GONE
         contextLabel.visibility = if (!isCollapsed && !contextSpan?.windows.isNullOrEmpty()) VISIBLE else GONE
-        val inset = if (isCollapsed) 0 else dp(8)
-        setPaddingRelative(inset, 0, inset, 0)
         background = if (isCollapsed) GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
             setColor(MaterialColors.getColor(this@RecordingPlayer, MaterialR.attr.colorSurfaceContainerHigh))
-        } else null
+        } else if (showCassette) context.getDrawable(R.drawable.cassette_shell) else null
+        val inset = if (isCollapsed) 0 else dp(8)
+        setPaddingRelative(inset, if (showCassette) dp(3) else 0, inset, 0)
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {

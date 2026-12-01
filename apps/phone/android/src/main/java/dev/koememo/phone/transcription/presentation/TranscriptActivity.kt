@@ -586,6 +586,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val detail = transcriptPanel?.expanded == false
         settingPlayerMode = true
         try {
+            player.setCassette(detail)
             player.setCollapsible(recording != null || hasText)
             player.setCollapsed(if (detail) detailPlayerCollapsed else playerPreference ?: hasText)
             player.setSeekBarVisible(detail || (recording != null && !hasText))
