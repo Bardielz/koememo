@@ -114,10 +114,31 @@ class LibrarySyncRefreshTest {
             instrumentation.runOnMainSync {
                 val menu = requireNotNull(detail).window.decorView.descendants()
                     .filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().single().menu
-                assertTrue((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.watch_full_archive) })
+                val archiveItem = (0 until menu.size()).map(menu::getItem).single { it.isVisible && it.title == context.getString(R.string.watch_day_archive) }
                 assertTrue((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.session_motion) })
                 assertTrue((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.health_title) })
                 assertFalse((0 until menu.size()).map(menu::getItem).any { it.isVisible && it.title == context.getString(R.string.batch_queue) })
+                (menu as androidx.appcompat.view.menu.MenuBuilder).performItemAction(archiveItem, 0)
+            }
+            val until = SystemClock.uptimeMillis() + 10_000
+            val neutralLabel = context.getString(R.string.watch_original_archive)
+            var neutral: android.view.accessibility.AccessibilityNodeInfo? = null
+            while (neutral == null && SystemClock.uptimeMillis() < until) {
+                val window = instrumentation.uiAutomation.rootInActiveWindow
+                neutral = window?.findAccessibilityNodeInfosByText(neutralLabel)?.firstOrNull()
+                if (neutral == null) { SystemClock.sleep(100); continue }
+                assertTrue(window!!.findAccessibilityNodeInfosByText("Earlier").isEmpty())
+                assertTrue(window.findAccessibilityNodeInfosByText("Today").isNotEmpty())
+            }
+            assertTrue(requireNotNull(neutral).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+            val from = detail
+            waitUntil {
+                val original = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<TranscriptionActivity>().firstOrNull { it != from } ?: return@waitUntil false
+                if (original.window.decorView.descendants().filterIsInstance<RecordingPlayer>()
+                        .singleOrNull()?.currentFile?.canonicalFile != today.canonicalFile) return@waitUntil false
+                original.finish()
+                true
             }
         } finally {
             instrumentation.runOnMainSync { detail?.finish(); library.finish() }

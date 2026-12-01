@@ -637,6 +637,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 var mapped = emptyMap<String, PlaybackSpan>()
                 val rows = if (dir == null) {
                     val locale = resources.configuration.locales[0]
+                    val archive = root.listFiles().orEmpty().filter { it.isDirectory && it.name != PHONE_SOURCE }
+                        .flatMap { recordingIndex.archive(it) }.associate { (folder, run, day) -> (folder to run.id) to day }
                     root.walkTopDown().filter { it.isAudioSegment() || it.name == SyncCatalogFile.FILE }
                         .groupBy { it.parentFile!! }.flatMap { (session, files) ->
                             val local = files.filter { it.name != SyncCatalogFile.FILE }.mapTo(mutableSetOf()) { it.name }
@@ -651,7 +653,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                                 }
                                 val digest = recordingNames.overview(session, run.id)?.value
                                 sessionRow(session, "$source · $progress", locale, recordingNames.manualName(session, run.id) ?: digest?.title,
-                                    run.startedAt(), run.id, digest?.keywords.orEmpty()).copy(hasAudio = received > 0)
+                                    run.startedAt(), run.id, digest?.keywords.orEmpty()).copy(hasAudio = received > 0,
+                                        archiveDay = archive[session to run.id] ?: run.startedAt().toLocalDate())
                             }
                             if (!listing.needsArchive) rows else {
                                 val availability = getString(if (local.isEmpty()) R.string.await_audio else R.string.available_audio)
@@ -659,7 +662,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                                 val name = recordingNames.manualName(session) ?: digest?.title ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
                                 rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty()).copy(hasAudio = local.isNotEmpty())
                             }
-                        }.sortedWith(compareByDescending<BrowserRow> { it.recordedAt }.thenBy { it.key })
+                        }.sortedWith(compareByDescending<BrowserRow> { it.archiveDay }.thenByDescending { it.recordedAt }.thenBy { it.key })
                 } else {
                     val hasTimeline = File(dir, TimelineJournal.FILE).isFile
                     val session = if (hasTimeline || selectedRun != null) loadAudioSession(dir, run = selectedRun) else null

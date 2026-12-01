@@ -69,7 +69,11 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
     fun bind(item: BrowserRow, dayLabel: String?, time: DateTimeFormatter, open: () -> Unit) {
         day.text = dayLabel
         day.visibility = if (dayLabel == null) View.GONE else View.VISIBLE
-        val clock = item.recordedAt?.format(time)
+        val clock = item.recordedAt?.let { start ->
+            if (start.toLocalDate() == item.archiveDay) start.format(time)
+            else start.format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
+                .withLocale(resources.configuration.locales[0]))
+        }
         title.text = item.customName ?: clock ?: item.title
         clockLabel.text = clock
         clockLabel.visibility = if (item.customName != null && clock != null) VISIBLE else GONE

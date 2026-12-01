@@ -27,9 +27,10 @@ internal fun sessionTitle(dir: File, locale: Locale = Locale.getDefault()): Stri
 }
 internal data class BrowserRow(val file: File, val title: String, val subtitle: String, val keywords: String,
     val number: Int? = null, val storedMs: Long = 0, val recordedAt: LocalDateTime? = null,
-    val customName: String? = null, val hasAudio: Boolean = true, val runId: String? = null) {
+    val customName: String? = null, val hasAudio: Boolean = true, val runId: String? = null,
+    val archiveDay: java.time.LocalDate? = recordedAt?.toLocalDate()) {
     val key get() = if (runId == null) file.path else "${file.path}#${runId}"
-    private val searchable = "${customName.orEmpty()} $title $subtitle $keywords ${file.name}".lowercase(Locale.ROOT)
+    private val searchable = "${customName.orEmpty()} $title $subtitle $keywords ${archiveDay ?: ""} ${file.name}".lowercase(Locale.ROOT)
     fun matches(query: String): Boolean {
         val term = query.trim().lowercase(Locale.ROOT).replace('/', '-')
         if (number != null && term.length in 1..4 && term.all { it in '0'..'9' }) return number == term.toInt()
