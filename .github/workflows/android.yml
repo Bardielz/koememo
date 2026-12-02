@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: android-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.sha || 'checks' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -87,6 +87,62 @@ jobs:
             apps/phone/android/build/test-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  master_preview:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: koememo-paired-debug
+          path: paired
+      - name: Publish phone and watch APKs for this master commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA:0:12}"
+          tag="master-${short_sha}"
+          mkdir -p release
+          phone="KoeMemo-${tag}-phone-ci-debug.apk"
+          watch="KoeMemo-${tag}-wearos-ci-debug.apk"
+          phone_input=$(find paired -type f -name phone-debug.apk)
+          watch_input=$(find paired -type f -name app-debug.apk)
+          if [[ ! -f "$phone_input" || ! -f "$watch_input" ]]; then
+            echo "Expected one phone APK and one Wear OS APK in koememo-paired-debug" >&2
+            exit 1
+          fi
+          mv "$phone_input" "release/$phone"
+          mv "$watch_input" "release/$watch"
+          cd release
+          sha256sum "$phone" "$watch" > SHA256SUMS.txt
+
+          cat > notes.md <<EOF
+          主干提交 [${short_sha}](${GITHUB_SERVER_URL}/${GH_REPO}/commit/${GITHUB_SHA}) 的自动预发布。[构建与测试记录](${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${GITHUB_RUN_ID})
+
+          手机安装 phone APK，手表安装 wearos APK。两个包共用本次 CI 的临时调试签名。已有录音的日常设备请继续使用原签名更新；独立 CI 构建的签名通常不同，不能直接覆盖。SHA256SUMS.txt 可校验两个下载文件。
+          EOF
+
+          if state=$(gh release view "$tag" --json isDraft,targetCommitish,assets); then
+            jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' <<<"$state" >/dev/null
+            if jq -e '.isDraft == false' <<<"$state" >/dev/null; then
+              jq -e --arg phone "$phone" --arg watch "$watch" \
+                '([$phone, $watch, "SHA256SUMS.txt"] - [.assets[] | select(.size > 0) | .name]) == []' <<<"$state" >/dev/null
+              echo "Already published: $tag"
+              exit 0
+            fi
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease \
+              --title "KoeMemo 主干预览 · ${short_sha}" --notes-file notes.md
+          fi
+          # A failed upload leaves a draft. Replace its entire pair together on retry.
+          gh release upload "$tag" "$phone" "$watch" SHA256SUMS.txt --clobber
+          gh release edit "$tag" --draft=false --prerelease --latest=false
 
   prerelease:
     if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-')

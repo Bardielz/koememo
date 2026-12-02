@@ -229,7 +229,9 @@ docs/                       # 设计、验证方案和变更记录
 
 [GitHub Actions](https://github.com/Bardielz/koememo/actions) 在推送 master、提交 PR、推送 `v*` 标签或手动触发时执行：Python 测试 → APK 构建 → Kotlin 单元测试 → Android Lint。需要同时安装手表端与手机端时，下载同一次构建的 `koememo-paired-debug`。单独的手表测试包和校验文件在 `koememo-ci-debug` 中，测试报告在 `verification-reports` 中。
 
-带预发布后缀且与 `versionName` 一致的标签（例如 `v0.0.2-beta.1`）会在检查通过后创建测试版 Release。正式版本标签仅运行构建检查，维护者核验正式签名后发布手机、手表 APK 和 SHA-256 校验文件。普通分支构建不会发布 Release。工作流不上传 GitHub Packages，因为此项目交付的是手表安装包，而非 Maven 依赖库。
+合并或推送到 `master` 后，构建与检查通过会在 [Releases](https://github.com/Bardielz/koememo/releases) 自动发布该提交的预览版，标签为 `master-<12 位提交哈希>`。每个预览版都有同次构建的手机 APK、Wear OS APK 和 `SHA256SUMS.txt`。两个 APK 共用本次 CI 的临时调试签名，适合成对测试。预览版标为 **Pre-release**，**Latest** 仍指向正式版。重跑同一提交会补全未发布的草稿，已发布的文件保持原样。
+
+带预发布后缀且与 `versionName` 一致的版本标签（例如 `v0.0.2-beta.1`）沿用标签测试版发布流程。正式版本标签运行构建检查，维护者核验正式签名后发布手机、手表 APK 和 SHA-256 校验文件。PR 与手动构建的产物在该次 Actions 运行页下载。
 
 手机和手表使用同一签名才能通过 Wear Data Layer 配对通信。正式签名证书 SHA-256 为 `96beac733ff40b11c16ebfe131992d420f01b53e9017786ba8071b5d09b8ab2e`。从开发签名切到正式签名前，请先备份录音、文字稿和设置。
 
