@@ -29,6 +29,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.koememo.phone.R
+import dev.koememo.phone.transcription.infrastructure.offline.transcriptionScope
 import dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue
 import dev.koememo.phone.sessions.presentation.description
 import dev.koememo.phone.SpeakerActivity
@@ -132,6 +133,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private lateinit var transcribeMenu: android.view.MenuItem
     private var restoreKey: String? = null
     private var restoreTop = 0
+    private var expectedWatchClips = 0
     private val watchRun get() = intent.getStringExtra("watchRun")
     private val watchIndex = WatchRecordingIndex()
     private var pendingArchivePosition = false
@@ -223,7 +225,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     }
                 }, state)
         }
-        choice = OfflineTranscriptionJob.choice(this, target) ?: AsrChoice.from(modelSettings.getString("selected", null))
+        choice = OfflineTranscriptionJob.choice(this, target, watchRun) ?: AsrChoice.from(modelSettings.getString("selected", null))
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusableInTouchMode = true }
         layout.setOnApplyWindowInsetsListener { view, insets ->
             val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
@@ -745,6 +747,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                         captions = live.getOrDefault(emptyList())
                         captionReadFailed = live.isFailure
                     }
+                    expectedWatchClips = scope?.files?.size ?: 0
                     if (changedFile == null) pages.clear()
                     pages.putAll(result)
                     if (changedFile != null) animate = pages[changedFile]?.lines?.takeIf { it.size > previousSize }?.lastOrNull()
@@ -975,20 +978,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setItems(lines.map { time(it) + "　" + it.text }.toTypedArray()) { _, i -> editOrReview(lines[i]) }.show()
     }
     private fun controls() {
-        if (watchRun != null) {
-            action.visibility = View.GONE
-            transcribeMenu.isVisible = false
-            modelAction.isVisible = false
-            status.text = when {
-                !ready -> getString(if (missingRunTimeline) R.string.watch_run_wait_timeline else R.string.loading)
-                pages.isEmpty() -> getString(R.string.reader_wait_audio)
-                manuscript.isEmpty() -> getString(R.string.reader_no_transcript)
-                else -> ""
-            }
-            return
-        }
         val queue = TranscriptionQueue.tasks(this)
-        val task = queue.firstOrNull { it.covers(target.path) && it.engine == choice.key }
+        val task = queue.firstOrNull { it.covers(target.path, watchRun) && it.engine == choice.key }
         val mine = task != null
         val admitted = TranscriptionQueue.plan(this, queue)
         val waiting = task != null && task !in admitted
@@ -998,18 +989,18 @@ abstract class TranscriptActivity : AppCompatActivity() {
         modelAction.isEnabled = !mine && !importing && !repairing
         action.text = when {
             waiting -> getString(R.string.batch_prioritize)
-            mine && task?.path != target.path -> getString(R.string.batch_pause_session)
-            mine -> "暂停转写"
-            complete -> "已完成转写"
+            mine -> getString(R.string.batch_pause_session)
+            complete -> getString(R.string.run_transcription_complete)
+            watchRun != null -> getString(R.string.transcribe_watch_run)
             queue.isNotEmpty() -> getString(R.string.batch_start_priority)
             target.isDirectory -> getString(R.string.improve_transcript)
             else -> "开始／继续本段转写"
         }
         action.isEnabled = !repairing && !importing && (mine || (ready && pages.isNotEmpty() && !complete))
-        action.visibility = if (mine || (manuscript.isEmpty() && ready && action.isEnabled)) View.VISIBLE else View.GONE
+        action.visibility = if (mine || ((watchRun != null || manuscript.isEmpty()) && ready && action.isEnabled)) View.VISIBLE else View.GONE
         transcribeMenu.isVisible = action.visibility != View.VISIBLE && action.isEnabled
         transcribeMenu.title = action.text
-        val last = OfflineTranscriptionJob.status(this, task?.path ?: target.path, choice)
+        val last = OfflineTranscriptionJob.status(this, task?.statusScope ?: transcriptionScope(target.path, watchRun), choice)
         val detail = when {
             waiting -> getString(R.string.batch_position, queue.filterNot { it in admitted }.indexOf(task) + 1)
             task != null && !OfflineTranscriptionJob.running(task.token) -> getString(if (task.charging) R.string.batch_wait_charger else R.string.batch_scheduled)
@@ -1018,10 +1009,12 @@ abstract class TranscriptActivity : AppCompatActivity() {
             else -> "上次任务 · $last"
         }
         val progress = when {
+            missingRunTimeline -> getString(R.string.watch_run_wait_timeline)
             !ready -> "正在读取录音…"
             repairing -> getString(R.string.gap_repairing)
             pages.isEmpty() -> getString(R.string.reader_wait_audio)
-            mine && target.isDirectory -> getString(R.string.reader_progress, pages.values.count { it.complete }, pages.size)
+            watchRun != null && complete && pages.size < expectedWatchClips -> getString(R.string.run_wait_remaining)
+            (mine || watchRun != null) && target.isDirectory -> getString(R.string.reader_progress, pages.values.count { it.complete }, maxOf(pages.size, expectedWatchClips))
             manuscript.isEmpty() -> getString(if (complete) R.string.reader_no_speech else R.string.reader_no_transcript)
             else -> null
         }
@@ -1052,7 +1045,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun changeModel(selected: AsrChoice) {
         if (choice == selected) return
         choice = selected
-        observeReview()
+        if (watchRun == null) observeReview()
         modelSettings.edit().putString("selected", choice.key).apply()
         pages.clear()
         ready = false
@@ -1064,9 +1057,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun onTranscriptionAction() {
         try {
             val queue = TranscriptionQueue.tasks(this)
-            val task = queue.firstOrNull { it.covers(target.path) && it.engine == choice.key }
+            val task = queue.firstOrNull { it.covers(target.path, watchRun) && it.engine == choice.key }
             if (task != null && task in TranscriptionQueue.plan(this, queue)) TranscriptionQueue.remove(this, task.token)
-            else if (choice.family.directory(this).isDirectory) OfflineTranscriptionJob.start(this, target, choice)
+            else if (choice.family.directory(this).isDirectory) OfflineTranscriptionJob.start(this, target, choice, watchRun)
             else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
         } catch (e: Exception) { status.text = e.localizedMessage }
     }
@@ -1095,7 +1088,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 controls()
                 outcome.onSuccess {
                     if (gap == null) {
-                        runCatching { OfflineTranscriptionJob.start(this, target, choice) }
+                        runCatching { OfflineTranscriptionJob.start(this, target, choice, watchRun) }
                             .onFailure { status.text = it.localizedMessage }
                     }
                     else captions.find { CaptionNotes.key(it.line) == gap }?.let(::repairGap)

@@ -18,9 +18,13 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+internal fun transcriptionScope(path: String, watchRun: String?) = watchRun?.let { "$path#$it" } ?: path
+
 internal data class TranscriptionTask(val job: Int, val token: String, val path: String, val engine: String,
-                                      val charging: Boolean, val priority: Boolean = false) {
-    fun covers(target: String) = path == target || File(target).parent == path
+                                      val charging: Boolean, val priority: Boolean = false, val watchRun: String? = null) {
+    val statusScope get() = transcriptionScope(path, watchRun)
+    fun covers(target: String, run: String? = null) = watchRun == run && (path == target || (run == null && File(target).parent == path))
+    fun overlaps(other: TranscriptionTask) = path == other.path || File(other.path).parent == path || File(path).parent == other.path
 }
 
 internal fun transcriptionPlan(tasks: List<TranscriptionTask>, capacity: Int,
@@ -28,7 +32,7 @@ internal fun transcriptionPlan(tasks: List<TranscriptionTask>, capacity: Int,
     val planned = mutableListOf<TranscriptionTask>()
     for (task in tasks.sortedWith(compareBy<TranscriptionTask> { it.charging && !charging }.thenByDescending { it.priority })) {
         if (planned.size >= capacity) break
-        if (planned.none { it.covers(task.path) || task.covers(it.path) }) planned += task
+        if (planned.none { it.overlaps(task) }) planned += task
     }
     return planned
 }
@@ -48,7 +52,7 @@ internal object TranscriptionQueue {
             return List(array.length()) { i ->
                 val row = array.getJSONObject(i)
                 TranscriptionTask(row.getInt("job"), row.getString("token"), row.getString("path"),
-                    row.getString("engine"), row.getBoolean("charging"), row.optBoolean("priority"))
+                    row.getString("engine"), row.getBoolean("charging"), row.optBoolean("priority"), row.optString("watch_run").takeIf { it.isNotEmpty() })
             }
         }
         val request = prefs(c).getString("request", null) ?: return emptyList()
@@ -84,7 +88,7 @@ internal object TranscriptionQueue {
     private fun save(c: Context, tasks: List<TranscriptionTask>) {
         val data = JSONArray()
         for (task in tasks) data.put(JSONObject().put("job", task.job).put("token", task.token)
-            .put("path", task.path).put("engine", task.engine).put("charging", task.charging).put("priority", task.priority))
+            .put("path", task.path).put("engine", task.engine).put("charging", task.charging).put("priority", task.priority).put("watch_run", task.watchRun))
         check(prefs(c).edit().putString("batch_v1", data.toString()).remove("request").commit())
     }
 
@@ -113,6 +117,7 @@ internal object TranscriptionQueue {
         }
         for (task in desired) if (scheduled.none { it.id == task.job && it.extras.getString("id") == task.token }) {
             val extras = PersistableBundle().apply {
+                task.watchRun?.let { putString("watch_run", it) }
                 putString("scope", task.path); putString("engine", task.engine); putString("id", task.token)
             }
             val job = JobInfo.Builder(task.job, ComponentName(c, TranscriptionJob::class.java))
@@ -121,17 +126,17 @@ internal object TranscriptionQueue {
         }
     }
 
-    fun enqueue(c: Context, files: List<File>, choice: AsrChoice, priority: Boolean): Int {
+    fun enqueue(c: Context, files: List<File>, choice: AsrChoice, priority: Boolean, watchRun: String? = null): Int {
         val queue = tasks(c).toMutableList()
         val count = queue.size
         for (file in files) {
             val path = file.canonicalPath
-            var index = queue.indexOfFirst { it.engine == choice.key && it.covers(path) }
+            var index = queue.indexOfFirst { it.engine == choice.key && it.covers(path, watchRun) }
             if (index < 0) {
                 val uuid = UUID.randomUUID()
                 var id = 0x4b000000 or (uuid.hashCode() and 0x00ffffff)
                 while (queue.any { it.job == id }) id++
-                queue.add(TranscriptionTask(id, uuid.toString(), path, choice.key, OfflineTranscriptionJob.chargingOnly(c)))
+                queue.add(TranscriptionTask(id, uuid.toString(), path, choice.key, OfflineTranscriptionJob.chargingOnly(c), watchRun = watchRun))
                 index = queue.lastIndex
             }
             if (priority) for (i in queue.indices) queue[i] = queue[i].copy(priority = i == index)

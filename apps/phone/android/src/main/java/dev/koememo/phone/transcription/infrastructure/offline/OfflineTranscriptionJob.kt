@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import dev.koememo.phone.transcription.application.AsrLanes
 import dev.koememo.phone.R
+import dev.koememo.phone.sessions.infrastructure.WatchRecordingIndex
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.phone.transcription.infrastructure.InferenceMetrics
@@ -43,10 +44,12 @@ abstract class OfflineTranscriptionJob : JobService() {
         val metrics = if (PhoneExperiments.inferenceMetrics(this))
             InferenceMetrics(this, choice.key, java.util.UUID.randomUUID().toString()) else null
         metrics?.record("start")
+        val watchRun = params.extras.getString("watch_run")
+        val statusScope = transcriptionScope(scope, watchRun)
         fun publish(message: String?, file: File? = null) {
             main.post {
                 if (executing[id] === cancelled && !cancelled.get()) {
-                    if (message != null) record(this, scope, message, choice)
+                    if (message != null) record(this, statusScope, message, choice)
                     notifyChange(file)
                 }
             }
@@ -55,7 +58,10 @@ abstract class OfflineTranscriptionJob : JobService() {
             if (cancelled.get()) throw CancellationException()
             val target = File(scope)
             val directory = if (target.isDirectory) target else requireNotNull(target.parentFile)
-            val clips = loadAudioSession(directory, target.takeUnless { it == directory }).clips
+            val run = watchRun?.let { id ->
+                requireNotNull(WatchRecordingIndex().runs(directory).find { it.id == id }) { getString(R.string.watch_run_wait_timeline) }
+            }
+            val clips = loadAudioSession(directory, target.takeUnless { it == directory }, run).clips
             check(clips.isNotEmpty()) { "没有已同步的音频" }
             val failures = mutableListOf<String>()
             var previousContext: AcousticContext? = null
@@ -89,10 +95,12 @@ abstract class OfflineTranscriptionJob : JobService() {
                 publish(null, clip.file)
             }
             if (failures.isEmpty()) {
-                val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory)
-                if (transcribed && !cancelled.get() && speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
-                if (transcribed && !cancelled.get()) dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker.afterTranscription(this, target, choice)
-                "本次录音转写完成"
+                if (run == null && transcribed && !cancelled.get()) {
+                    val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory)
+                    if (speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
+                    dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker.afterTranscription(this, target, choice)
+                }
+                getString(if (run != null && clips.size < run.files.size) R.string.run_wait_remaining else R.string.run_transcription_complete)
             }
             else "完成 ${clips.size - failures.size}/${clips.size} 段，首个失败片段：${failures.first()}"
         } catch (_: CancellationException) { null }
@@ -111,9 +119,9 @@ abstract class OfflineTranscriptionJob : JobService() {
                 val retry = !cancelled.get() && memoryPressure && (executing.isNotEmpty() || AsrLanes.offlineCapacity < 2)
                 jobFinished(params, retry)
                 if (retry) {
-                    record(this, scope, message.orEmpty(), choice)
+                    record(this, statusScope, message.orEmpty(), choice)
                 } else if (!cancelled.get()) {
-                    if (message != null) record(this, scope, message, choice)
+                    if (message != null) record(this, statusScope, message, choice)
                     TranscriptionQueue.remove(this, id)
                 } else TranscriptionQueue.reconcile(this)
                 notifyChange(null)
@@ -144,7 +152,7 @@ abstract class OfflineTranscriptionJob : JobService() {
         executing.remove(id)?.set(true)
         val scope = params.extras.getString(SCOPE) ?: return false
         val retry = TranscriptionQueue.plan(this, TranscriptionQueue.tasks(this)).any { it.token == id }
-        if (retry) record(this, scope, "系统暂缓，等待继续", AsrChoice.from(params.extras.getString("engine")))
+        if (retry) record(this, transcriptionScope(scope, params.extras.getString("watch_run")), "系统暂缓，等待继续", AsrChoice.from(params.extras.getString("engine")))
         notifyChange(null)
         return retry
     }
@@ -164,8 +172,8 @@ abstract class OfflineTranscriptionJob : JobService() {
         fun setChargingOnly(context: Context, value: Boolean) =
             prefs(context).edit().putBoolean("charging_only", value).apply()
         fun active(context: Context): String? = TranscriptionQueue.tasks(context).firstOrNull()?.path
-        internal fun choice(context: Context, target: File): AsrChoice? =
-            TranscriptionQueue.tasks(context).firstOrNull { it.covers(target.canonicalPath) }?.let { AsrChoice.from(it.engine) }
+        internal fun choice(context: Context, target: File, watchRun: String? = null): AsrChoice? =
+            TranscriptionQueue.tasks(context).firstOrNull { it.covers(target.canonicalPath, watchRun) }?.let { AsrChoice.from(it.engine) }
         private fun messageKey(scope: String, choice: AsrChoice) =
             if (choice == AsrChoice.legacy) "message:$scope" else "message:${choice.key}:$scope"
         internal fun status(context: Context, scope: String, choice: AsrChoice) =
@@ -176,8 +184,8 @@ abstract class OfflineTranscriptionJob : JobService() {
             prefs(context).edit().putString(messageKey(scope, choice), message).apply()
         }
 
-        internal fun start(context: Context, target: File, choice: AsrChoice = AsrChoice.legacy) {
-            TranscriptionQueue.enqueue(context, listOf(target), choice, priority = true)
+        internal fun start(context: Context, target: File, choice: AsrChoice = AsrChoice.legacy, watchRun: String? = null) {
+            TranscriptionQueue.enqueue(context, listOf(target), choice, priority = true, watchRun = watchRun)
         }
 
         fun pause(context: Context, target: File) {

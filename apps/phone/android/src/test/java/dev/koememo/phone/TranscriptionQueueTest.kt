@@ -11,6 +11,19 @@ import java.util.concurrent.TimeUnit
 class TranscriptionQueueTest {
     private fun task(path: String, priority: Boolean = false) = TranscriptionTask(0, path, path, "asr", false, priority)
 
+    @Test fun watchRunKeepsItsOwnStatusAndCanTakePriorityOverTheArchive() {
+        val archive = task("/audio/watch")
+        val selected = archive.copy(watchRun = "today", priority = true)
+        val earlier = selected.copy(watchRun = "earlier", priority = false)
+        val phone = task("/audio/phone")
+        assertTrue(selected.covers(archive.path, "today"))
+        assertFalse(earlier.covers(archive.path, "today"))
+        assertFalse(archive.covers(archive.path, "today"))
+        assertNotEquals(earlier.statusScope, selected.statusScope)
+        assertNotEquals(archive.statusScope, selected.statusScope)
+        assertEquals(listOf(selected, phone), transcriptionPlan(listOf(archive, earlier, phone, selected), 2))
+    }
+
     @Test fun prioritiesAndParentScopesShareTwoSlots() {
         val a = task("/audio/a")
         val b = task("/audio/b")

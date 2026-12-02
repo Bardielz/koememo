@@ -50,7 +50,7 @@ internal fun AppCompatActivity.showTranscriptionQueue() {
     val names = RecordingNames(this)
     val labels = tasks.map { task ->
         val file = File(task.path)
-        val title = if (file.isDirectory) names.get(file) ?: sessionTitle(file, resources.configuration.locales[0]) else file.name
+        val title = if (file.isDirectory) names.get(file, task.watchRun) ?: task.watchRun ?: sessionTitle(file, resources.configuration.locales[0]) else file.name
         val state = when {
             OfflineTranscriptionJob.running(task.token) -> R.string.batch_running
             task in planned && task.charging -> R.string.batch_wait_charger
@@ -64,7 +64,7 @@ internal fun AppCompatActivity.showTranscriptionQueue() {
         MaterialAlertDialogBuilder(this).setTitle(labels[i])
             .setItems(arrayOf(getString(R.string.batch_prioritize), getString(R.string.batch_remove))) { _, action ->
                 if (TranscriptionQueue.tasks(this).none { it.token == task.token }) return@setItems
-                if (action == 0) TranscriptionQueue.enqueue(this, listOf(File(task.path)), AsrChoice.from(task.engine), priority = true)
+                if (action == 0) TranscriptionQueue.enqueue(this, listOf(File(task.path)), AsrChoice.from(task.engine), priority = true, watchRun = task.watchRun)
                 else TranscriptionQueue.remove(this, task.token)
             }.show()
     }.show()

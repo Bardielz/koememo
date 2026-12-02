@@ -108,7 +108,8 @@ class LibrarySyncRefreshTest {
             waitUntil {
                 val views = requireNotNull(detail).window.decorView.descendants()
                 val text = views.filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
-                text.any { it.contains("Manuscript for the selected run") } && "Current run summary" in text &&
+                context.getString(R.string.transcribe_watch_run) in text &&
+                    text.any { it.contains("Manuscript for the selected run") } && "Current run summary" in text &&
                     context.getString(R.string.health_local_summary, 1, context.getString(R.string.health_local_valid, 2)) in text &&
                     text.none { it.contains("other run", ignoreCase = true) }
             }
