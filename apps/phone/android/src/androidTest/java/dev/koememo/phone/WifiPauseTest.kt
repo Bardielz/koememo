@@ -1,5 +1,7 @@
 package dev.koememo.phone
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.koememo.phone.sync.infrastructure.TransferConnections
 import io.github.bardielz.fieldsignal.peer.WifiPeer
@@ -17,6 +19,9 @@ class WifiPauseTest {
     @Test fun pauseOnMainThreadClosesNegotiatedTlsWithoutLosingTheProcess() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
+        val connectivity = ctx.getSystemService(ConnectivityManager::class.java)
+        org.junit.Assume.assumeTrue("TLS route requires an active Wi-Fi network",
+            connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
         val pool = Executors.newFixedThreadPool(2)
         val errors = java.util.concurrent.ConcurrentLinkedQueue<Exception>()
         val attempt = TransferConnections(pool) { errors.add(it) }
