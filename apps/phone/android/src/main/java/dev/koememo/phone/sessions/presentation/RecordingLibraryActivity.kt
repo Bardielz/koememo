@@ -555,8 +555,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private fun renderSync() {
         val running = RecordingSyncService.running
         val pending = syncState.contains(RecordingSyncService.PENDING)
+        val stopping = RecordingSyncService.stopping
+        syncAction.isEnabled = !stopping
         syncAction.setIcon(if (running) R.drawable.ic_pause else R.drawable.ic_sync_recordings)
-        syncAction.title = when { running -> getString(R.string.sync_pause); pending -> getString(R.string.sync_retry); else -> getString(R.string.sync_watch) }
+        syncAction.title = when { stopping -> getString(R.string.sync_pausing); running -> getString(R.string.sync_pause); pending -> getString(R.string.sync_retry); else -> getString(R.string.sync_watch) }
         pausePending.isVisible = pending && !running
         val saved = syncState.getString("status", "").orEmpty()
         message(when {

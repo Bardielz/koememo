@@ -26,6 +26,8 @@
     <string name="sync_notification_title">Syncing watch recordings</string>
     <string name="sync_all_dates_notice">All dates</string>
     <string name="sync_watch">Sync from watch</string>
+    <string name="sync_pausing">Pausing sync…</string>
+    <string name="sync_paused">Paused. You can resume sync.</string>
     <string name="sync_pause">Pause sync</string>
     <string name="sync_retry">Retry sync</string>
     <string name="pause_pending">Pause pending sync</string>
