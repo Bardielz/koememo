@@ -193,4 +193,7 @@
     <string name="sync_route_wear">Wear system channel</string>
     <string name="sync_route_wifi">Direct Wi-Fi</string>
     <string name="sync_route_progress">%1$s · %2$d/%3$d</string>
+    <string name="transcribe_watch_run">Transcribe this recording</string>
+    <string name="run_transcription_complete">Transcription complete</string>
+    <string name="run_wait_remaining">Received audio transcribed. Sync the remaining audio to continue.</string>
 </resources>

@@ -32,6 +32,9 @@ import dev.koememo.phone.transcription.infrastructure.lab.TranscriptWorker
 import dev.koememo.phone.transcription.infrastructure.lab.embeddingVector
 import dev.koememo.phone.transcription.infrastructure.lab.stableDigest
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.LocalTranscription
+import dev.koememo.sync.TimelineJournal
+import dev.koememo.sync.sha256
 import dev.koememo.phone.transcription.infrastructure.offline.writeJson
 import dev.koememo.phone.transcription.presentation.reading.ParagraphRail
 import java.io.File
@@ -59,6 +62,52 @@ class TranscriptReadingTest {
             .putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
             .put("data".toByteArray()).putInt(size)
         file.writeBytes(wav.array())
+    }
+
+    @Test fun transcribeFromWatchDetailProcessesOnlyTheSelectedRun() {
+        val choice = AsrChoice.legacy
+        org.junit.Assume.assumeTrue(choice.family.directory(ctx).isDirectory)
+        val root = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val dir = Files.createTempDirectory(root.toPath(), "watch-detail").toFile()
+        val journal = File(dir, TimelineJournal.FILE)
+        listOf("earlier", "today").forEachIndexed { index, id ->
+            val file = File(dir, "$id.aac")
+            silence(file, index + 2)
+            journal.appendText(JSONObject().put("event", "run_started").put("run", id)
+                .put("elapsed_ms", index + 1).put("wall_ms", 1795107227077L + index * 10000L)
+                .put("sample_rate", 16000).toString() + "\n")
+            journal.appendText(JSONObject().put("event", "segment_closed").put("run", id)
+                .put("file", file.name).put("sha256", file.sha256()).put("playback_start_us", 0)
+                .put("end_pts_us", (index + 2) * 1000000L).toString() + "\n")
+        }
+        val settings = ctx.getSharedPreferences("asr-model", 0)
+        val previous = settings.getString("selected", null)
+        settings.edit().putString("selected", choice.key).commit()
+        val clips = loadAudioSession(dir).clips.associateBy { it.file.nameWithoutExtension }
+        fun completed(id: String) = LocalTranscription(ctx, clips.getValue(id), choice).snapshot().optBoolean("complete")
+        val screen = inst.startActivitySync(ctx.recordingReaderIntent(dir)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("watchRun", "today"))
+        try {
+            val deadline = SystemClock.uptimeMillis() + 90000
+            var clicked = false
+            while (!clicked && SystemClock.uptimeMillis() < deadline) {
+                inst.runOnMainSync {
+                    clicked = views(screen.window.decorView).filterIsInstance<android.widget.Button>().firstOrNull {
+                        it.isShown && it.isEnabled && it.text == ctx.getString(R.string.transcribe_watch_run)
+                    }?.performClick() == true
+                }
+                if (!clicked) SystemClock.sleep(100)
+            }
+            assertTrue("Missing transcription action", clicked)
+            while (!completed("today") && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(200)
+            assertTrue("Selected run was not transcribed", completed("today"))
+            assertFalse("A sibling run was transcribed", completed("earlier"))
+        } finally {
+            inst.runOnMainSync { screen.finish() }
+            settings.edit().putString("selected", previous).commit()
+            File(ctx.filesDir, "transcripts/stream-v1/${dir.name}").deleteRecursively()
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun mediaClockMovesUnderlineFromFirstToSecondAlignedWord() {

@@ -193,4 +193,7 @@
     <string name="sync_route_wear">Wear 系统通道</string>
     <string name="sync_route_wifi">Wi-Fi 直连</string>
     <string name="sync_route_progress">%1$s · %2$d/%3$d</string>
+    <string name="transcribe_watch_run">转写这次录音</string>
+    <string name="run_transcription_complete">已完成转写</string>
+    <string name="run_wait_remaining">已收到的音频已转写，剩余音频同步后可继续。</string>
 </resources>
