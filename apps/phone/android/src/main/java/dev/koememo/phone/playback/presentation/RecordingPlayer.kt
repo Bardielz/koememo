@@ -220,7 +220,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private fun iconSize() = LayoutParams(dp(48), dp(48))
 
     private fun renderLayout() {
-        val inlineClocks = !showTimeline && !largeText
+        val inlineClocks = isCollapsed || (!showTimeline && !largeText)
         val start = if (inlineClocks) leading else times
         val end = if (inlineClocks) trailing else times
         if (time.parent !== start) {
@@ -229,7 +229,8 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             start.addView(time, 0)
             end.addView(endTime, if (inlineClocks) 0 else end.childCount)
         }
-        for (view in listOf(backward, forward, leading, endTime)) view.visibility = if (isCollapsed) GONE else VISIBLE
+        for (view in listOf(backward, forward, endTime)) view.visibility = if (isCollapsed) GONE else VISIBLE
+        leading.layoutParams = if (isCollapsed) LayoutParams(-2, -2) else LayoutParams(0, -2, 1f)
         trailing.layoutParams = if (isCollapsed) iconSize() else LayoutParams(0, -2, 1f)
         fold.visibility = if (collapsible) VISIBLE else GONE
         fold.rotation = if (isCollapsed) 0f else 180f
@@ -239,7 +240,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         startMark.visibility = if (expandedBand) VISIBLE else GONE
         endMark.visibility = startMark.visibility
         val clockGap = if (expandedBand && !largeText) dp(8) else 0
-        time.setPaddingRelative(0, 0, clockGap, 0)
+        time.setPaddingRelative(if (isCollapsed) dp(12) else 0, 0, if (isCollapsed) dp(4) else clockGap, 0)
         endTime.setPaddingRelative(clockGap, 0, 0, 0)
         times.visibility = if (inlineClocks || isCollapsed) GONE else VISIBLE
         title.visibility = if (!isCollapsed && !session && title.text.isNotEmpty()) VISIBLE else GONE
