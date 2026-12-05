@@ -36,7 +36,8 @@ private class Tail {
 }
 
 private fun readConditioned(clip: SessionClip, enhanced: Boolean, cancelled: () -> Boolean,
-                            gap: () -> Unit, consume: (FloatArray) -> Unit) {
+                            gap: () -> Unit, resumeFrame: Long = 0, started: (Long) -> Unit = {},
+                            consume: (FloatArray) -> Unit) {
     val span = clip.span
     val breaks = if (span == null) emptyList() else clip.run?.discontinuitiesUs().orEmpty()
         .filter { it > span.startUs && it < span.endUs }.map { (it - span.startUs) * 16 / 1000 }.distinct()
@@ -44,7 +45,12 @@ private fun readConditioned(clip: SessionClip, enhanced: Boolean, cancelled: () 
     var frame = 0L
     fun enhancer() = if (enhanced) DistantSpeechEnhancer(UtteranceStream.RATE) else null
     var processor = enhancer()
-    readRecordingPcm(clip) { pcm ->
+    readRecordingPcm(clip, finished = { if (cancelled()) throw CancellationException() else false },
+        resumeFrame16k = if (enhanced) 0 else resumeFrame, onStartFrame = { start ->
+            frame = start
+            boundary = breaks.indexOfFirst { it >= start }.let { if (it < 0) breaks.size else it }
+            started(start)
+        }) { pcm ->
         if (cancelled()) throw CancellationException()
         var offset = 0
         while (offset < pcm.size) {
@@ -70,7 +76,7 @@ internal fun savedContext(clip: SessionClip, data: JSONObject, enhanced: Boolean
     val carry = last.optInt("carry_frames")
     if (carry <= 0) return null
     val tail = Tail()
-    readConditioned(clip, enhanced, cancelled, tail::clear, tail::append)
+    readConditioned(clip, enhanced, cancelled, tail::clear, resumeFrame = (last.getLong("end_frame") - carry).coerceAtLeast(0), consume = tail::append)
     return AcousticContext(last.getString("text"), tail.last(carry), enhanced)
 }
 
@@ -92,7 +98,7 @@ internal fun transcribeFile(clip: SessionClip, data: JSONObject, enhanced: Boole
         }
         return UtteranceStream({ samples, _ ->
             if (cancelled()) throw CancellationException()
-            val text = recognizer.recognize(samples, UtteranceStream.RATE)
+            val text = recognizer.recognizeWindow(samples, UtteranceStream.RATE)
             AsrText(text.text, text.words.map { AsrWord(it.text, it.start, it.end) })
         }, save, drafts = false, previousText = context?.text.orEmpty(),
             leftContext = context?.samples ?: FloatArray(0), startSample = frame)
@@ -104,7 +110,8 @@ internal fun transcribeFile(clip: SessionClip, data: JSONObject, enhanced: Boole
             stream = null
             tail.clear()
             lastGap = frame
-        }) { pcm ->
+        }, resumeFrame = (resume - (last?.optInt("carry_frames") ?: 0) - 1).coerceAtLeast(0),
+            started = { frame = it }) { pcm ->
             val skip = (resume - frame).coerceIn(0, pcm.size.toLong()).toInt()
             if (skip > 0) {
                 tail.append(if (skip == pcm.size) pcm else pcm.copyOf(skip))

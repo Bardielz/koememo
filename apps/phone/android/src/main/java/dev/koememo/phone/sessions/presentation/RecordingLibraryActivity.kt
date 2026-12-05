@@ -361,7 +361,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private fun chooseLiveModel() {
         val capabilities = PhoneInference.capabilities(this)
         val installed = AsrChoice.choices.filter {
-            it.family != AsrFamily.SENSE && capabilities.offers(it.processor.capability) && LiveAsrEngine.installed(this, it)
+            it.family != AsrFamily.SENSE && it.processor.capability?.let(capabilities::offers) == true && LiveAsrEngine.installed(this, it)
         }
         val choices = listOf("X-ASR") + installed.map { it.label }
         val selected = LiveAsrEngine.selected(this)

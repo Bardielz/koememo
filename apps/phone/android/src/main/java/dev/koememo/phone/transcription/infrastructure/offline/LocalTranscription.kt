@@ -123,7 +123,14 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
             windows.length() == 0 && PhoneExperiments.distantSpeech(app))
         data.put(PhoneExperiments.DISTANT_SPEECH, enhanced)
         var enhancer: DistantSpeechEnhancer? = null
-        RecordingDecoder.read(clip.file, clip.hash) { samples, rate, count ->
+        val checkpointMs = windows.optJSONObject(windows.length() - 1)?.optLong("end_ms") ?: 0L
+        val seekFrame = if (!enhanced && checkpointMs == windows.length() * 15_000L) checkpointMs * 16 else 0L
+        RecordingDecoder.read(clip.file, clip.hash, resumeFrame16k = seekFrame, onStartFrame = { start ->
+            if (start > 0) {
+                index = windows.length()
+                startMs = checkpointMs
+            }
+        }) { samples, rate, count ->
             if (cancelled()) throw CancellationException()
             val endMs = startMs + count * 1000L / rate
             if (enhanced) {
@@ -133,7 +140,7 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
                 processor.process(samples)
             }
             if (index >= windows.length()) {
-                val result = recognizer.recognize(samples, rate)
+                val result = recognizer.recognizeWindow(samples, rate)
                 windows.put(result.window(startMs, endMs))
                 writeJson(legacyStore, data)
                 saved()
@@ -150,7 +157,7 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
             val model = AsrModel.directory(context)
             return OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
                 senseVoice = OfflineSenseVoiceModelConfig(File(model, "model.int8.onnx").path, "auto", true),
-                tokens = File(model, "tokens.txt").path, numThreads = 2, provider = "cpu")))
+                tokens = File(model, "tokens.txt").path, numThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4), provider = "cpu")))
         }
     }
 }
