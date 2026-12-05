@@ -9,9 +9,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.watchmemory.bootstrap.AppGraph
 import dev.watchmemory.recording.application.WearStartCandidate
-import dev.watchmemory.recording.application.WearSignalEvent
-import dev.watchmemory.recording.application.WearSignalListener
-import dev.watchmemory.recording.application.WearSignalSession
+import dev.watchmemory.recording.application.WearSample
+import dev.watchmemory.recording.application.WearSignalSource
+import dev.watchmemory.recording.application.WearSubscription
 import dev.watchmemory.recording.presentation.RotaryScrollView
 import dev.watchmemory.recording.presentation.WatchUi
 import org.json.JSONObject
@@ -19,7 +19,7 @@ import java.io.File
 import java.io.IOException
 
 /** Foreground comparison session. Only the standard sensor has documented on/off semantics. */
-class WearSignalActivity : Activity(), WearSignalListener {
+class WearSignalActivity : Activity() {
     private val status by lazy {
         TextView(this).apply {
             textSize = 12.5f
@@ -32,10 +32,10 @@ class WearSignalActivity : Activity(), WearSignalListener {
         WatchUi.statusBadge(this, "候选启动：0 次", WatchUi.Mint, WatchUi.MintSoft, WatchUi.Mint)
     }
     private val latest = linkedMapOf<String, String>()
-    private var candidate = WearStartCandidate()
+    private val subscriptions = mutableListOf<WearSubscription.Active>()
     private var count = 0
     private var loggingFailed = false
-    private var session: WearSignalSession? = null
+    private var active = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,23 +67,34 @@ class WearSignalActivity : Activity(), WearSignalListener {
         super.onResume()
         val graph = AppGraph.get(this)
         if (!graph.settings.experimentsEnabled || graph.state.busy) { finish(); return }
-        candidate = WearStartCandidate()
+        active = true
         count = 0
         latest.clear()
-        session = graph.wearSignals.open(this).also { latest.putAll(it.statuses) }
+        for (source in graph.wearSignals) {
+            val candidate = WearStartCandidate(source.reportsOffOn)
+            when (val subscription = source.listen { sample -> observe(source, candidate, sample) }) {
+                WearSubscription.Missing -> latest[source.label] = "无此传感器"
+                WearSubscription.Rejected -> latest[source.label] = "注册被拒"
+                is WearSubscription.Active -> {
+                    subscriptions.add(subscription)
+                    latest.putIfAbsent(source.label, "等待事件")
+                }
+            }
+        }
         record(JSONObject().put("event", "session_start").put("sources", JSONObject(latest as Map<*, *>)))
         render()
     }
 
-    override fun onSignal(event: WearSignalEvent) {
-        if (session == null) return
-        val triggered = event.standard && candidate.observe(event.value)
+    private fun observe(source: WearSignalSource, candidate: WearStartCandidate, sample: WearSample) {
+        if (!active) return
+        val value = sample.raw
+        val triggered = candidate.observe(value)
         if (triggered) count++
-        latest[event.source] = if (event.standard) when (event.value) {
-            1f -> "已佩戴"; 0f -> "已摘下"; else -> "未知 (${event.value})"
-        } else "原始值 ${event.value}"
-        record(JSONObject().put("event", "wear_signal").put("type", event.type)
-            .put("value", event.value.toDouble()).put("sensor_elapsed_ns", event.sensorElapsedNs).put("start_candidate", triggered))
+        latest[source.label] = if (source.reportsOffOn) when (value) {
+            1f -> "已佩戴"; 0f -> "已摘下"; else -> "未知 ($value)"
+        } else "原始值 $value"
+        record(JSONObject().put("event", "wear_signal").put("type", sample.type)
+            .put("value", value.toDouble()).put("sensor_elapsed_ns", sample.elapsedNs).put("start_candidate", triggered))
         render()
     }
 
@@ -106,9 +117,10 @@ class WearSignalActivity : Activity(), WearSignalListener {
     }
 
     override fun onPause() {
-        session?.let {
-            session = null
-            it.close()
+        if (active) {
+            active = false
+            subscriptions.forEach { it.stop() }
+            subscriptions.clear()
             record(JSONObject().put("event", "session_end"))
         }
         super.onPause()

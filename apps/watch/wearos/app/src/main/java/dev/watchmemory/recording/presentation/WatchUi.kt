@@ -14,8 +14,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.max
-import kotlin.math.min
 
 internal object WatchUi {
     val Bg = Color.rgb(7, 11, 18)
@@ -144,9 +142,7 @@ internal class LevelMeterView(context: Context) : View(context) {
     private var level = 0f
 
     fun updateDb(db: Double) {
-        val clamped = ((db + 60.0) / 54.0).toFloat()
-        val target = min(1f, max(0.04f, clamped))
-        level = target
+        level = ((db + 60.0) / 54.0).toFloat().coerceIn(0f, 1f)
         fillPaint.color = when {
             db > -10.0 -> WatchUi.Coral
             db > -22.0 -> WatchUi.Amber
@@ -165,8 +161,8 @@ internal class LevelMeterView(context: Context) : View(context) {
         val r = height / 2f
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
         canvas.drawRoundRect(rect, r, r, trackPaint)
-        val fillW = max(height.toFloat(), width * level)
-        rect.set(0f, 0f, min(width.toFloat(), fillW), height.toFloat())
+        if (level <= 0f) return
+        rect.set(0f, 0f, width * level, height.toFloat())
         canvas.drawRoundRect(rect, r, r, fillPaint)
     }
 }
