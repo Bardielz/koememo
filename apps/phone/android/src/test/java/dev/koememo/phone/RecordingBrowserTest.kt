@@ -48,7 +48,8 @@ class RecordingBrowserTest {
 
     @Test fun legacyTimeIsLabelledAndNumericQueriesMatchTheActualSegment() {
         val file = File("run-9e8cd632-0042.aac")
-        val row = segmentRow(file, 0L, "2026-11-20 10:21:07", null)
+        val row = segmentRow(file, 0L, "2026-11-20 10:21:07", null, "1.5 MB")
+        assertTrue(row.subtitle.endsWith("1.5 MB"))
         assertEquals("片段 42", row.title)
         assertTrue(row.subtitle.startsWith("存入 "))
         assertTrue(row.matches("42"))

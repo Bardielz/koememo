@@ -680,7 +680,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                         val clip = byFile[file]
                         val wall = clip?.span?.takeUnless { clip.hashMismatch }?.let { clip.run?.timeAt(it.file, 0) }
                         val modified = file.lastModified()
-                        segmentRow(file, modified, clock.format(Date(modified)), wall?.let { clock.format(Date(it)) })
+                        segmentRow(file, modified, clock.format(Date(modified)), wall?.let { clock.format(Date(it)) },
+                            android.text.format.Formatter.formatShortFileSize(this, file.length()))
                     }
                 }
                 runOnUiThread {
