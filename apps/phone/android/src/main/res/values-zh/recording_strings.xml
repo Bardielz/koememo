@@ -203,4 +203,5 @@
     <string name="segment_export">导出音频</string>
     <string name="asr_auto_backend">自动选择</string>
     <string name="sync_metrics_explanation">下次同步时记录传输耗时、吞吐量和电量变化。</string>
+    <string name="youdao_r2t2">网易有道 Confucius4-R2T2</string>
 </resources>
