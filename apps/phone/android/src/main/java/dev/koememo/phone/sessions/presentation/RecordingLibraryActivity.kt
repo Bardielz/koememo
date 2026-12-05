@@ -201,10 +201,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 insetTop = 0
                 insetBottom = 0
                 isAllCaps = false
-                backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorTertiary))
-                val ink = MaterialColors.getColor(this, MaterialR.attr.colorOnTertiary)
-                setTextColor(ink)
-                iconTint = ColorStateList.valueOf(ink)
                 setOnClickListener { phoneRecording() }
             }
             actions.addView(recordAction)
