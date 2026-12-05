@@ -1,12 +1,23 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#080D15</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowBackground">#070B12</item>
+        <item name="android:colorBackground">#070B12</item>
         <item name="android:colorAccent">#7EE2C6</item>
+        <item name="android:textColorPrimary">#F1F5F9</item>
+        <item name="android:textColorSecondary">#94A3B8</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:alertDialogTheme">@style/WatchDialogTheme</item>
         <item name="android:buttonStyle">@style/WatchButton</item>
         <item name="android:switchStyle">@style/WatchSwitch</item>
         <item name="android:radioButtonStyle">@style/WatchRadioButton</item>
+    </style>
+    <style name="WatchDialogTheme" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#7EE2C6</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:background">#111926</item>
+        <item name="android:textColorPrimary">#F1F5F9</item>
+        <item name="android:textColorSecondary">#94A3B8</item>
     </style>
     <style name="WatchButton" parent="android:style/Widget.Material.Button">
         <item name="android:minHeight">48dp</item>
