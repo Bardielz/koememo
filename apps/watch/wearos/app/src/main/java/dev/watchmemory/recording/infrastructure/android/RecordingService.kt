@@ -128,6 +128,7 @@ open class RecordingService : Service(), CaptureObserver {
             lastResources = SystemClock.elapsedRealtime(); lastTelemetry = lastResources
             runtime.startedAt = SystemClock.elapsedRealtime(); runtime.lastFrameAt = runtime.startedAt
             quietPaused = false; lastQuietReadAt = 0L
+            runtime.db = -90.0
             lastLoudAt = runtime.startedAt; runtime.frames = 0; runtime.muted = false
             ending = false; stopReason = null; runtime.status = "正在启动录音"; runtime.busy = true
             WatchLiveAudio.began(LiveWatchRun(plan, graph.repository.directory(plan.sessionId), liveRequest), liveRequest)
