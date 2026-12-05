@@ -3,6 +3,10 @@ package dev.koememo.phone.transcription.infrastructure.offline
 import dev.koememo.phone.transcription.domain.RecognitionResult
 import android.content.Context
 import android.net.Uri
+import android.util.Log
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import dev.koememo.phone.transcription.application.InferenceCapabilities
+import java.util.concurrent.CancellationException
 import dev.koememo.asr.streaming.AsrRuntime
 import dev.koememo.asr.streaming.GgufAsrFamily
 import dev.koememo.asr.streaming.GgufAsrWorker
@@ -30,9 +34,31 @@ internal enum class AsrFamily(val label: String, val modelId: String, val encode
     }
 }
 
-internal enum class AsrProcessor(val label: String, val capability: InferenceCapability) {
+internal enum class AsrProcessor(val label: String, val capability: InferenceCapability?) {
     CPU("CPU", InferenceCapability.OFFLINE_CPU), GPU("GPU", InferenceCapability.OFFLINE_GPU),
-    NPU("NPU", InferenceCapability.OFFLINE_NPU)
+    NPU("NPU", InferenceCapability.OFFLINE_NPU), AUTO("Auto", null)
+}
+
+internal fun AsrProcessor.candidates(backends: InferenceCapabilities): List<AsrProcessor> {
+    val order = if (this == AsrProcessor.AUTO) listOf(AsrProcessor.NPU, AsrProcessor.GPU, AsrProcessor.CPU)
+        else listOf(this)
+    return order.filter { backends.offers(requireNotNull(it.capability)) }
+}
+
+internal fun <T> startOfflineBackend(candidates: List<AsrProcessor>, failed: (AsrProcessor, Exception) -> Unit,
+                                     start: (AsrProcessor) -> T): T {
+    require(candidates.isNotEmpty())
+    for ((index, candidate) in candidates.withIndex()) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        try {
+            return start(candidate)
+        } catch (error: Exception) {
+            if (error is CancellationException || error is InterruptedException ||
+                Thread.currentThread().isInterrupted || index == candidates.lastIndex) throw error
+            failed(candidate, error)
+        }
+    }
+    error("Missing backend")
 }
 
 internal data class AsrChoice(val family: AsrFamily, val processor: AsrProcessor) {
@@ -52,9 +78,25 @@ internal interface PhoneRecognizer : Closeable {
     fun recognize(samples: FloatArray, rate: Int): RecognitionResult = RecognitionResult(transcribe(samples, rate))
 }
 
-internal fun openRecognizer(context: Context, choice: AsrChoice): PhoneRecognizer {
-    if (choice.family != AsrFamily.SENSE) return NativeAsr(context, choice)
-    val engine = LocalTranscription.recognizer(context)
+private val idleSense = IdleRecognizerCache<OfflineRecognizer>(60_000L) { it.release() }
+
+internal fun PhoneRecognizer.recognizeWindow(samples: FloatArray, rate: Int): RecognitionResult =
+    if (samples.all { it == 0f }) RecognitionResult("") else recognize(samples, rate)
+
+internal fun openRecognizer(context: Context, choice: AsrChoice, cancelled: () -> Boolean = { false }): PhoneRecognizer {
+    if (choice.family != AsrFamily.SENSE) {
+        if (choice.processor != AsrProcessor.AUTO) return NativeAsr(context, choice)
+        val options = choice.processor.candidates(PhoneInference.capabilities(context))
+        return startOfflineBackend(options, { processor, error ->
+            Log.w("KoeMemoASR", "${choice.family.label}: ${processor.label} initialization failed", error)
+        }) { processor ->
+            if (cancelled()) throw CancellationException()
+            NativeAsr(context, choice.copy(processor = processor)).also {
+                Log.i("KoeMemoASR", "${choice.family.label}: using ${processor.label}")
+            }
+        }
+    }
+    val engine = idleSense.take() ?: LocalTranscription.recognizer(context)
     return object : PhoneRecognizer {
         override fun transcribe(samples: FloatArray, rate: Int) = recognize(samples, rate).text
         override fun recognize(samples: FloatArray, rate: Int): RecognitionResult {
@@ -67,7 +109,13 @@ internal fun openRecognizer(context: Context, choice: AsrChoice): PhoneRecognize
                     result.durations, (samples.size * 1000L / rate).toInt())
             } finally { stream.release() }
         }
-        override fun close() = engine.release()
+        private var closed = false
+        override fun close() {
+            if (!closed) {
+                closed = true
+                idleSense.put(engine)
+            }
+        }
     }
 }
 
@@ -78,7 +126,7 @@ internal fun AsrFamily.ggufFamily() = when (this) {
 }
 
 internal fun AsrChoice.runtime(context: Context): AsrRuntime {
-    val target = checkNotNull(PhoneInference.backends(context).target(processor.capability)) {
+    val target = checkNotNull(PhoneInference.backends(context).target(requireNotNull(processor.capability))) {
         context.getString(R.string.unavailable_processor, processor.label)
     }
     val model = family.directory(context)

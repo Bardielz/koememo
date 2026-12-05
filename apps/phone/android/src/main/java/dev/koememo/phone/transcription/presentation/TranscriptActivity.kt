@@ -74,6 +74,7 @@ import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptModel
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
+import dev.koememo.phone.transcription.infrastructure.offline.candidates
 import dev.koememo.phone.transcription.infrastructure.offline.AsrProcessor
 import dev.koememo.phone.transcription.infrastructure.offline.LocalTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.OfflineTranscriptionJob
@@ -1026,7 +1027,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private val backends by lazy { PhoneInference.capabilities(this) }
 
     private fun selectModel() {
-        val processors = AsrProcessor.entries.filter { backends.offers(it.capability) }
+        val processors = AsrProcessor.entries.filter { it.candidates(backends).isNotEmpty() }
         val families = AsrFamily.entries.filter { it == AsrFamily.SENSE || processors.isNotEmpty() }
         MaterialAlertDialogBuilder(this).setTitle("转写模型")
             .setSingleChoiceItems(families.map { it.label }.toTypedArray(), families.indexOf(choice.family)) { dialog, index ->
@@ -1035,7 +1036,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 if (family == AsrFamily.SENSE) changeModel(AsrChoice.legacy)
                 else {
                     MaterialAlertDialogBuilder(this).setTitle("${family.label} · 推理处理器")
-                        .setSingleChoiceItems(processors.map { it.label }.toTypedArray(), processors.indexOf(choice.processor)) { selector, which ->
+                        .setSingleChoiceItems(processors.map { if (it == AsrProcessor.AUTO) getString(R.string.asr_auto_backend) else it.label }.toTypedArray(), processors.indexOf(choice.processor)) { selector, which ->
                             selector.dismiss()
                             changeModel(AsrChoice(family, processors[which]))
                         }.setNegativeButton("取消", null).show()

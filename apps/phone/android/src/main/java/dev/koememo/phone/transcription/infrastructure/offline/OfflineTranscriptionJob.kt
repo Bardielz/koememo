@@ -144,7 +144,9 @@ abstract class OfflineTranscriptionJob : JobService() {
 
     private fun load(choice: AsrChoice, cancelled: AtomicBoolean): PhoneRecognizer = synchronized(modelLoad) {
         if (cancelled.get()) throw CancellationException()
-        try { openRecognizer(this, choice) } catch (e: Exception) { throw ModelOpenFailure(e) }
+        try { openRecognizer(this, choice, cancelled::get) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { throw ModelOpenFailure(e) }
     }
 
     override fun onStopJob(params: JobParameters): Boolean {

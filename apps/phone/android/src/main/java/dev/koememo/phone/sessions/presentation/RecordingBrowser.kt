@@ -48,13 +48,13 @@ internal fun sessionRow(dir: File, subtitle: String, locale: Locale, customName:
         customName = customName, runId = runId, summary = summary?.trim()?.takeIf { it.isNotEmpty() })
 }
 
-internal fun segmentRow(file: File, storedMs: Long, storedAt: String, recordedAt: String?): BrowserRow {
+internal fun segmentRow(file: File, storedMs: Long, storedAt: String, recordedAt: String?, size: String? = null): BrowserRow {
     val name = segmentName.matchEntire(file.name)
     val group = name?.groupValues?.get(1)
     val number = name?.groupValues?.get(2)?.toIntOrNull()
     val title = if (number == null) file.name else "片段 $number"
     val time = recordedAt?.let { "录于 $it" } ?: "存入 $storedAt"
-    val detail = listOfNotNull(time, group?.let { "组 $it" }, file.extension.uppercase(Locale.ROOT)).joinToString("  ·  ")
+    val detail = listOfNotNull(time, group?.let { "组 $it" }, file.extension.uppercase(Locale.ROOT), size).joinToString("  ·  ")
     return BrowserRow(file, title, detail, storedAt, number, storedMs)
 }
 

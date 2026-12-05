@@ -5,7 +5,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
-import android.media.MediaPlayer
+import dev.koememo.phone.playback.infrastructure.PlaybackEngine
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -78,7 +78,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private var queue = SessionPlayback(emptyList())
     private var index = 0
     private var offset = 0
-    private var player: MediaPlayer? = null
+    private var player: PlaybackEngine? = null
     private var prepared = false
     private var ended = false
     private var dragging = false
@@ -355,7 +355,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         forward.isEnabled = false
         time.text = context.getString(R.string.loading)
         endTime.text = ""
-        val current = MediaPlayer()
+        val current = PlaybackEngine.forFile(context, track.file)
         player = current
         track.span?.let { setContext(it, offset) }
         if (!session && track.span == null) Thread {
@@ -366,25 +366,25 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             }.getOrNull()
             post { if (player === current && span != null) setContext(span, currentOffset) }
         }.start()
-        current.setOnPreparedListener {
-            if (player !== it) return@setOnPreparedListener
+        current.onPrepared = prepared@{
+            if (player !== current) return@prepared
             prepared = true
-            localDuration = it.duration.coerceAtLeast(0)
+            localDuration = current.duration.coerceAtLeast(0)
             configureSeek()
             toggle.isEnabled = true
             if (startMs > 0) seekLocal(startMs)
-            if (autoplay) it.start()
+            if (autoplay) current.start()
             render(offset)
-            refreshControls(it)
+            refreshControls(current)
         }
-        current.setOnSeekCompleteListener {
-            if (player === it) {
+        current.onSeekComplete = {
+            if (player === current) {
                 seeking = false
-                if (!dragging) render(it.currentPosition)
+                if (!dragging) render(current.currentPosition)
             }
         }
-        current.setOnCompletionListener {
-            if (player === it) {
+        current.onCompletion = {
+            if (player === current) {
                 if (index < queue.tracks.lastIndex) open(index + 1, 0, true)
                 else {
                     ended = true
@@ -394,8 +394,8 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
                 }
             }
         }
-        current.setOnErrorListener { failed, _, _ -> if (player === failed) showError(); true }
-        runCatching { current.setDataSource(track.file.path); current.prepareAsync() }.onFailure { showError() }
+        current.onError = { if (player === current) showError() }
+        runCatching { current.prepare(track.file) }.onFailure { showError() }
     }
 
     private fun fromProgress(value: Int) = if (total > Int.MAX_VALUE)
@@ -420,10 +420,10 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private fun seekLocal(ms: Int) {
         offset = ms.coerceIn(0, localDuration)
         seeking = true
-        player?.seekTo(offset.toLong(), MediaPlayer.SEEK_CLOSEST)
+        player?.seekTo(offset)
     }
 
-    private fun refreshControls(current: MediaPlayer) {
+    private fun refreshControls(current: PlaybackEngine) {
         transportLabel(if (current.isPlaying) R.string.pause_playback else R.string.resume_playback)
         removeCallbacks(update)
         update.run()

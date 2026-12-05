@@ -361,7 +361,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private fun chooseLiveModel() {
         val capabilities = PhoneInference.capabilities(this)
         val installed = AsrChoice.choices.filter {
-            it.family != AsrFamily.SENSE && capabilities.offers(it.processor.capability) && LiveAsrEngine.installed(this, it)
+            it.family != AsrFamily.SENSE && it.processor.capability?.let(capabilities::offers) == true && LiveAsrEngine.installed(this, it)
         }
         val choices = listOf("X-ASR") + installed.map { it.label }
         val selected = LiveAsrEngine.selected(this)
@@ -680,7 +680,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                         val clip = byFile[file]
                         val wall = clip?.span?.takeUnless { clip.hashMismatch }?.let { clip.run?.timeAt(it.file, 0) }
                         val modified = file.lastModified()
-                        segmentRow(file, modified, clock.format(Date(modified)), wall?.let { clock.format(Date(it)) })
+                        segmentRow(file, modified, clock.format(Date(modified)), wall?.let { clock.format(Date(it)) },
+                            android.text.format.Formatter.formatShortFileSize(this, file.length()))
                     }
                 }
                 runOnUiThread {
@@ -769,11 +770,11 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 playSegment(item.file)
             }
             if (directory != null) {
-                row.more.contentDescription = "${item.title}的更多操作"
+                row.more.contentDescription = getString(R.string.segment_actions, item.title)
                 row.more.setOnClickListener { anchor ->
                     PopupMenu(this@RecordingLibraryActivity, anchor).apply {
-                        menu.add("本段文字稿").setOnMenuItemClickListener { openTranscript(item.file); true }
-                        menu.add("导出音频").setOnMenuItemClickListener { export(item.file); true }
+                        menu.add(R.string.segment_transcript).setOnMenuItemClickListener { openTranscript(item.file); true }
+                        menu.add(R.string.segment_export).setOnMenuItemClickListener { export(item.file); true }
                     }.show()
                 }
             }
