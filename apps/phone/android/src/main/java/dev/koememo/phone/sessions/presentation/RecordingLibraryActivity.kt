@@ -755,7 +755,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             val item = getItem(position)
             if (directory == null) {
                 val row = convertView as? SessionListRow ?: SessionListRow(this@RecordingLibraryActivity)
-                row.bind(item, dates.heading(item, shown.getOrNull(position - 1)), dates.time) {
+                val next = shown.getOrNull(position + 1)
+                row.bind(item, dates.heading(item, shown.getOrNull(position - 1)), next == null || next.archiveDay != item.archiveDay, dates.time) {
                     search.clearFocus()
                     enterSession(item.file, item)
                 }

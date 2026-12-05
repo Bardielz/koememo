@@ -34,7 +34,7 @@ internal class RecordingTranscriptPanel(
     private val playerSlot = FrameLayout(context)
     private val excerpt = TextView(context).apply {
         setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
-        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
     }
@@ -46,12 +46,14 @@ internal class RecordingTranscriptPanel(
         val ripple = android.util.TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
         setBackgroundResource(ripple.resourceId)
+        addView(excerpt)
         addView(TextView(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPaddingRelative(0, dp(4), 0, 0)
             setText(R.string.open_full_transcript)
             setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelLarge)
             setTextColor(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
         })
-        addView(excerpt)
         visibility = GONE
         setOnClickListener { open() }
     }
