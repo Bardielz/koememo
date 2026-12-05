@@ -198,4 +198,9 @@
     <string name="transcribe_watch_run">转写这次录音</string>
     <string name="run_transcription_complete">已完成转写</string>
     <string name="run_wait_remaining">已收到的音频已转写，剩余音频同步后可继续。</string>
+    <string name="segment_actions">%1$s的更多操作</string>
+    <string name="segment_transcript">本段文字稿</string>
+    <string name="segment_export">导出音频</string>
+    <string name="asr_auto_backend">自动选择</string>
+    <string name="sync_metrics_explanation">下次同步时记录传输耗时、吞吐量和电量变化。</string>
 </resources>

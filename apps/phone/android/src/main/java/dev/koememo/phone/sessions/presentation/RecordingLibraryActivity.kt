@@ -769,11 +769,11 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 playSegment(item.file)
             }
             if (directory != null) {
-                row.more.contentDescription = "${item.title}的更多操作"
+                row.more.contentDescription = getString(R.string.segment_actions, item.title)
                 row.more.setOnClickListener { anchor ->
                     PopupMenu(this@RecordingLibraryActivity, anchor).apply {
-                        menu.add("本段文字稿").setOnMenuItemClickListener { openTranscript(item.file); true }
-                        menu.add("导出音频").setOnMenuItemClickListener { export(item.file); true }
+                        menu.add(R.string.segment_transcript).setOnMenuItemClickListener { openTranscript(item.file); true }
+                        menu.add(R.string.segment_export).setOnMenuItemClickListener { export(item.file); true }
                     }.show()
                 }
             }
