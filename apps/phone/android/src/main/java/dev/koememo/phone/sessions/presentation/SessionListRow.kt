@@ -3,7 +3,8 @@ package dev.koememo.phone.sessions.presentation
 import android.content.Context
 import android.content.res.ColorStateList
 import android.text.TextUtils
-import android.util.TypedValue
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -13,7 +14,6 @@ import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
 import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
-import dev.koememo.phone.presentation.roundedSurface
 import dev.koememo.phone.sessions.domain.isPhoneSession
 import java.time.format.DateTimeFormatter
 
@@ -22,7 +22,7 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
     private val day = TextView(context).apply {
         setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleSmall)
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
-        setPaddingRelative(dp(16), dp(16), dp(16), dp(2))
+        setPaddingRelative(dp(16), dp(14), dp(16), dp(5))
         isAccessibilityHeading = true
     }
     private val title = TextView(context).apply {
@@ -43,26 +43,21 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
     private val origin = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        background = roundedSurface(MaterialR.attr.colorSurfaceContainerHigh, 10)
         imageTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
     }
     private val clockLabel = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+        setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelMedium)
+        fontFeatureSettings = "tnum"
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
     }
     private val target = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.TOP
         isScreenReaderFocusable = true
-        minimumHeight = dp(68)
+        minimumHeight = dp(52)
         setPaddingRelative(dp(12), dp(10), dp(12), dp(10))
         isFocusable = true
-        val ripple = TypedValue()
-        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
-        background = roundedSurface(MaterialR.attr.colorSurfaceContainerLow, 16)
-        foreground = context.getDrawable(ripple.resourceId)
-        clipToOutline = true
-        addView(origin, LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) })
+        addView(origin, LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(10) })
         val stack = resources.configuration.screenWidthDp / resources.configuration.fontScale < 320
         val text = LinearLayout(context).apply { orientation = VERTICAL }
         text.addView(LinearLayout(context).apply {
@@ -77,13 +72,28 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
         listOf(title, clockLabel, summary, detail).forEach { it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
     }
 
-    init {
-        orientation = VERTICAL
-        addView(day)
-        addView(target, LayoutParams(-1, -2).apply { setMargins(dp(12), dp(3), dp(12), dp(3)) })
+    private val groupShape = GradientDrawable().apply {
+        setColor(MaterialColors.getColor(this@SessionListRow, MaterialR.attr.colorSurfaceContainerLow))
+    }
+    private val rule = View(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        setBackgroundColor(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
     }
 
-    fun bind(item: BrowserRow, dayLabel: String?, time: DateTimeFormatter, open: () -> Unit) {
+    init {
+        val ripple = MaterialColors.getColor(this, android.R.attr.colorControlHighlight)
+        target.background = RippleDrawable(ColorStateList.valueOf(ripple), groupShape, null)
+        orientation = VERTICAL
+        addView(day)
+        addView(target, LayoutParams(-1, -2).apply { setMargins(dp(12), 0, dp(12), 0) })
+        addView(rule, LayoutParams(-1, 1).apply { marginStart = dp(58); marginEnd = dp(24) })
+    }
+
+    fun bind(item: BrowserRow, dayLabel: String?, endsDay: Boolean, time: DateTimeFormatter, open: () -> Unit) {
+        val top = if (dayLabel != null) dp(16).toFloat() else 0f
+        val bottom = if (endsDay) dp(16).toFloat() else 0f
+        groupShape.cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
+        rule.visibility = if (endsDay) GONE else VISIBLE
         day.text = dayLabel
         day.visibility = if (dayLabel == null) View.GONE else View.VISIBLE
         val clock = item.recordedAt?.let { start ->
