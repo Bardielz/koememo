@@ -24,6 +24,10 @@ class SyncRecoveryTest {
             scenario.onActivity { it.startForegroundService(Intent(it, SyncService::class.java)) }
             try {
                 await { pending() != null && RecordingSyncService.running }
+                scenario.onActivity { it.startService(Intent(it, SyncService::class.java)
+                    .setAction(RecordingSyncService.PAUSE).setData(android.net.Uri.parse("koememo://sync/older-session"))) }
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                assertTrue(prefs.contains(RecordingSyncService.PENDING))
                 assertTrue(pending()!!.isPersisted)
                 assertEquals(prefs.getString(RecordingSyncService.PENDING, null),
                     pending()!!.extras.getString(RecordingSyncService.PENDING))

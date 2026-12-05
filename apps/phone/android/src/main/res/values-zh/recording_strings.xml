@@ -26,6 +26,8 @@
     <string name="sync_notification_title">正在同步手表录音</string>
     <string name="sync_all_dates_notice">所有日期</string>
     <string name="sync_watch">从手表同步</string>
+    <string name="sync_pausing">正在暂停同步…</string>
+    <string name="sync_paused">已暂停，可继续同步</string>
     <string name="sync_pause">暂停同步</string>
     <string name="sync_retry">重试同步</string>
     <string name="pause_pending">暂停待恢复的同步</string>

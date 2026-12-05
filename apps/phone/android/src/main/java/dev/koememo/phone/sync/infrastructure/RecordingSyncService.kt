@@ -38,16 +38,17 @@ abstract class RecordingSyncService : JobService() {
         internal const val RECOVERY_JOB = 0x4b53594e
         private const val DELAY = 60_000L
         private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        private val closer = java.util.concurrent.Executors.newCachedThreadPool()
         @Volatile private var owner: RecordingSyncService? = null
         val running get() = owner != null
+        internal val stopping get() = owner?.stopped?.count == 0L
     }
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private var stopped = CountDownLatch(1)
-    @Volatile private var active: PeerChannel? = null
+    @Volatile private var connections: TransferConnections? = null
     private val prefs by lazy { getSharedPreferences("sync_state", MODE_PRIVATE) }
     private lateinit var session: String
-    @Volatile private var lan: PeerStream? = null
     private var stage = "discover"
     private var catalogSize = 0
     private var completedEntries = 0
@@ -92,9 +93,9 @@ abstract class RecordingSyncService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         if (job == null || job?.extras?.getString(PENDING) != params.extras.getString(PENDING)) return false
         job = null
+        if (prefs.getString(PENDING, null) != params.extras.getString(PENDING)) return false
         if (Build.VERSION.SDK_INT >= 31 && params.stopReason == JobParameters.STOP_REASON_USER) {
-            prefs.edit().remove(PENDING).commit()
-            stopTransfer()
+            pauseRequested()
             return false
         }
         if (!foreground && owner === this) stopTransfer()
@@ -103,12 +104,14 @@ abstract class RecordingSyncService : JobService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == PAUSE) {
-            prefs.edit().remove(PENDING).commit()
+            val requested = intent.data?.lastPathSegment
+            if (requested != null && requested != prefs.getString(PENDING, null)) {
+                if (!running) stopSelf(startId)
+                return if (running && !stopping) START_STICKY else START_NOT_STICKY
+            }
+            pauseRequested()
             jobs.cancel(RECOVERY_JOB)
-            if (!running) publish("已暂停，可继续同步")
-            Log.i("KoeMemoSync", "side=phone reason=user_pause")
-            stopTransfer()
-            if (!running) stopSelf()
+            if (!running) stopSelf(startId)
         } else {
             val pending = prefs.getString(PENDING, null)
             if ((intent == null || intent.action == RESUME) && pending == null) {
@@ -154,8 +157,12 @@ abstract class RecordingSyncService : JobService() {
     private fun notification(message: String): Notification {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(this, 0, Intent(this, LibraryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
-        val pause = PendingIntent.getService(this, 1, Intent(this, SyncService::class.java).setAction(PAUSE), flags)
-        return watchSyncNotification(this, message, completedEntries, if (stage == "receive") catalogSize else 0, open, pause)
+        val pause = prefs.getString(PENDING, null)?.let { id ->
+            val action = Intent(this, SyncService::class.java).setAction(PAUSE)
+                .setData(android.net.Uri.Builder().scheme("koememo").authority("sync").appendPath(id).build())
+            PendingIntent.getService(this, 1, action, flags)
+        }
+        return watchSyncNotification(this, message, completedEntries, if (stage == "receive") catalogSize else 0, open, pause.takeUnless { stopping })
     }
 
     private fun publish(message: String) {
@@ -164,13 +171,24 @@ abstract class RecordingSyncService : JobService() {
         if (running) notifications.notify(1, notification(message))
     }
 
+    private fun progressMessage(message: String) {
+        val token = stopped
+        main.post {
+            if (owner === this && stopped === token && token.count != 0L) publish(message)
+        }
+    }
+
     private fun checkActive() = check(stopped.count != 0L) { "已暂停" }
+    private fun pauseRequested() {
+        prefs.edit().remove(PENDING).commit()
+        stopTransfer()
+        publish(getString(if (running) R.string.sync_pausing else R.string.sync_paused))
+        Log.i("KoeMemoSync", "side=phone reason=user_pause")
+    }
+
     private fun stopTransfer() {
         stopped.countDown()
-        closeChannels()
-    }
-    private fun closeChannels() {
-        try { lan?.close() } finally { active?.close() }
+        connections?.cancel()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
@@ -183,12 +201,15 @@ abstract class RecordingSyncService : JobService() {
     override fun onDestroy() {
         destroyed = true
         stopTransfer()
-        if (owner === this) owner = null
+        if (owner === this) {
+            owner = null
+            publish(getString(if (prefs.contains(PENDING)) R.string.sync_wait_background else R.string.sync_paused))
+        }
         super.onDestroy()
     }
 
     private fun transfer() {
-        var message = "已暂停，可继续同步"
+        var message = getString(R.string.sync_paused)
         var retainTask = false
         for (attempt in 0..3) {
             val metrics = if (PhoneExperiments.collectMetrics(this)) SyncMetrics(this, "phone", session) else null
@@ -221,7 +242,7 @@ abstract class RecordingSyncService : JobService() {
                     message = if (retry) getString(R.string.sync_wait_background) else "同步失败，可重试：" + (cause.message ?: reason)
                     break
                 }
-                publish("连接中断，正在等待重试（${attempt+1}/3）")
+                progressMessage("连接中断，正在等待重试（${attempt+1}/3）")
                 metrics?.enter("backoff")
                 if (stopped.await(2L shl attempt, TimeUnit.SECONDS)) {
                     outcome = "paused"
@@ -237,7 +258,7 @@ abstract class RecordingSyncService : JobService() {
         main.post {
             if (!destroyed && owner === this) {
                 val pending = prefs.getString(PENDING, null)
-                if (pending != null && pending != session && foreground) {
+                if (pending != null && pending != session && (foreground || job?.extras?.getString(PENDING) == pending)) {
                     begin(pending, restored = false)
                     return@post
                 }
@@ -245,7 +266,7 @@ abstract class RecordingSyncService : JobService() {
                 val retry = stillPending && (retainTask || stopped.count == 0L)
                 if (stillPending && !retry) prefs.edit().remove(PENDING).commit()
                 owner = null
-                publish(if (retry) getString(R.string.sync_wait_background) else message)
+                publish(if (retry) getString(R.string.sync_wait_background) else if (stopped.count == 0L) getString(R.string.sync_paused) else message)
                 val params = job
                 job = null
                 if (params != null) jobFinished(params, retry)
@@ -288,11 +309,13 @@ abstract class RecordingSyncService : JobService() {
             else -> CHANNEL
         }
         enter("open")
-        val channel = peers.open(watch, path)
-        active = channel
+        val attemptConnections = TransferConnections(closer) { Log.w("KoeMemoSync", "Transport close failed", it) }
+        connections = attemptConnections
         val watchdog = java.util.Timer("sync-channel-progress", true)
         val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
         try {
+            checkActive()
+            val channel = attemptConnections.attach(peers.open(watch, path))
             checkActive()
             enter("streams")
             watchdog.schedule(object : java.util.TimerTask() {
@@ -301,14 +324,14 @@ abstract class RecordingSyncService : JobService() {
                         cancel()
                         timedOut.set(true)
                         Log.w("KoeMemoSync", "session=$session side=phone idle_timeout phase=${progress.stage}")
-                        closeChannels()
+                        attemptConnections.cancel()
                     }
                 }
             }, 10_000L, 10_000L)
             var input = DataInputStream(channel.input().buffered())
             var output = DataOutputStream(channel.output().buffered())
             enter("catalog_header")
-            publish(getString(dev.koememo.phone.R.string.sync_wait_catalog))
+            progressMessage(getString(R.string.sync_wait_catalog))
             val count = input.readInt(); require(count in 0..100000)
             enter("catalog_entries")
             val nodeDirectory = File(File(filesDir, "audio"), watch.toByteArray().joinToString("") { "%02x".format(it) })
@@ -324,7 +347,7 @@ abstract class RecordingSyncService : JobService() {
                 val remainingBytes = entries.sumOf { it.remainingBytes }
                 val peer = WifiPeer.host(this, input, output, remainingBytes >= 8L * 1024 * 1024, routeHints)
                 if (peer != null) {
-                    lan = peer
+                    attemptConnections.attach(peer)
                     metrics?.transport = "wifi_tls"
                     checkActive()
                     input = DataInputStream(peer.input().buffered())
@@ -365,7 +388,7 @@ abstract class RecordingSyncService : JobService() {
                 bytes = offset
                 if (position == 0) Log.i("KoeMemoSync", "session=$session first_request=${entry.index} offset=$offset")
                 enter("receive")
-                publish(getString(R.string.sync_route_progress, route, position + 1, count))
+                progressMessage(getString(R.string.sync_route_progress, route, position + 1, count))
                 output.writeInt(entry.index); output.writeLong(offset); output.flush()
                 if (!done) {
                     check(dir.usableSpace > item.size-offset) { "手机存储空间不足" }
@@ -391,7 +414,7 @@ abstract class RecordingSyncService : JobService() {
             output.writeInt(-1); output.flush()
             if (withTimeline) {
                 enter("timeline")
-                publish(getString(dev.koememo.phone.R.string.sync_read_timeline))
+                progressMessage(getString(R.string.sync_read_timeline))
                 val remaining = entries.mapTo(mutableSetOf()) { it.item.session }
                 require(input.readInt() == remaining.size)
                 repeat(remaining.size) {
@@ -417,9 +440,8 @@ abstract class RecordingSyncService : JobService() {
         } finally {
             catalogSize = 0
             watchdog.cancel()
-            closeChannels()
-            active = null
-            lan = null
+            attemptConnections.finish()
+            connections = null
         }
     }
 }
