@@ -363,7 +363,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val installed = AsrChoice.choices.filter {
             it.family != AsrFamily.SENSE && it.processor.capability?.let(capabilities::offers) == true && LiveAsrEngine.installed(this, it)
         }
-        val choices = listOf("X-ASR") + installed.map { it.label }
+        val choices = listOf("X-ASR") + installed.map { it.displayName(this) }
         val selected = LiveAsrEngine.selected(this)
         MaterialAlertDialogBuilder(this).setTitle(R.string.live_model_choice)
             .setSingleChoiceItems(choices.toTypedArray(), installed.indexOf(selected) + 1) { dialog, index ->
