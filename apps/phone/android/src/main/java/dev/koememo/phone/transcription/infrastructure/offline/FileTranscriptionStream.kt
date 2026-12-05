@@ -76,7 +76,8 @@ internal fun savedContext(clip: SessionClip, data: JSONObject, enhanced: Boolean
     val carry = last.optInt("carry_frames")
     if (carry <= 0) return null
     val tail = Tail()
-    readConditioned(clip, enhanced, cancelled, tail::clear, resumeFrame = (last.getLong("end_frame") - carry).coerceAtLeast(0), consume = tail::append)
+    // AAC perceptual noise synthesis has decoder state. Rebuild saved overlap exactly.
+    readConditioned(clip, enhanced, cancelled, tail::clear, consume = tail::append)
     return AcousticContext(last.getString("text"), tail.last(carry), enhanced)
 }
 
@@ -110,7 +111,7 @@ internal fun transcribeFile(clip: SessionClip, data: JSONObject, enhanced: Boole
             stream = null
             tail.clear()
             lastGap = frame
-        }, resumeFrame = (resume - (last?.optInt("carry_frames") ?: 0) - 1).coerceAtLeast(0),
+        }, resumeFrame = if ((last?.optInt("carry_frames") ?: 0) == 0) (resume - 1).coerceAtLeast(0) else 0,
             started = { frame = it }) { pcm ->
             val skip = (resume - frame).coerceIn(0, pcm.size.toLong()).toInt()
             if (skip > 0) {

@@ -32,7 +32,11 @@ class PlaybackCodecTest {
         }
         assertEquals(frame, first)
         assertEquals(origin.size - first.toInt(), resumed.size)
-        assertTrue(resumed.indices.all { abs(resumed[it] - origin[it + first.toInt()]) <= 1f / 32768 })
+        val errors = resumed.indices.map { abs(resumed[it] - origin[it + first.toInt()]).toDouble() }
+        val peak = errors.max()
+        val rms = kotlin.math.sqrt(errors.sumOf { it * it } / errors.size)
+        // AAC can synthesize slightly different low-level noise after a decoder restart.
+        assertTrue("Peak error $peak, RMS $rms", peak < 0.002 && rms < 0.0002)
     }
 
     @Test fun oggOpusCanSeekWhilePausedAndResumeFromTheSelectedPosition() {
