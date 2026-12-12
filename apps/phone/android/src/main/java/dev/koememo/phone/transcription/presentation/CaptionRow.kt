@@ -1,12 +1,12 @@
 package dev.koememo.phone.transcription.presentation
 
 import android.content.Context
-import android.graphics.Typeface
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
+import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
 
 internal class CaptionRow(context: Context) : LinearLayout(context) {
@@ -22,9 +22,8 @@ internal class CaptionRow(context: Context) : LinearLayout(context) {
             label.setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelMedium)
             label.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         }
-        words.setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
-        words.typeface = Typeface.SERIF
-        words.setLineSpacing(0f, 1.22f)
+        words.setTextAppearance(R.style.KoeManuscript)
+        words.setLineSpacing(0f, 1.18f)
         sensorSummary.visibility = View.GONE
         addView(time)
         addView(words)

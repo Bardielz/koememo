@@ -302,8 +302,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             stateListAnimator = null
             elevation = 0f
             backgroundTintList = android.content.res.ColorStateList.valueOf(
-                MaterialColors.getColor(this, MaterialR.attr.colorPrimaryContainer))
-            val ink = MaterialColors.getColor(this, MaterialR.attr.colorOnPrimaryContainer)
+                MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh))
+            val ink = MaterialColors.getColor(this, MaterialR.attr.colorOnSurface)
             setTextColor(ink)
             iconTint = android.content.res.ColorStateList.valueOf(ink)
             iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
@@ -318,7 +318,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             addView(status)
             addView(action, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(dp(12), dp(2), dp(12), dp(8))
+                setMargins(dp(6), dp(2), dp(6), dp(8))
             })
         }
         if (recording == null) header.addView(transcription)

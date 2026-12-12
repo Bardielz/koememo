@@ -67,8 +67,6 @@ internal fun AppCompatActivity.librarySearchAction(
 
 internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSource) -> Unit) = RadioGroup(this).apply {
     orientation = RadioGroup.HORIZONTAL
-    background = roundedSurface(MaterialR.attr.colorSurfaceContainerHigh, 18)
-    setPadding(dp(3), 0, dp(3), 0)
     for (option in SessionSource.entries) {
         val segment = RadioButton(context).apply {
             id = View.generateViewId()
@@ -76,16 +74,19 @@ internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSour
             buttonDrawable = null
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
-            setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelLarge)
+            setTextAppearance(R.style.KoeTitle)
             val checked = intArrayOf(android.R.attr.state_checked)
             setTextColor(ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(
-                MaterialColors.getColor(this, MaterialR.attr.colorOnPrimary),
+                MaterialColors.getColor(this, MaterialR.attr.colorOnSurface),
                 MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
             )))
             setText(option.label)
-            val selectedSurface = android.graphics.drawable.InsetDrawable(
-                roundedSurface(androidx.appcompat.R.attr.colorPrimary, 15), 0, dp(3), 0, dp(3)
-            )
+            val indicator = roundedSurface(MaterialR.attr.colorOnSurface, 2)
+            val selectedSurface = android.graphics.drawable.LayerDrawable(arrayOf(indicator)).apply {
+                setLayerSize(0, dp(28), dp(3))
+                setLayerGravity(0, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                setLayerInsetBottom(0, dp(4))
+            }
             val shape = StateListDrawable().apply {
                 addState(checked, selectedSurface)
                 addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })

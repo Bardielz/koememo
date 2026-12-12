@@ -9,6 +9,8 @@ import com.google.android.material.appbar.MaterialToolbar
 import dev.koememo.phone.R
 
 internal fun Activity.navigationBar(heading: String, back: Boolean): MaterialToolbar = MaterialToolbar(this).apply {
+    setTitleTextAppearance(context, R.style.KoeHeading)
+    setSubtitleTextAppearance(context, R.style.KoeMeta)
     title = heading
     if (back) {
         setNavigationIcon(R.drawable.ic_back)

@@ -70,7 +70,9 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
 
     init {
         radius = dp(30).toFloat()
-        cardElevation = dp(3).toFloat()
+        cardElevation = dp(2).toFloat()
+        outlineAmbientShadowColor = context.getColor(R.color.koe_shadow)
+        outlineSpotShadowColor = outlineAmbientShadowColor
         strokeWidth = dp(1)
         strokeColor = ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant), 120)
         setCardBackgroundColor(ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh), 238))
@@ -179,7 +181,7 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
 /** Measure the whole text, then scroll the viewport after Android has laid out the new lines. */
 internal class LiveCaptionViewport(context: Context) : NestedScrollView(context) {
     private val words = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
+        setTextAppearance(R.style.KoeSummary)
         setPaddingRelative(dp(16), 0, dp(16), dp(6))
     }
     val returnToLive = com.google.android.material.button.MaterialButton(context, null,
@@ -213,8 +215,8 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
             expanded = showExpanded
             shown = null
             stopSlide()
-            words.setTextAppearance(if (expanded) MaterialR.style.TextAppearance_Material3_TitleLarge
-                else MaterialR.style.TextAppearance_Material3_BodyLarge)
+            words.setTextAppearance(if (expanded) R.style.KoeLive
+                else R.style.KoeSummary)
             words.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
             requestLayout()
         }

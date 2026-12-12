@@ -32,6 +32,23 @@ class PhoneThemeTest {
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurface), surface) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurfaceVariant), surface) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(primary, surface) >= 4.5)
+            val secondary = color(MaterialR.attr.colorOnSurfaceVariant)
+            val ink = color(MaterialR.attr.colorOnSurface)
+            fun contrast(foreground: Int, background: Int, minimum: Double = 4.5) {
+                val ratio = ColorUtils.calculateContrast(foreground, background)
+                assertTrue("Expected contrast >= $minimum but got $ratio", ratio >= minimum)
+            }
+            contrast(ink, color(MaterialR.attr.colorSurfaceContainerLow))
+            contrast(color(MaterialR.attr.colorSecondary), surface, 3.0)
+            contrast(context.getColor(R.color.koe_sync_retry), surface, 3.0)
+            contrast(secondary, color(MaterialR.attr.colorSurfaceContainerHigh))
+            contrast(primary, color(MaterialR.attr.colorPrimaryContainer))
+            contrast(color(MaterialR.attr.colorOnSecondaryContainer), color(MaterialR.attr.colorSecondaryContainer))
+            for (stop in listOf(R.color.koe_band_warm, R.color.koe_band_center, R.color.koe_band_cool)) {
+                contrast(ink, context.getColor(stop))
+                contrast(secondary, context.getColor(stop))
+                contrast(primary, context.getColor(stop), 3.0)
+            }
             val tints = context.resources.phoneColors(R.array.transcript_speaker_tints)
             val swatches = context.resources.phoneColors(R.array.transcript_speaker_swatches)
             assertEquals(tints.size, swatches.size)
@@ -39,7 +56,9 @@ class PhoneThemeTest {
             for (index in tints.indices) {
                 assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurface), tints[index]) >= 4.5)
                 assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurfaceVariant), tints[index]) >= 4.5)
-                assertTrue(ColorUtils.calculateContrast(swatches[index], surface) >= 3.0)
+                contrast(primary, tints[index])
+                contrast(swatches[index], surface, 3.0)
+                contrast(swatches[index], color(MaterialR.attr.colorSurfaceContainerHigh), 3.0)
             }
         }
     }

@@ -10,25 +10,25 @@ import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
 import dev.koememo.phone.R
 import dev.koememo.phone.presentation.dp
-import dev.koememo.phone.presentation.roundedSurface
 import dev.koememo.phone.sessions.infrastructure.SavedOverview
 
 internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) {
+    private val heading = LinearLayout(context)
     private val body = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyLarge)
+        setTextAppearance(R.style.KoeSummary)
         setLineSpacing(0f, 1.12f)
         ellipsize = TextUtils.TruncateAt.END
         maxLines = 3
     }
     private val keywords = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelLarge)
-        setTextColor(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
+        setTextAppearance(R.style.KoeBody)
+        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         setPaddingRelative(0, dp(8), 0, 0)
     }
     private val source = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
+        setTextAppearance(R.style.KoeMeta)
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
-        setPadding(0, dp(5), 0, 0)
+        setPaddingRelative(dp(6), 0, 0, 0)
     }
     private val toggle = ImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
         setImageResource(R.drawable.ic_expand_captions)
@@ -45,16 +45,19 @@ internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) 
     init {
         orientation = VERTICAL
         visibility = GONE
-        background = roundedSurface(MaterialR.attr.colorSurfaceContainerLow, 20)
-        setPaddingRelative(dp(16), 0, dp(16), dp(14))
-        addView(LinearLayout(context).apply {
+        setPaddingRelative(dp(20), 0, dp(20), dp(12))
+        addView(heading.apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(48)
             addView(TextView(context).apply {
                 setText(R.string.overview_heading)
-                setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleMedium)
+                setTextAppearance(R.style.KoeTitle)
                 isAccessibilityHeading = true
             }, LayoutParams(0, -2, 1f))
+            if (resources.configuration.screenWidthDp / resources.configuration.fontScale >= 360) {
+                addView(source, LayoutParams(-2, -2))
+                source.maxWidth = resources.displayMetrics.widthPixels / 2
+            }
             addView(toggle, LayoutParams(dp(48), dp(48)))
         })
         body.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -64,19 +67,24 @@ internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) 
         }
         addView(body)
         addView(keywords)
-        addView(source)
+        if (source.parent == null) addView(source)
     }
 
     fun bind(saved: SavedOverview?) {
-        visibility = if (saved == null) GONE else VISIBLE
+        val tags = saved?.value?.keywords.orEmpty().filter(String::isNotBlank)
+        val hasSummary = !saved?.value?.summary.isNullOrBlank()
+        visibility = if (hasSummary || tags.isNotEmpty()) VISIBLE else GONE
         if (saved == null) return
+        heading.visibility = if (hasSummary) VISIBLE else GONE
+        body.visibility = heading.visibility
         if (body.text.toString() != saved.value.summary) {
             expand(false)
             body.text = saved.value.summary
         }
         val note = if (saved.sampled) R.string.overview_from_excerpts else R.string.overview_from_transcript
-        keywords.text = saved.value.keywords.filter { it.isNotBlank() }.joinToString("   ·   ")
+        keywords.text = tags.joinToString("   ·   ")
         keywords.visibility = if (keywords.text.isEmpty()) GONE else VISIBLE
+        source.visibility = heading.visibility
         source.setText(note)
     }
 }

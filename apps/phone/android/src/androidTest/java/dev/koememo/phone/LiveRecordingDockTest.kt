@@ -71,7 +71,7 @@ class LiveRecordingDockTest {
                 latestIsVisible()
                 val siblings = dock.parent as ViewGroup
                 val list = (0 until siblings.childCount).map(siblings::getChildAt).filterIsInstance<ListView>().single()
-                assertFalse(list.clipToPadding)
+                assertTrue("The list must stay clear of the recording controls", list.clipToPadding)
                 assertTrue(list.paddingBottom > dock.height)
                 assertTrue(Color.alpha(dock.cardBackgroundColor.defaultColor) in 1..254)
                 dock.update(LiveCaption(lines, draft + "\nNew partial"))

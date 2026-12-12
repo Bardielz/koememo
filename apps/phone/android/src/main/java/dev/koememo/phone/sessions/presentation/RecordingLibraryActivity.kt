@@ -189,9 +189,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val dir = directory
         val toolbar = navigationBar(if (dir == null) getString(R.string.library) else getString(R.string.audio_files), dir != null)
         if (dir == null) {
-            toolbar.setContentInsetsRelative(toolbar.dp(16), toolbar.dp(4))
+            toolbar.setContentInsetsRelative(toolbar.dp(20), toolbar.dp(4))
             toolbar.titleMarginStart = 0
-            toolbar.setTitleTextAppearance(this, MaterialR.style.TextAppearance_Material3_HeadlineSmall)
+            toolbar.setTitleTextAppearance(this, R.style.KoeLibrary)
         }
         layout.addView(toolbar)
         if (dir != null) {
@@ -302,7 +302,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             searchAction = librarySearchAction(toolbar, search, syncAction,
                 state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty())
             layout.addView(filters, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(filters.dp(12), filters.dp(4), filters.dp(12), filters.dp(4))
+                setMargins(filters.dp(8), 0, filters.dp(8), 0)
             })
             clearFilters = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 setText(R.string.clear_recording_filters)
@@ -346,7 +346,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             adapter = this@RecordingLibraryActivity.adapter
             isFastScrollEnabled = true
             itemsCanFocus = true
-            if (dir == null) divider = null
+            if (dir == null) { divider = null; isVerticalScrollBarEnabled = false }
         }
         empty = TextView(this).apply { gravity = Gravity.CENTER; text = getString(R.string.loading) }
         val emptyState = LinearLayout(this).apply {
@@ -365,7 +365,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             body.addView(card, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 setMargins(card.dp(16), 0, card.dp(16), inset)
             })
-            list.clipToPadding = false
+            list.clipToPadding = true
             card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateCaptureDockInset() }
         }
         search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
@@ -577,6 +577,12 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val stopping = RecordingSyncService.stopping
         syncAction.isEnabled = !stopping
         syncAction.setIcon(if (running) R.drawable.ic_pause else R.drawable.ic_sync_recordings)
+        syncAction.iconTintList = ColorStateList.valueOf(getColor(when {
+            stopping -> R.color.koe_outline
+            running -> R.color.koe_secondary
+            pending -> R.color.koe_sync_retry
+            else -> R.color.koe_on_surface
+        }))
         syncAction.title = when { stopping -> getString(R.string.sync_pausing); running -> getString(R.string.sync_pause); pending -> getString(R.string.sync_retry); else -> getString(R.string.sync_watch) }
         pausePending.isVisible = pending && !running
         val saved = syncState.getString("status", "").orEmpty()

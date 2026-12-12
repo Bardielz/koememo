@@ -82,6 +82,10 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private var prepared = false
     private var ended = false
     private var dragging = false
+        set(value) {
+            field = value
+            time.isActivated = value
+        }
     private var seeking = false
     private var localDuration = 0
     private var contextSpan: PlaybackSpan? = null
@@ -107,13 +111,14 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             if (event == Lifecycle.Event.ON_STOP) pauseWhenHidden()
         })
         orientation = VERTICAL
+        outlineAmbientShadowColor = context.getColor(R.color.koe_shadow)
+        outlineSpotShadowColor = outlineAmbientShadowColor
         contextLabel.setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
         contextLabel.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
         for (label in listOf(time, endTime)) {
-            label.setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelMedium)
+            label.setTextAppearance(R.style.KoeClock)
             label.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
-            label.fontFeatureSettings = "tnum"
         }
         endTime.gravity = Gravity.END
         visibility = View.GONE
@@ -121,7 +126,25 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         addView(contextLabel)
         val accent = ColorStateList.valueOf(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
         seek.progressTintList = accent
-        seek.thumbTintList = accent
+        val active = intArrayOf(android.R.attr.state_activated)
+        time.setTextColor(ColorStateList(arrayOf(active, intArrayOf()),
+            intArrayOf(accent.defaultColor, time.currentTextColor)))
+        // Keep the thumb's bounds fixed as the pressed halo appears, so a drag
+        // never changes the mapping between finger position and playback time.
+        fun dot(color: Int, size: Int = 28) = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            setSize(dp(size), dp(size))
+        }
+        val halo = androidx.core.graphics.ColorUtils.setAlphaComponent(accent.defaultColor, 48)
+        seek.thumbTintList = null
+        seek.thumb = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), LayerDrawable(arrayOf(
+                dot(halo), InsetDrawable(dot(accent.defaultColor, 14), dp(7)))))
+            addState(intArrayOf(), LayerDrawable(arrayOf(
+                dot(android.graphics.Color.TRANSPARENT), InsetDrawable(dot(accent.defaultColor, 10), dp(9)))))
+        }
+        seek.thumbOffset = dp(14)
         seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutline))
         if (largeText) addView(seekWindow, LayoutParams(-1, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
@@ -247,6 +270,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         times.visibility = if (inlineClocks || isCollapsed) GONE else VISIBLE
         title.visibility = if (!isCollapsed && !session && title.text.isNotEmpty()) VISIBLE else GONE
         contextLabel.visibility = if (!isCollapsed && !contextSpan?.windows.isNullOrEmpty()) VISIBLE else GONE
+        elevation = if (isCollapsed) dp(2).toFloat() else 0f
         background = if (isCollapsed) GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
             setColor(MaterialColors.getColor(this@RecordingPlayer, MaterialR.attr.colorSurfaceContainerHigh))

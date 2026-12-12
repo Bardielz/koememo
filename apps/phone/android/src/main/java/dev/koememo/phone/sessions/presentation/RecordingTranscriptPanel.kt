@@ -16,7 +16,6 @@ import com.google.android.material.color.MaterialColors
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.dp
-import dev.koememo.phone.presentation.roundedSurface
 
 internal const val OPEN_FULL_TRANSCRIPT = "openFullTranscript"
 
@@ -36,7 +35,7 @@ internal class RecordingTranscriptPanel(
     private val playerSlot = FrameLayout(context)
     private val card = LinearLayout(context)
     private val excerpt = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+        setTextAppearance(R.style.KoeBody)
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
         setLineSpacing(0f, 1.14f)
         maxLines = 2
@@ -45,7 +44,7 @@ internal class RecordingTranscriptPanel(
     private val preview = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         minimumHeight = dp(48)
-        setPaddingRelative(dp(16), dp(12), dp(16), dp(12))
+        setPaddingRelative(dp(6), dp(14), dp(6), dp(8))
         isFocusable = true
         val ripple = android.util.TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
@@ -70,16 +69,14 @@ internal class RecordingTranscriptPanel(
     init {
         card.apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedSurface(MaterialR.attr.colorSurfaceContainerLow, 20)
-            clipToOutline = true
             addView(playerSlot, LinearLayout.LayoutParams(-1, -2))
             addView(preview)
             addView(transcription)
         }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(summary, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(6), dp(12), dp(2)) })
-            addView(card, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(10), dp(12), dp(12)) })
+            addView(summary, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(8), 0, 0) })
+            addView(card, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(12)) })
             health?.let { addView(it) }
         })
         playerSlot.addView(player, FrameLayout.LayoutParams(-1, -2))
