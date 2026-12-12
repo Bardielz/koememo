@@ -31,6 +31,7 @@ abstract class OfflineTranscriptionJob : JobService() {
         TranscriptionQueue.reconcile(this)
         if (TranscriptionQueue.plan(this, TranscriptionQueue.tasks(this)).none { it.token == id }) return false
         val cancelled = AtomicBoolean()
+        positions.remove(id)
         executing.put(id, cancelled)?.set(true)
         notifyChange(null)
         executor.execute { AsrLanes.offline { transcribe(params, id, scope, choice, cancelled) } }
@@ -51,9 +52,10 @@ abstract class OfflineTranscriptionJob : JobService() {
         val ledger = TaskLedger(filesDir, statusScope, choice.family.modelId, id)
         val sourceDir = File(scope).let { if (it.isDirectory) it.path else requireNotNull(it.parent) }
         val audioVersion = TranscriptionQueue.audioVersion(sourceDir)
-        fun publish(message: String?, file: File? = null) {
+        fun publish(message: String?, file: File? = null, position: Pair<Int, Int>? = null) {
             main.post {
                 if (executing[id] === cancelled && !cancelled.get()) {
+                    if (position != null) positions[id] = position
                     if (message != null) record(this, statusScope, message, choice)
                     notifyChange(file)
                 }
@@ -101,7 +103,7 @@ abstract class OfflineTranscriptionJob : JobService() {
                         val transcript = LocalTranscription(this, clip, choice)
                         val data = transcript.snapshot()
                         if (!data.optBoolean("complete")) {
-                            publish("正在转写 ${index + 1}/${clips.size} · ${clip.file.name}")
+                            publish("正在转写 ${index + 1}/${clips.size} · ${clip.file.name}", position = (index + 1) to clips.size)
                             val engine = recognizer ?: load(choice, cancelled, metrics).also { recognizer = it }
                             val prior = clips.getOrNull(index - 1)
                             val context = if (prior != null && contiguousFiles(prior, clip) && data.getJSONArray("windows").length() == 0) {
@@ -164,6 +166,7 @@ abstract class OfflineTranscriptionJob : JobService() {
         main.post {
             if (executing[id] === cancelled) {
                 executing.remove(id)
+                positions.remove(id)
                 val retries = TranscriptionQueue.tasks(this).find { it.token == id }?.retries ?: 0
                 val retry = !cancelled.get() && memoryPressure && retries < 3
                 jobFinished(params, retry)
@@ -204,6 +207,7 @@ abstract class OfflineTranscriptionJob : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         val id = params.extras.getString("id") ?: return false
         executing.remove(id)?.set(true)
+        positions.remove(id)
         val scope = params.extras.getString(SCOPE) ?: return false
         val retry = TranscriptionQueue.plan(this, TranscriptionQueue.tasks(this)).any { it.token == id }
         if (retry) record(this, transcriptionScope(scope, params.extras.getString("watch_run")), "系统暂缓，等待继续", AsrChoice.from(params.extras.getString("engine")))
@@ -212,6 +216,9 @@ abstract class OfflineTranscriptionJob : JobService() {
     }
 
     companion object {
+        // Main thread only, keyed by the same token as the running job.
+        private val positions = mutableMapOf<String, Pair<Int, Int>>()
+        internal fun position(token: String) = positions[token]
         private val executing = mutableMapOf<String, AtomicBoolean>()
         private val modelLoad = Any()
         private val clipLocks = Array(64) { Any() }

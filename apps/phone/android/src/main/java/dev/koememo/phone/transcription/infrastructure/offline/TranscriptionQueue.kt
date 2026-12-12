@@ -55,7 +55,7 @@ internal object TranscriptionQueue {
 
     fun tasks(c: Context) = entries(c).filter { it.pending }
 
-    private fun entries(c: Context): List<TranscriptionTask> {
+    fun entries(c: Context): List<TranscriptionTask> {
         val stored = prefs(c).getString("batch_v1", null)
         if (stored != null) {
             val array = JSONArray(stored)

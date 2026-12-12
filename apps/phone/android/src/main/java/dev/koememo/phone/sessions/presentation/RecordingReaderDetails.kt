@@ -1,5 +1,8 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.dp
+import dev.koememo.phone.presentation.TaskMark
+import dev.koememo.phone.presentation.TaskStatusText
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -38,6 +41,12 @@ internal class RecordingReaderDetails(
     state: Bundle?,
 ) {
     val summary = RecordingOverviewPanel(screen)
+    val summaryStatus = TaskStatusText(screen).apply {
+        setTextAppearance(R.style.KoeMeta)
+        setPaddingRelative(dp(16), dp(4), dp(16), dp(4))
+        visibility = android.view.View.GONE
+    }
+    private var observedJob: java.util.UUID? = null
     private val names = RecordingNames(screen)
     private lateinit var toolbar: MaterialToolbar
     private val overviewListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
@@ -65,16 +74,26 @@ internal class RecordingReaderDetails(
             startActivity(Intent(this, LibraryActivity::class.java).putExtra("segments", directory.path).putExtra("files", true)
                 .putExtra("watchRun", watchRun).putExtra("watchRunTitle", toolbar.title?.toString()))
         }
+        // Observe the recording and watch run, including automatic work and activity recreation.
+        WorkManager.getInstance(this).getWorkInfosByTagLiveData(RecordingOverviewWorker.taskTag(directory, watchRun))
+            .observe(this) { jobs ->
+                val job = jobs.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                    ?: jobs.firstOrNull { !it.state.isFinished }
+                    ?: jobs.firstOrNull { it.id == observedJob }
+                observedJob = job?.id
+                when (job?.state) {
+                    WorkInfo.State.RUNNING -> summaryStatus.showStatus(getString(R.string.overview_generating), TaskMark.SUMMARY)
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> summaryStatus.showStatus(getString(R.string.overview_queued))
+                    WorkInfo.State.FAILED -> summaryStatus.showStatus(
+                        job.outputData.getString("error") ?: getString(R.string.overview_insufficient), TaskMark.INTERRUPTED)
+                    else -> summaryStatus.showStatus(null)
+                }
+                summaryStatus.visibility = if (summaryStatus.text.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+            }
         bar.action(getString(R.string.overview_generate)) {
             val job = RecordingOverviewWorker.enqueue(this, directory, choice(), watchRun, automatic = false)
             if (job == null) message(getString(R.string.overview_needs_model))
-            else WorkManager.getInstance(this).getWorkInfoByIdLiveData(job).observe(this) { info ->
-                if (info != null) message(when (info.state) {
-                    WorkInfo.State.FAILED -> info.outputData.getString("error") ?: getString(R.string.overview_insufficient)
-                    WorkInfo.State.SUCCEEDED, WorkInfo.State.CANCELLED -> ""
-                    else -> getString(R.string.overview_generating)
-                })
-            }
+            else observedJob = job
         }
         if (watchRun == null) bar.action(getString(R.string.recording_details)) { showRecordingDetails(directory, io) }
         else bar.action(getString(R.string.watch_day_archive)) {

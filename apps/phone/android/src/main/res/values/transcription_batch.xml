@@ -17,4 +17,12 @@
     <string name="batch_position">Queue position %1$d</string>
     <string name="batch_pause_session">Pause transcription for this recording</string>
     <string name="batch_start_priority">Start with priority</string>
+    <string name="task_transcribing">Transcribing · %1$d/%2$d</string>
+    <string name="task_paused">Transcription paused</string>
+    <string name="task_failed">Transcription failed</string>
+    <string name="task_completed">Last transcription completed</string>
+    <string name="task_wait_audio">Waiting for audio</string>
+    <string name="task_wait_model">Waiting for model</string>
+    <string name="overview_queued">Waiting to generate summary</string>
+    <string name="task_interrupted">Transcription interrupted. Resume to continue.</string>
 </resources>

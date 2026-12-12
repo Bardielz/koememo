@@ -278,6 +278,8 @@ docs/                       # 设计、验证方案和变更记录
 
 手机录音库的浏览、进入详情和返回交互参考了 [Android Reply](https://github.com/android/compose-samples/tree/main/Reply) 和 [Material Components 的列表与详情示例](https://github.com/material-components/material-components-android/blob/master/docs/adaptive/CanonicalLayouts.md)。
 
+手机端的任务动效参考 [corner-dots](https://github.com/sentacraft/corner-dots)。同步、转写和摘要用随主题变化的圆点提示当前状态，暂停、中断和完成后图形静止。
+
 感谢以下项目的作者、模型训练与移植团队，以及公开设备文档和测试资料的维护者。下表标明了各项工作在 KoeMemo 中的用途。随代码、模型和构建产物分发的许可及版权声明仍以各上游和仓库内的 notices 为准。
 
 | 用途 | 项目与贡献 |
