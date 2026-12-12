@@ -121,7 +121,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private var speakerRunning = false
     private lateinit var target: File
     private lateinit var status: TextView
-    private lateinit var action: Button
+    private lateinit var action: MaterialButton
     private var actionItemsMenu: android.view.MenuItem? = null
     private lateinit var originalCaptions: android.view.MenuItem
     private lateinit var noMatches: TextView
@@ -295,14 +295,33 @@ abstract class TranscriptActivity : AppCompatActivity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-        action = MaterialButton(this).apply { setOnClickListener { onTranscriptionAction() } }
+        action = MaterialButton(this).apply {
+            setOnClickListener { onTranscriptionAction() }
+            isAllCaps = false
+            cornerRadius = dp(14)
+            stateListAnimator = null
+            elevation = 0f
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                MaterialColors.getColor(this, MaterialR.attr.colorPrimaryContainer))
+            val ink = MaterialColors.getColor(this, MaterialR.attr.colorOnPrimaryContainer)
+            setTextColor(ink)
+            iconTint = android.content.res.ColorStateList.valueOf(ink)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+        }
         search = EditText(this).apply {
             setSingleLine()
             setHint(R.string.reader_search)
             setText(state?.getString("query").orEmpty())
             visibility = if (text.isNotEmpty() || state?.getBoolean("search_open") == true) View.VISIBLE else View.GONE
         }
-        header.addView(action); header.addView(status)
+        val transcription = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(status)
+            addView(action, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(12), dp(2), dp(12), dp(8))
+            })
+        }
+        if (recording == null) header.addView(transcription)
         speakerStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         reviewStatus = TextView(this).apply { setPadding(dp(16), 0, dp(16), 0) }
         header.addView(speakerStatus)
@@ -402,9 +421,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
             layout.addView(reader, LinearLayout.LayoutParams(-1, 0, 1f))
             readingFrame.addView(player, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
         } else {
-            transcriptPanel = RecordingTranscriptPanel(this, header, reader, readingFrame, player, detail.summary, healthPanel?.view, {
+            transcriptPanel = RecordingTranscriptPanel(this, header, reader, readingFrame, player, detail.summary, transcription, healthPanel?.view, {
                 val full = transcriptPanel?.expanded == true
                 detail.showingTranscript(full)
+                controls()
                 if (!full) {
                     rail.dismissPreview()
                     if (search.visibility == View.VISIBLE) toggleSearch()
@@ -1019,7 +1039,13 @@ abstract class TranscriptActivity : AppCompatActivity() {
             else -> "开始／继续本段转写"
         }
         action.isEnabled = !repairing && !importing && (mine || (ready && pages.isNotEmpty() && !complete))
-        action.visibility = if (mine || ((watchRun != null || manuscript.isEmpty()) && ready && action.isEnabled)) View.VISIBLE else View.GONE
+        val offer = transcriptPanel?.expanded != true && (watchRun != null || manuscript.isEmpty())
+        action.visibility = if (mine || (offer && ready && action.isEnabled)) View.VISIBLE else View.GONE
+        action.setIconResource(when {
+            waiting -> 0
+            mine -> R.drawable.ic_pause
+            else -> R.drawable.ic_transcript
+        })
         transcribeMenu.isVisible = action.visibility != View.VISIBLE && action.isEnabled
         transcribeMenu.title = action.text
         val last = OfflineTranscriptionJob.status(this, task?.statusScope ?: transcriptionScope(target.path, watchRun), choice)
@@ -1038,7 +1064,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             repairing -> getString(R.string.gap_repairing)
             pages.isEmpty() -> getString(R.string.reader_wait_audio)
             watchRun != null && complete && pages.size < expectedWatchClips -> getString(R.string.run_wait_remaining)
-            (mine || watchRun != null) && target.isDirectory -> getString(R.string.reader_progress, pages.values.count { it.complete }, maxOf(pages.size, expectedWatchClips))
+            target.isDirectory && (mine || (watchRun != null && !complete && pages.values.any { it.complete })) ->
+                getString(R.string.reader_progress, pages.values.count { it.complete }, maxOf(pages.size, expectedWatchClips))
             manuscript.isEmpty() -> getString(if (complete) R.string.reader_no_speech else R.string.reader_no_transcript)
             else -> null
         }

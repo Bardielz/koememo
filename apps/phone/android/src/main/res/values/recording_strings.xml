@@ -111,7 +111,7 @@
     <string name="watch_archive">Watch recording archive</string>
     <string name="archive_origin_no_text">The selected recording has no available transcript yet.</string>
     <string name="watch_run_available">Partially playable · %1$d/%2$d files</string>
-    <string name="watch_run_ready">Ready to play in full</string>
+    <string name="watch_run_ready">Fully synced</string>
     <string name="sync_wait_catalog">Waiting for the watch recording list</string>
     <string name="sync_read_timeline">Organizing recording dates</string>
     <string name="sync_all_dates">Watch sync (all dates) · %1$s</string>

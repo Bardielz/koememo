@@ -13,7 +13,6 @@ import dev.koememo.phone.playback.domain.SessionPlayback
 import dev.koememo.phone.playback.domain.AudioTrack
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.action
-import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.sessions.domain.isPhoneSession
 import dev.koememo.phone.sessions.infrastructure.RecordingNames
@@ -23,6 +22,8 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.Executor
+
+internal const val PLAY_ON_OPEN = "dev.koememo.phone.PLAY_ON_OPEN"
 
 internal class RecordingReaderDetails(
     private val screen: AppCompatActivity,
@@ -35,9 +36,7 @@ internal class RecordingReaderDetails(
     private val playAt: (File, Int, String) -> Unit,
     state: Bundle?,
 ) {
-    val summary = RecordingOverviewPanel(screen).apply {
-        setPaddingRelative(dp(16), dp(8), dp(16), 0)
-    }
+    val summary = RecordingOverviewPanel(screen)
     private val names = RecordingNames(screen)
     private lateinit var toolbar: MaterialToolbar
     private val overviewListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
@@ -47,6 +46,8 @@ internal class RecordingReaderDetails(
     private var runTime: Long? = null
     private var playableClips: List<SessionClip> = emptyList()
     private var fullTranscript = false
+    // A library play tap belongs only to this visit, never a recreation or sync refresh.
+    private var playOnOpen = state == null && screen.intent.action == PLAY_ON_OPEN
 
     fun showingTranscript(expanded: Boolean) {
         fullTranscript = expanded
@@ -92,7 +93,10 @@ internal class RecordingReaderDetails(
         refresh()
     }
 
-    fun stop() = names.overviews.unregisterOnSharedPreferenceChangeListener(overviewListener)
+    fun stop() {
+        playOnOpen = false
+        names.overviews.unregisterOnSharedPreferenceChangeListener(overviewListener)
+    }
 
     private fun refresh() {
         val saved = names.overview(directory, watchRun)
@@ -144,6 +148,12 @@ internal class RecordingReaderDetails(
             restored = null
         }
         playlist = audio
+        if (playOnOpen) {
+            playOnOpen = false
+            val first = audio.tracks.firstOrNull()
+            if (first == null) message(screen.getString(R.string.audio_integrity_error))
+            else transport.playFrom(first.file, 0)
+        }
         val intent = screen.intent
         intent.getStringExtra("alignedFile")?.let { name ->
             val match = clips.firstOrNull { !it.hashMismatch && it.file.name == name && it.hash == intent.getStringExtra("alignedHash") }

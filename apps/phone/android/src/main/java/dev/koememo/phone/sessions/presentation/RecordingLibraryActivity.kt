@@ -185,6 +185,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         if (dir == null) {
             toolbar.setContentInsetsRelative(toolbar.dp(16), toolbar.dp(4))
             toolbar.titleMarginStart = 0
+            toolbar.setTitleTextAppearance(this, MaterialR.style.TextAppearance_Material3_HeadlineSmall)
         }
         layout.addView(toolbar)
         if (dir != null) {
@@ -207,6 +208,19 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             capture.addView(actions)
             recordAction = MaterialButton(this).apply {
                 fontFeatureSettings = "tnum"
+                val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
+                backgroundTintList = ColorStateList(states,
+                    intArrayOf(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHighest),
+                        MaterialColors.getColor(this, MaterialR.attr.colorTertiary))
+                )
+                val content = ColorStateList(states, intArrayOf(
+                    MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant),
+                    MaterialColors.getColor(this, MaterialR.attr.colorOnTertiary)
+                ))
+                setTextColor(content)
+                iconTint = content
+                stateListAnimator = null
+                elevation = 0f
                 minimumHeight = dp(48)
                 cornerRadius = dp(24)
                 insetTop = 0
@@ -217,7 +231,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             actions.addView(recordAction)
             inputAction = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_record_inputs)
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                val ripple = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                setBackgroundResource(ripple.resourceId)
                 imageTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
                 setOnClickListener { chooseRecordingInputs(inputs, ::renderCapture) }
             }
@@ -273,24 +289,14 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             setQuery(state?.getString("query").orEmpty(), false)
         }
         if (dir == null) {
-            lateinit var filters: RadioGroup
-            var searching = false
-            fun updateSources() {
-                filters.visibility = if (searching || source != SessionSource.ALL) View.VISIBLE else View.GONE
-            }
-            filters = sourceFilters(source) { selected ->
+            val filters = sourceFilters(source) { selected ->
                 source = selected
-                updateSources()
                 if (::list.isInitialized) filter(reset = true)
             }
             searchAction = librarySearchAction(toolbar, search, syncAction,
-                state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty()) { expanded ->
-                searching = expanded
-                updateSources()
-            }
-            updateSources()
+                state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty())
             layout.addView(filters, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(filters.dp(16), filters.dp(4), filters.dp(16), filters.dp(4))
+                setMargins(filters.dp(12), filters.dp(4), filters.dp(12), filters.dp(4))
             })
             clearFilters = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 setText(R.string.clear_recording_filters)
@@ -764,9 +770,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             if (directory == null) {
                 val row = convertView as? SessionListRow ?: SessionListRow(this@RecordingLibraryActivity)
                 val next = shown.getOrNull(position + 1)
-                row.bind(item, dates.heading(item, shown.getOrNull(position - 1)), next == null || next.archiveDay != item.archiveDay, dates.time) {
+                row.bind(item, dates.heading(item, shown.getOrNull(position - 1)),
+                    next == null || next.archiveDay != item.archiveDay, dates.time) { play ->
                     search.clearFocus()
-                    enterSession(item.file, item)
+                    enterSession(item.file, item, play)
                 }
                 return row
             }
@@ -798,9 +805,11 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             player.play(file)
         } else playVerified(file, 0, span, hash)
     }
-    private fun enterSession(session: File, row: BrowserRow? = null) {
+    private fun enterSession(session: File, row: BrowserRow? = null, play: Boolean = false) {
         returningFromSession = true
-        startActivity(recordingReaderIntent(session).putExtra("watchRun", row?.runId))
+        startActivity(recordingReaderIntent(session).putExtra("watchRun", row?.runId).apply {
+            if (play) action = PLAY_ON_OPEN
+        })
     }
 
     private fun openTranscript(target: File) {

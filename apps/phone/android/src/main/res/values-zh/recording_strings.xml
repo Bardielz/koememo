@@ -111,7 +111,7 @@
     <string name="watch_archive">手表录音归档</string>
     <string name="archive_origin_no_text">所选录音暂时没有可定位的文字稿。</string>
     <string name="watch_run_available">可回听已到部分 · %1$d/%2$d 段</string>
-    <string name="watch_run_ready">已收齐 · 可完整回听</string>
+    <string name="watch_run_ready">已收齐</string>
     <string name="sync_wait_catalog">正在等待手表发送录音清单</string>
     <string name="sync_read_timeline">正在整理录音日期</string>
     <string name="sync_all_dates">手表同步（所有日期） · %1$s</string>

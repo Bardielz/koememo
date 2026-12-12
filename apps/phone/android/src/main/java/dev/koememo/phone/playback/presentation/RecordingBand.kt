@@ -22,9 +22,9 @@ internal const val RECORDING_BAND_INSET_DP = 6
 
 /** A static, repeating print. Scrubbing and playback only move the controls above it. */
 internal fun View.recordingBand(words: List<String>): LayerDrawable {
-    val base = MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainer)
+    val base = MaterialColors.getColor(this, MaterialR.attr.colorPrimaryContainer)
     val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = MaterialColors.layer(base, MaterialColors.getColor(this@recordingBand, MaterialR.attr.colorOnSurface), 0.12f)
+        color = MaterialColors.layer(base, MaterialColors.getColor(this@recordingBand, MaterialR.attr.colorOnPrimaryContainer), 0.10f)
         textSize = dp(11).toFloat()
     }
     val terms = words.map { TextUtils.ellipsize(it, ink, dp(116).toFloat(), TextUtils.TruncateAt.END).toString() }

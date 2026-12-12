@@ -8,4 +8,6 @@
     <string name="overview_generating">正在生成标题和摘要…</string>
     <string name="overview_from_transcript">Gemma · 根据已存文字</string>
     <string name="overview_from_excerpts">Gemma · 根据文字摘录</string>
+    <string name="overview_expand">展开摘要</string>
+    <string name="overview_collapse">收起摘要</string>
 </resources>

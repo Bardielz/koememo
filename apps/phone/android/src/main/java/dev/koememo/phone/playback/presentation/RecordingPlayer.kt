@@ -122,7 +122,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         val accent = ColorStateList.valueOf(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
         seek.progressTintList = accent
         seek.thumbTintList = accent
-        seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
+        seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutline))
         if (largeText) addView(seekWindow, LayoutParams(-1, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -232,6 +232,8 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         for (view in listOf(backward, forward, endTime)) view.visibility = if (isCollapsed) GONE else VISIBLE
         leading.layoutParams = if (isCollapsed) LayoutParams(-2, -2) else LayoutParams(0, -2, 1f)
         trailing.layoutParams = if (isCollapsed) iconSize() else LayoutParams(0, -2, 1f)
+        val buttonSize = if (showBand && !isCollapsed) dp(56) else dp(48)
+        if (toggle.layoutParams.width != buttonSize) toggle.layoutParams = LayoutParams(buttonSize, buttonSize)
         fold.visibility = if (collapsible) VISIBLE else GONE
         fold.rotation = if (isCollapsed) 0f else 180f
         fold.contentDescription = context.getString(if (isCollapsed) R.string.expand_player else R.string.collapse_player)
@@ -250,7 +252,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             setColor(MaterialColors.getColor(this@RecordingPlayer, MaterialR.attr.colorSurfaceContainerHigh))
         } else if (expandedBand) band ?: recordingBand(artworkWords).also { band = it } else null
         val inset = when { isCollapsed -> 0; expandedBand -> dp(16); else -> dp(8) }
-        val rim = if (expandedBand) dp(RECORDING_BAND_INSET_DP) else 0
+        val rim = if (expandedBand) dp(RECORDING_BAND_INSET_DP + 4) else 0
         setPaddingRelative(inset, rim, inset, rim)
     }
 

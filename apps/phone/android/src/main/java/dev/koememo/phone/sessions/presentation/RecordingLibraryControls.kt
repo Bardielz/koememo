@@ -29,7 +29,6 @@ import dev.koememo.phone.presentation.dp
 
 internal fun AppCompatActivity.librarySearchAction(
     toolbar: MaterialToolbar, search: SearchView, sync: MenuItem, restoreExpanded: Boolean,
-    onExpansionChanged: (Boolean) -> Unit,
 ): MenuItem {
     val container = FrameLayout(this).apply { addView(search) }
     val action = toolbar.menu.add(0, View.generateViewId(), 0, R.string.find_session).apply {
@@ -45,7 +44,6 @@ internal fun AppCompatActivity.librarySearchAction(
     action.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
         override fun onMenuItemActionExpand(item: MenuItem): Boolean {
             back.isEnabled = true
-            onExpansionChanged(true)
             sync.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
             if (!restoring) search.post {
                 if (item.isActionViewExpanded && search.requestFocus()) {
@@ -56,7 +54,6 @@ internal fun AppCompatActivity.librarySearchAction(
         }
         override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
             back.isEnabled = false
-            onExpansionChanged(false)
             sync.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             search.clearFocus()
             search.setQuery("", false)
@@ -70,8 +67,8 @@ internal fun AppCompatActivity.librarySearchAction(
 
 internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSource) -> Unit) = RadioGroup(this).apply {
     orientation = RadioGroup.HORIZONTAL
-    background = roundedSurface(MaterialR.attr.colorSurfaceContainer, 16)
-    setPadding(dp(4), dp(4), dp(4), dp(4))
+    background = roundedSurface(MaterialR.attr.colorSurfaceContainerHigh, 18)
+    setPadding(dp(3), 0, dp(3), 0)
     for (option in SessionSource.entries) {
         val segment = RadioButton(context).apply {
             id = View.generateViewId()
@@ -80,11 +77,17 @@ internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSour
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
             setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelLarge)
-            setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+            val checked = intArrayOf(android.R.attr.state_checked)
+            setTextColor(ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(
+                MaterialColors.getColor(this, MaterialR.attr.colorOnPrimary),
+                MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
+            )))
             setText(option.label)
-            val selectedSurface = roundedSurface(MaterialR.attr.colorSurfaceContainerLowest, 12)
+            val selectedSurface = android.graphics.drawable.InsetDrawable(
+                roundedSurface(androidx.appcompat.R.attr.colorPrimary, 15), 0, dp(3), 0, dp(3)
+            )
             val shape = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_checked), selectedSurface)
+                addState(checked, selectedSurface)
                 addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })
             }
             val ripple = MaterialColors.getColor(this, android.R.attr.colorControlHighlight)
