@@ -2,7 +2,7 @@
 
 Android 11 及以上的 ARM64 应用可将麦克风或文件解码出的 PCM 送给 Qwen3-ASR 或 Fun-ASR-Nano，在录制期间接收可修订的字幕。AAR 包含可独立运行的 CPU 后端和第三方运行库许可。模型权重由使用方提供。KoeMemo 手机端另通过设备适配器提供可用的 GPU / NPU 后端。
 
-源码与原生构建位于 [FieldSignalKit](https://github.com/Bardielz/FieldSignalKit/tree/158390b)。按需接入时，可单独引用 `:speech:processing`、`:android:pcm-frontend` 或 `:android:streaming-asr`。本目录保留旧命令，转发至 `:android:streaming-bundle`。独立 AAR 与模块化依赖只能选一种，避免重复类。
+源码与原生构建位于 [FieldSignalKit](https://github.com/Bardielz/FieldSignalKit/tree/4be944b)。按需接入时，可单独引用 `:speech:processing`、`:android:pcm-frontend` 或 `:android:streaming-asr`。本目录保留旧命令，转发至 `:android:streaming-bundle`。独立 AAR 与模块化依赖只能选一种，避免重复类。
 
 ## 接入
 
