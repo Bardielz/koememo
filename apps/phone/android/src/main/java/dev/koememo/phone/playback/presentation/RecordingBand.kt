@@ -102,21 +102,18 @@ private class BandPrint(view: View, words: BandText) : ShapeDrawable.ShaderFacto
             var index = 0
             fun printRun(left: Float, right: Float) {
                 var x = left
-                var skipped = 0
-                while (x < right && skipped < terms.size) {
+                // Try each word at most once on this side. A single short word
+                // must not fill every gap left by a longer phrase.
+                val limit = index + terms.size
+                while (x < right && index < limit) {
                     val term = terms[index++ % terms.size]
                     val width = pen.measureText(term)
-                    if (width <= 0f || x + width > right) {
-                        skipped++
-                        continue
-                    }
+                    if (width <= 0f || x + width > right) continue
                     canvas.save()
                     canvas.rotate(-6f, x + width / 2, y)
                     canvas.drawText(term, x, y - (pen.ascent() + pen.descent()) / 2, pen)
                     canvas.restore()
                     x += width + row.gap
-                    skipped = 0
-                    if (terms.size == 1) break
                 }
             }
             val indent = when {
