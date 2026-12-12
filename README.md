@@ -215,6 +215,8 @@ docs/                       # 设计、验证方案和变更记录
 
 手机源码按业务和层次组织。例如 `sessions/domain` 定义录音时长与缺口，`sessions/infrastructure` 读取手机文件，`sessions/presentation` 展示录音库。[源码分层](docs/architecture.md#源码分层) · [各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
 
+架构提案：[FieldSignalKit 原子能力与迁移顺序](docs/media-foundation.md) · [录音与转写关键问题解决方案](docs/media-reliability.md)。提案中的新模块尚未迁移。
+
 ## 验证状态与限制
 
 重构前的 0.1.4 已完成构建、Lint、14 项 Kotlin 单元测试及 8 项 Python 测试。Galaxy Watch5（Wear OS 6 / One UI 8 Watch）上，使用合成正弦波验证了 AAC 与 Opus 共 12 组采样率/码率配置，包含一秒切段和解码；24 个 Opus 片段通过结构及 CRC 检查。测试工具为 `tools/probes/CodecProbe.java`，不打开麦克风。
