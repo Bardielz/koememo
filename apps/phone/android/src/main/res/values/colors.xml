@@ -30,7 +30,7 @@
     <color name="koe_inverse_primary">#A4BBD4</color>
     <color name="koe_sync_retry">#815838</color>
     <color name="koe_band_center">#F4F5F6</color>
-    <color name="koe_band_ink">#222B3139</color>
+    <color name="koe_band_ink">#0D000000</color>
     <array name="transcript_speaker_tints">
         <item>#E8EFF6</item>
         <item>#F6E9E5</item>

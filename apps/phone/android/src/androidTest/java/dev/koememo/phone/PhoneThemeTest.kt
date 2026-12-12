@@ -47,6 +47,15 @@ class PhoneThemeTest {
             contrast(primary, color(MaterialR.attr.colorPrimaryContainer))
             contrast(color(MaterialR.attr.colorOnSecondaryContainer), color(MaterialR.attr.colorSecondaryContainer))
             val band = context.getColor(R.color.koe_band_center)
+            val print = context.getColor(R.color.koe_band_ink)
+            val opacity = android.graphics.Color.alpha(print) / 255f
+            if (night == Configuration.UI_MODE_NIGHT_YES) {
+                assertTrue(opacity in 0.04f..0.08f)
+                assertEquals(android.graphics.Color.WHITE, ColorUtils.setAlphaComponent(print, 255))
+            } else {
+                assertTrue(opacity in 0.03f..0.06f)
+                assertEquals(android.graphics.Color.BLACK, ColorUtils.setAlphaComponent(print, 255))
+            }
             contrast(ink, band)
             contrast(secondary, band)
             contrast(primary, band, 3.0)

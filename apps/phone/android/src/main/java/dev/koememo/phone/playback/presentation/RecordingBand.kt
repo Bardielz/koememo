@@ -3,8 +3,11 @@ package dev.koememo.phone.playback.presentation
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Typeface
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
@@ -21,10 +24,10 @@ internal const val RECORDING_BAND_INSET_DP = 6
 internal data class BandText(val keywords: List<String>, val translations: List<String> = emptyList())
 
 // Sizes are in logical artwork coordinates, independent of the system text scale.
-private enum class PrintRow(val fromBottom: Float, val size: Float, val gap: Float, val face: Typeface) {
-    KEYWORD(58f, 13f, 20f, Typeface.create("sans-serif-medium", Typeface.NORMAL)),
-    TRANSLATION(33f, 12f, 16f, Typeface.create("serif", Typeface.ITALIC)),
-    CAPTION(10f, 10f, 18f, Typeface.SANS_SERIF),
+private enum class PrintRow(val fromBottom: Float, val size: Float, val gap: Float, val indent: Float) {
+    KEYWORD(56f, 13f, 18f, 10f),
+    TRANSLATION(34f, 11f, 16f, 25f),
+    CAPTION(12f, 11f, 18f, 14f),
 }
 
 /** Render the print at the size of the inset, independent of the transport's playhead. */
@@ -79,16 +82,20 @@ private class BandPrint(view: View, words: BandText) : ShapeDrawable.ShaderFacto
     }
 
     private fun drawPrint(canvas: Canvas, w: Float, h: Float) {
-        canvas.drawColor(paper)
-        if (keywords.isEmpty()) return
-        val pen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { color = ink }
+        if (keywords.isEmpty() || h <= 56f) {
+            canvas.drawColor(paper)
+            return
+        }
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            color = ink
+            typeface = Typeface.SANS_SERIF
+            letterSpacing = 0.08f
+        }
         val center = w / 2
         for (row in PrintRow.entries) {
             val y = h - row.fromBottom
             if (y < 42f || (stackedClock && row == PrintRow.KEYWORD)) continue
-            pen.typeface = row.face
             pen.textSize = row.size
-            pen.letterSpacing = if (row == PrintRow.CAPTION) 0.08f else 0.02f
             val terms = when (row) {
                 PrintRow.KEYWORD -> keywords
                 PrintRow.TRANSLATION -> translations.ifEmpty { keywords.drop(1) + keywords.first() }
@@ -108,22 +115,30 @@ private class BandPrint(view: View, words: BandText) : ShapeDrawable.ShaderFacto
                 while (x < right && index < limit) {
                     val term = terms[index++ % terms.size]
                     val width = pen.measureText(term)
-                    if (width <= 0f || x + width > right) continue
+                    // Bound the vertical extent of the tilted word within its row.
+                    if (width <= 0f || width > 88f || x + width > right) continue
                     canvas.save()
-                    canvas.rotate(-6f, x + width / 2, y)
+                    canvas.rotate(-15f, x + width / 2, y)
                     canvas.drawText(term, x, y - (pen.ascent() + pen.descent()) / 2, pen)
                     canvas.restore()
                     x += width + row.gap
                 }
             }
-            val indent = when {
-                middle && rtl -> edge
-                middle -> 22f
-                row == PrintRow.CAPTION -> 17f
-                else -> 12f
-            }
-            printRun(indent, center - clearance)
-            printRun(center + clearance, w - if (rtl) 12f else edge)
+            printRun(if (middle && rtl) edge else row.indent, center - clearance)
+            printRun(center + clearance + (row.indent - 10f) / 2, w - if (rtl) 12f else edge)
         }
+        // Apply both masks to the ink once, before adding the opaque paper.
+        // Neither the controls nor the actual transcript are part of this bitmap.
+        val mask = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+        val alpha = intArrayOf(0, -1, -1, 0)
+        val side = minOf(34f / w, 0.25f)
+        mask.shader = LinearGradient(0f, 0f, w, 0f, alpha,
+            floatArrayOf(0f, side, 1f - side, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, mask)
+        val top = maxOf(40f, h - if (stackedClock) 50f else 72f)
+        mask.shader = LinearGradient(0f, top, 0f, h, alpha,
+            floatArrayOf(0f, 0.24f, 0.75f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, mask)
+        canvas.drawColor(paper, PorterDuff.Mode.DST_OVER)
     }
 }
