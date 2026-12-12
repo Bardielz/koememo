@@ -555,9 +555,20 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         if (stopWatch) return
         val item = inputs.microphone(inputs.local())
         val node = inputs.watch
+        if (item == null && inputs.headsetSelected) {
+            message(getString(R.string.record_missing))
+            if (node == null) {
+                chooseRecordingInputs(inputs, ::renderCapture)
+                return
+            }
+        }
         if (item == null && node == null) { message(getString(R.string.record_no_mics)); return }
         val start = Bundle().apply {
-            if (item != null) { putInt("input", item.id); putBoolean("communication", item.communication) }
+            if (item != null) {
+                putInt("input", item.id)
+                putBoolean("communication", item.communication)
+                putString("headset", item.headset)
+            }
             putString("node", node)
         }
         if (item != null && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {

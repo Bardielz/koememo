@@ -67,7 +67,8 @@ abstract class PhoneCaptureService : Service() {
             return START_NOT_STICKY
         }
         val input = PhoneMicrophone.available(this).firstOrNull {
-            it.id == intent.getIntExtra("input", -1) && it.communication == intent.getBooleanExtra("communication", false)
+            it.id == intent.getIntExtra("input", -1) && it.communication == intent.getBooleanExtra("communication", false) &&
+                it.headset == intent.getStringExtra("headset")
         }
         if (input == null) {
             prefs.edit().putString("state", "missing").apply()
@@ -82,7 +83,8 @@ abstract class PhoneCaptureService : Service() {
         firstFrameElapsed = 0L
         running = true
         LiveTranscription.display.value = LiveCaption()
-        prefs.edit().putBoolean("active", true).putString("state", "recording").putString("headset", input.headset)
+        prefs.edit().putBoolean("active", true).putString("state", "preparing").putString("headset", input.headset)
+            .remove("first_frame_elapsed")
             .remove("status").remove(PLAYABLE_SESSION).apply()
         Thread({
             var captions: LiveTranscription? = null
@@ -153,7 +155,7 @@ abstract class PhoneCaptureService : Service() {
                     firstFrameElapsed = SystemClock.elapsedRealtime()
                     main.post {
                         if (!stopping) {
-                            prefs.edit().putLong("first_frame_elapsed", firstFrameElapsed).apply()
+                            prefs.edit().putString("state", "recording").putLong("first_frame_elapsed", firstFrameElapsed).apply()
                             notice?.started(dir, firstAudio)
                         }
                     }
