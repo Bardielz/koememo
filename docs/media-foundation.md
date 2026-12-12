@@ -6,13 +6,27 @@
 
 下文保留最初设计和迁移顺序。当前实现见[现有架构](architecture.md)和[流式 ASR SDK](../packages/android/streaming-asr/README.md)。故障复现和整改计划见[关键问题解决方案](media-reliability.md)。
 
+## 上层业务能看到什么
+
+业务只提交操作、输入范围、模型版本和服务要求，接收进度、结果与可恢复的失败。录音轮次、原音定位、文字修订属于应用。操作系统、ABI、动态库、芯片、加速器和子进程归平台适配器。实验设置可指定候选实现，执行回执供诊断读取，业务无需据此选择分支。
+
+| 层次 | 负责 | 接入其他平台时 |
+| --- | --- | --- |
+| 产品和用例 | 定义要处理的原音与产出，管理用户修改和授权 | 各应用按需组合原子能力 |
+| 可移植模块 | PCM 和时间换算、推理请求与回执、资源预算、任务覆盖判断、证据分块 | 共享 Kotlin commonMain 代码 |
+| 平台适配器 | 录音权限、设备选择、进程生命周期、文件、持久调度与遥测 | 提供本平台 IO、时钟与模型执行实现 |
+| 装配入口 | 枚举实现、校验支持范围、提供回退顺序 | 在启动处装配。单个模型失败不影响其余能力 |
+
+[独立构建](https://github.com/Bardielz/FieldSignalKit/tree/c6b6a78/portable)可脱离 Android SDK。Windows x64、macOS arm64/x64、iOS arm64 和模拟器目标产出 Kotlin 库。Android 通过 JVM 接入。当前已验证共享模块编译，原生录音、模型运行、Swift 封装和 Windows 应用仍需各自适配。视频画面处理尚未实现。
+
 ## 已接入的模块
 
-[本轮基座](https://github.com/Bardielz/FieldSignalKit/tree/4be944b)保留原 Kotlin 包名和独立 AAR 入口。应用直接依赖所需模块。下表描述实际边界，后文目标目录用于跟踪剩余迁移。
+[本轮基座](https://github.com/Bardielz/FieldSignalKit/tree/c6b6a78)保留原 Kotlin 包名和独立 AAR 入口。应用直接依赖所需模块。下表描述实际边界，后文目标目录用于跟踪剩余迁移。
 
 | 输入和输出 | 模块 | 调用方责任 |
 | --- | --- | --- |
-| PCM → 声道、能量、增强结果或带帧位置的队列 | `:media:audio-core` | 决定处理分支、容量和丢帧策略 |
+| 推理请求 → 资源准入、候选选择、任务覆盖与执行回执 | `:inference:runtime` | 装配候选并驱动实际任务，串行保护预算，持久化用户意图 |
+| PCM → 声道、能量、增强结果或带帧位置的队列 | `:media:signal`、`:media:audio-core` | 决定处理分支、容量和丢帧策略 |
 | AAC / Opus → 可信前缀或新文件 | `:media:audio-core`、`:media:segments` | 命名、恢复授权、发布和日志在 KoeMemo |
 | 麦克风 → PCM | `:android:audio-input` | 权限、服务和蓝牙路由切换 |
 | 文件描述符 → 轨道与带 PTS 的 PCM，PCM → 编码包 | `:android:media-io` | 选择音轨，管理描述符与编码器生命周期 |
@@ -20,7 +34,7 @@
 | 声纹向量 → 匿名标签和聚类中心 | `:speech:clustering` | 分配应用内人物编号、命名与存储 |
 | 独立 PCM 重采样、CPU 推理、可选原生扩展 | `:android:pcm-frontend`、`:android:streaming-asr`、`:android:asr-extensions` | 选择模型和设备，提供权重，记录实际使用的后端 |
 
-当前加速、文本工作进程和 Fun VAD 共享扩展包。CPU AAR 排除这些库，构建时仍共用部分上游依赖。音轨读取覆盖容器中的音频，视频画面处理、通用推理调度和统一设备功耗回执尚未迁移。
+当前加速、文本工作进程和 Fun VAD 共享扩展包。CPU AAR 排除这些库，构建时仍共用部分上游依赖。音轨读取覆盖容器中的音频，独立硬件能耗仍需厂商支持。运行回执只记录加载时可验证的分配信息。
 
 ## 1. 能力怎样拆
 
@@ -60,8 +74,8 @@
 | 已有实现 | 真实依赖 | 建议处置 |
 | --- | --- | --- |
 | [现有组合构建](../apps/watch/wearos/settings.gradle)和 [FieldSignalKit 模块](https://github.com/Bardielz/FieldSignalKit/blob/a738681/settings.gradle) | 共享录音领域与用例、Android 采集、音频协议、遥测和两种对等传输模块。采集模块对外暴露录音用例 | 保留现有消费者。把可独立读 PCM 的输入端下移，原录音模块调用它。输入法无需携带归档协议 |
-| [流式 SDK 构建](../packages/android/streaming-asr/build.gradle)、[原生构建脚本](https://github.com/Bardielz/FieldSignalKit/tree/4be944b/engines/build_android.py)、[手机构建](../apps/phone/android/build.gradle) | SDK 读取手机 C++ 源码；手机又直接从 SDK 构建目录取额外 JNI 库。现有 CPU AAR 可独立使用，源码构建仍依赖两个目录 | 先把纯 Kotlin 流协议与分句逻辑分离，再归拢原生源码、补丁、许可与构建脚本。CPU、加速器和文本推理分别出产物 |
-| [手机输入路由](../apps/phone/android/src/main/java/dev/koememo/phone/recording/infrastructure/PhoneMicrophone.kt)、[手表 Opus](https://github.com/Bardielz/FieldSignalKit/tree/4be944b/media/segments/src/main/kotlin/OpusSegmentWriter.kt) | 系统路由、编码器与 App 文案、文件回调相邻 | 路由协商和编码器移入 Android 适配层。授权、路由替换确认、保存位置和事件日志归宿主 |
+| [流式 SDK 构建](../packages/android/streaming-asr/build.gradle)、[原生构建脚本](https://github.com/Bardielz/FieldSignalKit/tree/c6b6a78/engines/build_android.py)、[手机构建](../apps/phone/android/build.gradle) | SDK 读取手机 C++ 源码；手机又直接从 SDK 构建目录取额外 JNI 库。现有 CPU AAR 可独立使用，源码构建仍依赖两个目录 | 先把纯 Kotlin 流协议与分句逻辑分离，再归拢原生源码、补丁、许可与构建脚本。CPU、加速器和文本推理分别出产物 |
+| [手机输入路由](../apps/phone/android/src/main/java/dev/koememo/phone/recording/infrastructure/PhoneMicrophone.kt)、[手表 Opus](https://github.com/Bardielz/FieldSignalKit/tree/c6b6a78/media/segments/src/main/kotlin/OpusSegmentWriter.kt) | 系统路由、编码器与 App 文案、文件回调相邻 | 路由协商和编码器移入 Android 适配层。授权、路由替换确认、保存位置和事件日志归宿主 |
 | [手机解码](../apps/phone/android/src/main/java/dev/koememo/phone/playback/infrastructure/RecordingDecoder.kt)、[离线续传](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/offline/FileTranscriptionStream.kt) | 当前面向已校验的 KoeMemo 文件，默认选择轨道 0，含裸 AAC / Opus 特例和 16 kHz 断点 | 分出容器探测、轨道选择、解码和模型前处理。保留同一文件描述符校验与读取，裸流时间推算不能用于视频容器 |
 | [实时字幕](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/application/LiveCaptionSession.kt)、[转写作业](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/offline/OfflineTranscriptionJob.kt) | 队列、草稿、字幕日志、录音范围和系统调度分别散落在应用中 | 提取有界队列、时间换算、推理和事件。保存、重试、任务优先级、编辑、通知由 App 决定 |
 | [发言人引擎](../apps/phone/android/src/main/java/dev/koememo/phone/speakers/application/SpeakerEngine.kt)、[高通适配](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/qualcomm/SnapdragonInference.kt) | 聚类、命名、硬件环境与模型部署有不同生命周期 | 提取语音区间、匿名聚类与后端探测。姓名、跨录音关联、是否保存声纹由宿主明确决定 |
