@@ -396,6 +396,7 @@ abstract class RecordingSyncService : JobService() {
             Log.i("KoeMemoSync", "session=$session receipts=$withReceipts first=${entries.firstOrNull()?.item?.name}")
             var lastRequest = android.os.SystemClock.elapsedRealtime()
             var reused = 0
+            val verifier = Sha256Reader()
             catalogSize = count
             entries.forEachIndexed { position, entry ->
                 completedEntries = position
@@ -405,14 +406,14 @@ abstract class RecordingSyncService : JobService() {
                 segment = item.name
                 bytes = 0
                 val target = entry.target
-                val dir = requireNotNull(target.parentFile)
-                check(dir.isDirectory || dir.mkdirs())
-                val done = entry.verified()
+                val done = entry.verified(verifier)
                 // A size-offset request also keeps the peer alive during a long local audit.
                 if (done && entry.acknowledged && android.os.SystemClock.elapsedRealtime() - lastRequest < 30_000L) {
                     reused++
                     return@forEachIndexed
                 }
+                val dir = requireNotNull(target.parentFile)
+                check(dir.isDirectory || dir.mkdirs())
                 val part = entry.part
                 if (part.length() > item.size) check(part.delete())
                 val offset = if (done) item.size else part.length()
@@ -441,7 +442,7 @@ abstract class RecordingSyncService : JobService() {
                         it.fd.sync()
                     }
                     enter("verify_hash")
-                    if (part.sha256() != item.hash) { check(part.delete()); error("校验失败，请重试") }
+                    if (part.inputStream().use(verifier::read) != item.hash) { check(part.delete()); error("校验失败，请重试") }
                     android.system.Os.rename(part.path,target.path)
                     dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue.published(
                         this, directory = requireNotNull(target.parentFile))
