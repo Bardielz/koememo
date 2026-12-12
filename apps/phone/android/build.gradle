@@ -11,13 +11,15 @@ android {
 }
 dependencies {
     implementation 'io.github.bardielz.fieldsignalkit:capture'
+    implementation project(':recording-recovery')
+    implementation 'io.github.bardielz.fieldsignalkit:media-io'
     implementation 'io.github.bardielz.fieldsignalkit:audio'
     implementation 'io.github.bardielz.fieldsignalkit:telemetry'
     implementation 'androidx.work:work-runtime:2.10.1'
     implementation 'androidx.media3:media3-exoplayer:1.5.1'
     implementation 'org.apache.commons:commons-compress:1.28.0'
     implementation 'com.google.android.material:material:1.14.0'
-    implementation 'org.apache.commons:commons-math3:3.6.1'
+    implementation 'io.github.bardielz.fieldsignalkit:clustering'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     testImplementation 'junit:junit:4.13.2'
@@ -28,14 +30,6 @@ dependencies { implementation project(':transfer:contract'); implementation 'io.
 
 dependencies { implementation 'com.k2fsa:sherpa-onnx:1.12.20@aar' }
 
-dependencies { implementation project(':streaming-asr') }
-def sdk = project(':streaming-asr')
-def extraJni = tasks.register('preparePhoneJni', Sync) {
-    dependsOn(':streaming-asr:buildPhoneAsr')
-    from(sdk.layout.buildDirectory.dir('generated/asr/jni')) { exclude '**/libkoe_asr_cpu.so', '**/libkoe_portable_*.so' }
-    into(layout.buildDirectory.dir('generated/phone-jni'))
-}
-android.sourceSets.main.jniLibs.srcDir(extraJni.map { it.destinationDir })
+dependencies { implementation 'io.github.bardielz.fieldsignalkit:asr-extensions' }
 android.packaging.jniLibs.useLegacyPackaging = true
 android.packaging.jniLibs.keepDebugSymbols += '**/libggml-htp-*.so'
-tasks.named('preBuild').configure { dependsOn(extraJni) }

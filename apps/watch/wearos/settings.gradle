@@ -24,3 +24,6 @@ include ':vendor:samsung-performance'
 
 include ':streaming-asr'
 project(':streaming-asr').projectDir = file('../../../packages/android/streaming-asr')
+
+include ':recording-recovery'
+project(':recording-recovery').projectDir = file('../../../packages/recording-recovery')

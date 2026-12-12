@@ -4,7 +4,7 @@ import dev.koememo.phone.speakers.domain.SpeakerProfiles
 import dev.koememo.phone.speakers.domain.SpeakerTurn
 import dev.koememo.phone.speakers.infrastructure.SpeakerMethod
 import dev.koememo.phone.speakers.infrastructure.SpeakerStore
-import dev.koememo.phone.speakers.infrastructure.funSpeakerClusters
+import io.github.bardielz.fieldsignalkit.speech.funSpeakerClusters
 import dev.koememo.phone.speakers.infrastructure.longestSolo
 import org.json.JSONObject
 import org.junit.Assert.*

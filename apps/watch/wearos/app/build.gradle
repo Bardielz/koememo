@@ -9,6 +9,7 @@ android {
 }
 dependencies {
     implementation 'io.github.bardielz.fieldsignalkit:capture'
+    implementation project(':recording-recovery')
     implementation 'io.github.bardielz.fieldsignalkit:audio'
     implementation 'io.github.bardielz.fieldsignalkit:telemetry'
 }
