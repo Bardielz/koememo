@@ -16,7 +16,9 @@ dependencies {
     implementation 'io.github.bardielz.fieldsignalkit:audio'
     implementation 'io.github.bardielz.fieldsignalkit:telemetry'
     implementation 'androidx.work:work-runtime:2.10.1'
-    implementation 'androidx.media3:media3-exoplayer:1.5.1'
+    implementation 'com.google.guava:guava:33.2.1-android'
+    implementation 'io.github.bardielz.fieldsignalkit:media-playback'
+    implementation 'io.github.bardielz.fieldsignalkit:audio-routing'
     implementation 'org.apache.commons:commons-compress:1.28.0'
     implementation 'com.google.android.material:material:1.14.0'
     implementation 'io.github.bardielz.fieldsignalkit:clustering'
@@ -28,9 +30,10 @@ dependencies {
 
 dependencies { implementation project(':transfer:contract'); implementation 'io.github.bardielz.fieldsignalkit:wear-peer' }
 
-dependencies { implementation 'com.k2fsa:sherpa-onnx:1.12.20@aar' }
+dependencies { implementation 'io.github.bardielz.fieldsignalkit:sherpa-speech' }
 
 dependencies { implementation 'io.github.bardielz.fieldsignalkit:asr-extensions' }
 android.packaging.jniLibs.useLegacyPackaging = true
 android.packaging.jniLibs.keepDebugSymbols += '**/libggml-htp-*.so'
 dependencies { implementation 'io.github.bardielz.fieldsignalkit:runtime' }
+dependencies { implementation 'io.github.bardielz.fieldsignalkit:inference-android' }

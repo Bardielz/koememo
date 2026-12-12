@@ -1,31 +1,22 @@
 package dev.koememo.phone.transcription.infrastructure.lab
 
+import io.github.bardielz.fieldsignalkit.android.inference.AndroidTextEngine
+import io.github.bardielz.fieldsignalkit.android.inference.TextProcessor
 import dev.koememo.phone.transcription.infrastructure.InferenceMetrics
-import dev.koememo.phone.transcription.infrastructure.offline.verifyForLoad
+import io.github.bardielz.fieldsignalkit.android.inference.verifyForLoad
 import dev.koememo.phone.transcription.infrastructure.offline.modelReady
-import dev.koememo.phone.transcription.infrastructure.withPortableFallback
 import io.github.bardielz.fieldsignalkit.runtime.Workload
 import io.github.bardielz.fieldsignalkit.runtime.InferenceEngine
 import io.github.bardielz.fieldsignalkit.runtime.InferenceRequest
-import io.github.bardielz.fieldsignalkit.runtime.Placement
-import io.github.bardielz.fieldsignalkit.runtime.ExecutionReceipt
-import android.os.SystemClock
 import android.content.Context
 import android.net.Uri
-import android.util.Log
-import dev.koememo.phone.R
-import dev.koememo.phone.bootstrap.PhoneInference
-import dev.koememo.phone.transcription.infrastructure.InferenceCapability
-import dev.koememo.phone.transcription.infrastructure.InferenceUnavailable
+import io.github.bardielz.fieldsignalkit.android.inference.AndroidInference
 import dev.koememo.phone.transcription.domain.TranscriptLine
 import dev.koememo.phone.transcription.domain.sourceTime
 import dev.koememo.phone.transcription.infrastructure.offline.hex
 import dev.koememo.phone.transcription.infrastructure.offline.importModel
 import java.io.Closeable
-import java.io.DataInputStream
-import java.io.DataOutputStream
 import java.io.File
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -51,67 +42,24 @@ internal enum class TranscriptModel(val title: String, val filename: String, val
     }
 }
 
-internal enum class TranscriptBackend(val label: String) {
-    CPU("CPU"), HTP("NPU");
-    fun capability(model: TranscriptModel) = when (this) {
-        CPU -> if (model.embedding) InferenceCapability.EMBEDDINGS_CPU else InferenceCapability.NOTES_CPU
-        HTP -> if (model.embedding) InferenceCapability.EMBEDDINGS_NPU else InferenceCapability.NOTES_NPU
-    }
-}
+internal typealias TranscriptBackend = TextProcessor
 
-// The child only reads local files. Closing it also interrupts a blocked inference read.
-internal class TranscriptWorker(context: Context, val model: TranscriptModel,
-                                val backend: TranscriptBackend = TranscriptBackend.CPU,
-                                private val kind: Workload = if (model.embedding) Workload.EMBED else Workload.SUMMARY,
-                                private val fallback: Boolean = false,
-                                cancelled: () -> Boolean = { false }) : Closeable, InferenceEngine<String, ByteArray> {
+/** Product code owns the installed model and log opt-in. The kit owns execution and teardown. */
+internal class TranscriptWorker(context: Context, model: TranscriptModel,
+                                backend: TranscriptBackend = TranscriptBackend.CPU,
+                                kind: Workload = if (model.embedding) Workload.EMBED else Workload.SUMMARY,
+                                allowFallback: Boolean = false, cancelled: () -> Boolean = { false }) :
+    Closeable, InferenceEngine<String, ByteArray> {
     private val metrics = InferenceMetrics.enabled(context, model.name)
-    private val start = SystemClock.elapsedRealtime()
     init { model.verify(context, cancelled) }
-    override val placement get() = if (ready) Placement(null, target.device) else null
-    private val lib = File(context.applicationInfo.nativeLibraryDir)
-    private val target = PhoneInference.backends(context).target(backend.capability(model))
-        ?: throw InferenceUnavailable(context.getString(R.string.unavailable_processor, backend.label))
-    private val process = ProcessBuilder(File(lib, target.executable ?: "libkoe_transcript.so").path,
-        if (model.embedding) "embed" else "notes", model.file(context).path).apply {
-        directory(context.cacheDir)
-        environment().putAll(target.environment)
-        redirectError(ProcessBuilder.Redirect.to(File("/dev/null")))
-    }.let { builder ->
-        try { builder.start() } catch (error: IOException) { throw InferenceUnavailable("无法启动 ${backend.label}", error) }
+    private val engine = AndroidTextEngine(context, InferenceRequest(kind, model.sha, allowFallback), model.file(context),
+        preferred = backend, cancelled = cancelled) { event ->
+        metrics?.record(if (event.failure == null) "ready" else "load_failed", event)
     }
-    private val reader = DataInputStream(process.inputStream.buffered())
-    private val writer = DataOutputStream(process.outputStream.buffered())
-    private var ready = false
-    private fun receive(): ByteArray {
-        val n = reader.readInt()
-        require(n in 0..65536) { "模型返回无效长度" }
-        return ByteArray(n).also(reader::readFully)
-    }
-    fun initialize() {
-        if (ready) return
-        try {
-            if (receive().decodeToString() != target.readyToken) throw InferenceUnavailable("未确认 ${backend.label} 模型分配")
-            ready = true
-            metrics?.record("ready", ExecutionReceipt(InferenceRequest(kind, model.sha), backend.name, placement,
-                SystemClock.elapsedRealtime() - start, fallback))
-            Log.i("KoeMemoGemma", "model=${model.name} backend=${backend.name} initialized")
-        } catch (error: IOException) { throw InferenceUnavailable("${backend.label} 模型初始化失败", error) }
-    }
-    override fun run(input: String): ByteArray {
-        initialize()
-        val bytes = input.encodeToByteArray()
-        require(bytes.size in 1..65536) { "文字超过单次输入范围" }
-        try {
-            writer.writeInt(bytes.size); writer.write(bytes); writer.flush()
-            return receive()
-        } catch (error: IOException) { throw InferenceUnavailable("${backend.label} 推理进程已退出", error) }
-    }
-    override fun close() {
-        process.destroyForcibly()
-        runCatching { writer.close() }; runCatching { reader.close() }
-        runCatching { process.waitFor() }
-    }
+    override val placement get() = engine.placement
+    fun initialize() = engine.initialize()
+    override fun run(input: String) = engine.run(input)
+    override fun close() = engine.close()
 }
 
 internal fun stableDigest(text: String) = MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray()).hex()
@@ -147,29 +95,18 @@ internal fun meetingNotes(raw: String, lines: List<TranscriptLine>): List<Meetin
 
 internal fun preferredBackend(context: Context, model: TranscriptModel): TranscriptBackend {
     val enabled = context.getSharedPreferences("transcript-inference", Context.MODE_PRIVATE).getBoolean("prefer_htp", true)
-    return if (enabled && PhoneInference.capabilities(context).offers(TranscriptBackend.HTP.capability(model)))
-        TranscriptBackend.HTP else TranscriptBackend.CPU
+    return TextProcessor.preferred(AndroidInference.capabilities(context), model.embedding, enabled)
 }
 
-/** Only retry the current unpublished prompt. A backend failure cannot replay prior edits. */
 internal class TextEngine(private val context: Context, private val model: TranscriptModel,
                           private val kind: Workload, private val stopped: () -> Boolean) :
     InferenceEngine<String, ByteArray> {
-    private val first = preferredBackend(context, model)
-    private var next = first
     @Volatile private var active: TranscriptWorker? = null
     override val placement get() = active?.placement
-    override fun run(input: String) = withPortableFallback(next, TranscriptBackend.CPU, { !stopped() }, {
-        close()
-        next = TranscriptBackend.CPU
-    }) { backend ->
-        if (stopped()) throw java.util.concurrent.CancellationException()
-        val engine = active ?: TranscriptWorker(context, model, backend, kind, backend != first, stopped).also { active = it }
-        if (stopped()) throw java.util.concurrent.CancellationException()
-        engine.run(input)
+    override fun run(input: String): ByteArray {
+        val engine = active ?: TranscriptWorker(context, model, preferredBackend(context, model), kind,
+            allowFallback = true, cancelled = stopped).also { active = it }
+        return engine.run(input)
     }
-    override fun close() {
-        active?.close()
-        active = null
-    }
+    override fun close() { active?.close() }
 }

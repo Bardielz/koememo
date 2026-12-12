@@ -1,5 +1,6 @@
 package dev.koememo.phone.transcription.presentation
 
+import io.github.bardielz.fieldsignalkit.android.inference.candidates
 import io.github.bardielz.fieldsignalkit.runtime.TaskState
 import dev.koememo.phone.sessions.infrastructure.scopedKey
 import androidx.work.WorkManager
@@ -36,7 +37,7 @@ import dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue
 import dev.koememo.phone.sessions.presentation.description
 import dev.koememo.phone.SpeakerActivity
 import dev.koememo.phone.TranscriptLabActivity
-import dev.koememo.phone.bootstrap.PhoneInference
+import io.github.bardielz.fieldsignalkit.android.inference.AndroidInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.playback.infrastructure.sessionPlayback
 import dev.koememo.phone.playback.infrastructure.firstVerifiedWatchTrack
@@ -80,7 +81,6 @@ import dev.koememo.phone.transcription.infrastructure.offline.rememberTranscript
 import dev.koememo.phone.transcription.infrastructure.offline.savedChoice
 import dev.koememo.phone.transcription.infrastructure.offline.versionPreference
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
-import dev.koememo.phone.transcription.infrastructure.offline.candidates
 import dev.koememo.phone.transcription.infrastructure.offline.AsrProcessor
 import dev.koememo.phone.transcription.infrastructure.offline.LocalTranscription
 import dev.koememo.phone.transcription.infrastructure.offline.OfflineTranscriptionJob
@@ -275,7 +275,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             }
             if (target.isDirectory && PhoneExperiments.enabled(this@TranscriptActivity) &&
                 TranscriptModel.entries.any { model ->
-                    TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
+                    TranscriptBackend.entries.any { backends.offers(it.capability(model.embedding)) }
                 }) action("文字稿实验") {
                 player.pauseForNavigation()
                 startActivity(Intent(this@TranscriptActivity, TranscriptLabActivity::class.java)
@@ -1047,7 +1047,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             getString(R.string.live_read_error).takeIf { captionReadFailed }, progress).joinToString("\n")
 
     }
-    private val backends by lazy { PhoneInference.capabilities(this) }
+    private val backends by lazy { AndroidInference.capabilities(this) }
 
     private fun selectModel() {
         val processors = AsrProcessor.entries.filter { it.candidates(backends).isNotEmpty() }

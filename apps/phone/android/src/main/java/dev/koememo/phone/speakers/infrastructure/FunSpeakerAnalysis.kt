@@ -1,7 +1,6 @@
 package dev.koememo.phone.speakers.infrastructure
 
-import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
-import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
+import io.github.bardielz.fieldsignalkit.android.speech.SpeakerEmbedding
 import io.github.bardielz.fieldsignalkit.speech.FunVad
 import dev.koememo.phone.speakers.application.SpeakerEngine
 import dev.koememo.phone.speakers.domain.SpeakerProfiles
@@ -14,9 +13,7 @@ import io.github.bardielz.fieldsignalkit.speech.funSpeakerClusters
 internal class FunSpeakerAnalysis(dir: File) : SpeakerEngine {
     private val vad = File(dir, "fsmn-vad.gguf").path
     private val speech = FloatArray(24_000)
-    private val extractor = SpeakerEmbeddingExtractor(config = SpeakerEmbeddingExtractorConfig(
-        model = File(dir, "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx").path,
-        numThreads = 2, provider = "cpu"))
+    private val extractor = SpeakerEmbedding(File(dir, "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"))
 
     override fun window(pcm: FloatArray, offset: Int, profiles: SpeakerProfiles, cancelled: () -> Boolean): List<SpeakerTurn> {
         val times = FunVad.detect(vad, pcm)
@@ -33,17 +30,11 @@ internal class FunSpeakerAnalysis(dir: File) : SpeakerEngine {
                 val left = maxOf(start, until - 1500)
                 pcm.copyInto(speech, 0, left * 16, until * 16)
                 speech.fill(0f, (until - left) * 16)
-                val stream = extractor.createStream()
-                try {
-                    stream.acceptWaveform(speech, 16000)
-                    stream.inputFinished()
-                    check(extractor.isReady(stream)) { "CAM++ 未能提取声音特征" }
-                    val vector = extractor.compute(stream)
-                    check(vector.isNotEmpty() && vector.all { it.isFinite() } && vector.any { it != 0f }) {
-                        "CAM++ 返回了无效的声音特征"
-                    }
-                    embeddings.add(vector)
-                } finally { stream.release() }
+                val vector = checkNotNull(extractor.extract(speech)) { "CAM++ 未能提取声音特征" }
+                check(vector.isNotEmpty() && vector.all { it.isFinite() } && vector.any { it != 0f }) {
+                    "CAM++ 返回了无效的声音特征"
+                }
+                embeddings.add(vector)
                 chunks.add(SpeakerTurn(offset + left, offset + until, 0))
                 if (until == end) break
                 from += 750
@@ -54,7 +45,7 @@ internal class FunSpeakerAnalysis(dir: File) : SpeakerEngine {
         return smoothTurns(chunks.mapIndexed { i, turn -> turn.copy(id = ids[labels[i]] ?: 0) })
     }
 
-    override fun close() = extractor.release()
+    override fun close() = extractor.close()
 }
 
 private fun merged(turns: List<SpeakerTurn>): MutableList<SpeakerTurn> {

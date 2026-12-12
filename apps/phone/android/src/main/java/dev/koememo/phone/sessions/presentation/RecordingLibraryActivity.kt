@@ -1,5 +1,6 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.recording.infrastructure.label
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -24,7 +25,7 @@ import dev.koememo.phone.transcription.presentation.showTranscriptionQueue
 import dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue
 import dev.koememo.phone.SyncService
 import dev.koememo.phone.TranscriptionActivity
-import dev.koememo.phone.bootstrap.PhoneInference
+import io.github.bardielz.fieldsignalkit.android.inference.AndroidInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
@@ -45,7 +46,7 @@ import dev.koememo.phone.sessions.infrastructure.localSegments
 import dev.koememo.phone.settings.presentation.showExperiments
 import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
-import dev.koememo.phone.transcription.infrastructure.InferenceCapability
+import io.github.bardielz.fieldsignalkit.android.inference.InferenceCapability
 import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
@@ -197,7 +198,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown) }
             toolbar.action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             toolbar.action(getString(R.string.experimental)) {
-                showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)
+                showExperiments(this, if (AndroidInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)
             }
             val dock = LiveRecordingDock(this)
             capturePanel = dock
@@ -365,7 +366,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
 
     private fun orderLabel() = if (orderByGroup) "按录制轮次 ▾" else "最近存入 ▾"
     private fun chooseLiveModel() {
-        val capabilities = PhoneInference.capabilities(this)
+        val capabilities = AndroidInference.capabilities(this)
         val installed = AsrChoice.choices.filter {
             it.family != AsrFamily.SENSE && it.processor.capability?.let(capabilities::offers) == true && LiveAsrEngine.installed(this, it)
         }

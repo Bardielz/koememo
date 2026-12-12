@@ -1,9 +1,6 @@
 package dev.koememo.phone.transcription
 
-import dev.koememo.phone.transcription.infrastructure.InferenceCapabilities
-import dev.koememo.phone.transcription.infrastructure.InferenceCapability
 import dev.koememo.phone.transcription.infrastructure.offline.*
-import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -18,23 +15,6 @@ class OfflineRuntimeTest {
             val choice = AsrChoice(family, processor)
             assertEquals(choice, AsrChoice.from(choice.key))
             assertTrue(choice in AsrChoice.choices)
-        }
-    }
-
-    @Test fun autoTriesOnlyOfferedBackendsAndManualSelectionStaysPinned() {
-        val backends = InferenceCapabilities { it != InferenceCapability.OFFLINE_GPU }
-        val order = AsrProcessor.AUTO.candidates(backends)
-        assertEquals(listOf(AsrProcessor.NPU, AsrProcessor.CPU), order)
-        assertEquals(listOf(AsrProcessor.NPU), AsrProcessor.NPU.candidates(backends))
-        val failures = mutableListOf<AsrProcessor>()
-        val actual = startOfflineBackend(order, { p, _ -> failures.add(p) }) {
-            if (it == AsrProcessor.NPU) error("accelerator unavailable")
-            it
-        }
-        assertEquals(AsrProcessor.CPU, actual)
-        assertEquals(listOf(AsrProcessor.NPU), failures)
-        assertThrows(CancellationException::class.java) {
-            startOfflineBackend(order, { _, _ -> fail("retried during cancellation") }) { throw CancellationException() }
         }
     }
 

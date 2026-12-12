@@ -7,7 +7,6 @@ import dev.koememo.phone.transcription.domain.WordChange
 import dev.koememo.phone.transcription.domain.TranscriptReview
 import android.content.Context
 import android.util.AtomicFile
-import com.k2fsa.sherpa.onnx.*
 import dev.koememo.phone.playback.infrastructure.RecordingDecoder
 import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
@@ -147,13 +146,5 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
         check(windows.length() > 0) { "文件没有可解码的音频" }
         data.put("complete", true)
         writeJson(store, data)
-    }
-    companion object {
-        fun recognizer(context: Context): OfflineRecognizer {
-            val model = AsrModel.directory(context)
-            return OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = OfflineModelConfig(
-                senseVoice = OfflineSenseVoiceModelConfig(File(model, "model.int8.onnx").path, "auto", true),
-                tokens = File(model, "tokens.txt").path, numThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4), provider = "cpu")))
-        }
     }
 }

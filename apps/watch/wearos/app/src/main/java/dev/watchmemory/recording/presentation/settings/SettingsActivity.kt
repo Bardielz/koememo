@@ -16,12 +16,12 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import dev.watchmemory.bootstrap.AppGraph
-import dev.watchmemory.recording.application.ProbeResult
+import io.github.bardielz.fieldsignalkit.devices.ProbeResult
 import dev.watchmemory.recording.application.RecordingSettings
 import dev.watchmemory.recording.domain.ExperimentPolicy
 import dev.watchmemory.recording.domain.RecordingEncoding
 import dev.watchmemory.recording.domain.RecordingSource
-import dev.watchmemory.recording.infrastructure.android.RecordingSensors
+import io.github.bardielz.fieldsignalkit.android.sensors.RecordingSensors
 import dev.watchmemory.recording.presentation.RotaryScrollView
 import dev.watchmemory.recording.presentation.WatchUi
 

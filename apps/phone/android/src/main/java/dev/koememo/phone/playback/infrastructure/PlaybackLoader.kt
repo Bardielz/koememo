@@ -1,6 +1,6 @@
 package dev.koememo.phone.playback.infrastructure
 
-import android.media.MediaMetadataRetriever
+import io.github.bardielz.fieldsignalkit.android.playback.playbackDurationMs
 import dev.koememo.phone.playback.domain.AudioTrack
 import dev.koememo.phone.playback.domain.SessionPlayback
 import dev.koememo.phone.sessions.infrastructure.WatchRecordingRun
@@ -44,12 +44,6 @@ internal fun sessionPlayback(dir: File, session: AudioSession?): SessionPlayback
 }
 
 private fun track(file: File, span: PlaybackSpan?): AudioTrack {
-    val ms = runCatching {
-        val reader = MediaMetadataRetriever()
-        try {
-            reader.setDataSource(file.path)
-            reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-        } finally { reader.release() }
-    }.getOrNull()?.takeIf { it > 0 } ?: span?.let { (it.endUs - it.startUs) / 1000 }?.takeIf { it > 0 }
+    val ms = playbackDurationMs(file) ?: span?.let { (it.endUs - it.startUs) / 1000 }?.takeIf { it > 0 }
     return AudioTrack(file, ms, span)
 }

@@ -1,5 +1,6 @@
 package dev.watchmemory.recording.infrastructure.android
 
+import io.github.bardielz.fieldsignalkit.android.sensors.RecordingSensors
 import androidx.core.app.NotificationCompat
 import androidx.wear.ongoing.OngoingActivity
 import android.Manifest
@@ -165,19 +166,7 @@ open class RecordingService : Service(), CaptureObserver {
     }
     private fun errorEvidence(error: Exception, stage: String): Map<String, Any> {
         android.util.Log.e("KoeMemo", "Recording failure: $stage", error)
-        val fields = FailureEvidence.fields(error, stage).toMutableMap()
-        var current: Throwable? = error
-        repeat(8) {
-            val item = current ?: return@repeat
-            if (item is android.media.MediaCodec.CodecException) {
-                fields["codec_diagnostic_info"] = item.diagnosticInfo
-                fields["codec_error_code"] = item.errorCode
-                fields["codec_recoverable"] = item.isRecoverable
-                fields["codec_transient"] = item.isTransient
-            }
-            current = item.cause
-        }
-        return fields
+        return FailureEvidence.fields(error, stage) + dev.watchmemory.recording.infrastructure.audio.codecEvidence(error)
     }
     // All lock transitions and observations run on the service main thread.
     private fun wakeEvent(action: String, reason: String, now: Long, since: Long?) {

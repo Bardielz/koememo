@@ -1,7 +1,6 @@
 package dev.koememo.phone.recording.infrastructure
 
 import android.content.Context
-import android.media.AudioManager
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 import dev.watchmemory.transfer.LiveAudio
@@ -15,7 +14,7 @@ internal class RecordingInputs(private val context: Context, private val changed
     private var discovering = true
     var onWatchListChanged: (() -> Unit)? = null
     val waitingForSelectedWatch get() = discovering && prefs.contains("watch")
-    fun local() = PhoneMicrophone.available(context.getSystemService(AudioManager::class.java))
+    fun local() = PhoneMicrophone.available(context)
     val watch get() = prefs.getString("watch", null)?.takeIf { it in watches }
     fun microphone(inputs: List<PhoneMicrophone>): PhoneMicrophone? {
         if (!prefs.getBoolean("phone", true) && watch != null) return null

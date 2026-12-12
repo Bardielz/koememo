@@ -37,6 +37,8 @@ jobs:
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Check application and platform boundaries
+        run: python3 tools/build/check-boundaries.py
       - name: Test export and audio validation
         run: python3 -m unittest discover -s tools/audio -p 'test_*.py' -v
       - name: Build standalone watch without Google Data Layer

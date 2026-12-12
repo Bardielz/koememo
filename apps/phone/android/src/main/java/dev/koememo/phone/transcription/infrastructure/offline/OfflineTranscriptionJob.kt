@@ -137,7 +137,7 @@ abstract class OfflineTranscriptionJob : JobService() {
         } catch (_: CancellationException) { null }
         catch (e: ModelOpenFailure) {
             if (!choice.family.installed(this)) state = TaskState.WAIT_MODEL
-            memoryPressure = e.cause is dev.koememo.phone.transcription.infrastructure.InsufficientModelMemory
+            memoryPressure = e.cause is io.github.bardielz.fieldsignalkit.android.inference.InsufficientModelMemory
             e.localizedMessage ?: "模型启动失败"
         }
         catch (e: Exception) { "转写中断 · ${current?.name.orEmpty()} ${e.localizedMessage.orEmpty()}" }

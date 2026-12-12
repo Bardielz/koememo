@@ -1,25 +1,19 @@
 package dev.koememo.phone.transcription.infrastructure.offline
 
+import io.github.bardielz.fieldsignalkit.android.inference.openSpeechWorker
+import io.github.bardielz.fieldsignalkit.android.inference.InsufficientModelMemory
+import io.github.bardielz.fieldsignalkit.android.inference.InferenceUnavailable
+import io.github.bardielz.fieldsignalkit.android.inference.verifyForLoad
 import dev.koememo.phone.transcription.infrastructure.InferenceMetrics
 import io.github.bardielz.fieldsignalkit.runtime.InferenceRequest
-import io.github.bardielz.fieldsignalkit.runtime.ExecutionReceipt
-import io.github.bardielz.fieldsignalkit.runtime.selectEngine
 import io.github.bardielz.fieldsignalkit.runtime.Workload
-import android.os.SystemClock
 import dev.koememo.phone.transcription.domain.RecognitionResult
 import android.content.Context
 import android.net.Uri
-import android.util.Log
-import com.k2fsa.sherpa.onnx.OfflineRecognizer
-import dev.koememo.phone.transcription.infrastructure.InferenceCapabilities
-import java.util.concurrent.CancellationException
-import dev.koememo.asr.streaming.AsrRuntime
+import io.github.bardielz.fieldsignalkit.android.speech.SenseVoice
 import dev.koememo.asr.streaming.GgufAsrFamily
 import dev.koememo.asr.streaming.GgufAsrWorker
 import dev.koememo.phone.R
-import dev.koememo.phone.bootstrap.PhoneInference
-import dev.koememo.phone.transcription.infrastructure.InferenceCapability
-import dev.koememo.phone.transcription.infrastructure.requireWeightMemory
 import java.io.Closeable
 import java.io.File
 
@@ -46,30 +40,7 @@ internal enum class AsrFamily(val label: String, val modelId: String, val encode
     }
 }
 
-internal enum class AsrProcessor(val label: String, val capability: InferenceCapability?) {
-    CPU("CPU", InferenceCapability.OFFLINE_CPU), GPU("GPU", InferenceCapability.OFFLINE_GPU),
-    NPU("NPU", InferenceCapability.OFFLINE_NPU), AUTO("Auto", null)
-}
-
-internal fun AsrProcessor.candidates(backends: InferenceCapabilities): List<AsrProcessor> {
-    val order = if (this == AsrProcessor.AUTO) listOf(AsrProcessor.NPU, AsrProcessor.GPU, AsrProcessor.CPU)
-        else listOf(this)
-    return order.filter { backends.offers(requireNotNull(it.capability)) }
-}
-
-internal fun <T> startOfflineBackend(candidates: List<AsrProcessor>, failed: (AsrProcessor, Exception) -> Unit,
-                                     start: (AsrProcessor) -> T): T {
-    return startBackend(InferenceRequest(Workload.TRANSCRIBE, "offline"), candidates, failed, start)
-}
-
-private fun <T> startBackend(request: InferenceRequest, candidates: List<AsrProcessor>,
-                             failed: (AsrProcessor, Exception) -> Unit, start: (AsrProcessor) -> T): T =
-    selectEngine(request, candidates, { error ->
-        error !is CancellationException && error !is InterruptedException && !Thread.currentThread().isInterrupted
-    }, failed) {
-        if (Thread.currentThread().isInterrupted) throw InterruptedException()
-        start(it)
-    }
+internal typealias AsrProcessor = io.github.bardielz.fieldsignalkit.android.inference.AsrProcessor
 
 internal data class AsrChoice(val family: AsrFamily, val processor: AsrProcessor) {
     val key get() = if (family == AsrFamily.SENSE) AsrModel.ID else family.modelId + "-" + processor.name.lowercase()
@@ -91,7 +62,7 @@ internal interface PhoneRecognizer : Closeable {
     fun recognize(samples: FloatArray, rate: Int): RecognitionResult = RecognitionResult(transcribe(samples, rate))
 }
 
-private val idleSense = IdleRecognizerCache<OfflineRecognizer>(60_000L) { it.release() }
+private val idleSense = IdleRecognizerCache<SenseVoice>(60_000L) { it.close() }
 
 internal fun PhoneRecognizer.recognizeWindow(samples: FloatArray, rate: Int): RecognitionResult =
     if (samples.all { it == 0f }) RecognitionResult("") else recognize(samples, rate)
@@ -101,18 +72,14 @@ internal fun openRecognizer(context: Context, choice: AsrChoice, metrics: Infere
     check(choice.family.installed(context)) { context.getString(R.string.live_model_missing) }
     if (choice.family != AsrFamily.SENSE) return NativeAsr(choice.openWorker(context, Workload.TRANSCRIBE, metrics, cancelled))
     verifyForLoad(choice.family.directory(context), choice.family.weights, cancelled)
-    val engine = idleSense.take() ?: LocalTranscription.recognizer(context)
+    val weights = choice.family.directory(context)
+    val engine = idleSense.take() ?: SenseVoice(File(weights, "model.int8.onnx"), File(weights, "tokens.txt"))
     return object : PhoneRecognizer {
         override fun transcribe(samples: FloatArray, rate: Int) = recognize(samples, rate).text
         override fun recognize(samples: FloatArray, rate: Int): RecognitionResult {
-            val stream = engine.createStream()
-            try {
-                stream.acceptWaveform(samples, rate)
-                engine.decode(stream)
-                val result = engine.getResult(stream)
-                return RecognitionResult.aligned(result.text.trim(), result.tokens, result.timestamps,
-                    result.durations, (samples.size * 1000L / rate).toInt())
-            } finally { stream.release() }
+            val result = engine.recognize(samples, rate)
+            return RecognitionResult.aligned(result.text, result.tokens, result.timestamps,
+                result.durations, (samples.size * 1000L / rate).toInt())
         }
         private var closed = false
         override fun close() {
@@ -130,40 +97,20 @@ internal fun AsrFamily.ggufFamily() = when (this) {
     AsrFamily.SENSE -> error("SenseVoice uses the ONNX recognizer")
 }
 
-internal fun AsrChoice.runtime(context: Context): AsrRuntime {
-    val target = checkNotNull(PhoneInference.backends(context).target(requireNotNull(processor.capability))) {
-        context.getString(R.string.unavailable_processor, processor.label)
-    }
-    val model = family.directory(context)
-    if (target.checkWeightMemory) requireWeightMemory(context, family.label,
-        File(model, family.encoder).length() + File(model, family.decoder).length())
-    return AsrRuntime(target.executable ?: "libkoe_asr.so", target.device, target.environment)
-}
-
 internal fun AsrChoice.openWorker(context: Context, kind: Workload, metrics: InferenceMetrics?,
                                   cancelled: () -> Boolean = { false }): GgufAsrWorker {
     val model = family.directory(context)
     verifyForLoad(model, family.weights, cancelled)
     val request = InferenceRequest(kind, family.modelId, processor == AsrProcessor.AUTO)
-    val options = processor.candidates(PhoneInference.capabilities(context))
-    check(options.isNotEmpty()) { context.getString(R.string.unavailable_processor, processor.label) }
-    return startBackend(request, options, { candidate, error ->
-        Log.w("KoeMemoASR", candidate.label + " initialization failed", error)
-    }) { candidate ->
-        if (cancelled()) throw CancellationException()
-        val start = SystemClock.elapsedRealtime()
-        fun report(worker: GgufAsrWorker?, error: Exception?) {
-            metrics?.record(if (worker == null) "load_failed" else "ready",
-                ExecutionReceipt(request, candidate.label, worker?.placement, SystemClock.elapsedRealtime() - start,
-                    candidate != options.first(), error?.javaClass?.simpleName))
+    try {
+        return openSpeechWorker(context, request, family.ggufFamily(), File(model, family.encoder),
+            File(model, family.decoder), processor, cancelled = cancelled) { receipt ->
+            metrics?.record(if (receipt.failure == null) "ready" else "load_failed", receipt)
         }
-        try {
-            GgufAsrWorker(context, family.ggufFamily(), File(model, family.encoder), File(model, family.decoder),
-                copy(processor = candidate).runtime(context)).also { report(it, null) }
-        } catch (error: Exception) {
-            report(null, error)
-            throw error
-        }
+    } catch (error: InsufficientModelMemory) {
+        throw InsufficientModelMemory(context.getString(R.string.model_memory_low, family.label))
+    } catch (error: InferenceUnavailable) {
+        throw InferenceUnavailable(context.getString(R.string.unavailable_processor, processor.label), error)
     }
 }
 

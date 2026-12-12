@@ -5,8 +5,7 @@ import android.app.*
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.media.AudioManager
-import android.media.MediaRecorder
+import io.github.bardielz.fieldsignalkit.android.routing.MicrophoneRoute
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -67,8 +66,7 @@ abstract class PhoneCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val manager = getSystemService(AudioManager::class.java)
-        val input = PhoneMicrophone.available(manager).firstOrNull {
+        val input = PhoneMicrophone.available(this).firstOrNull {
             it.id == intent.getIntExtra("input", -1) && it.communication == intent.getBooleanExtra("communication", false)
         }
         if (input == null) {
@@ -90,10 +88,8 @@ abstract class PhoneCaptureService : Service() {
             var captions: LiveTranscription? = null
             var captured: File? = null
             val error = try {
-                withPhoneInput(manager, input, { stopping }) { device ->
-                    val source = if (PhoneMicrophone.bluetooth(device.type)) MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                        else MediaRecorder.AudioSource.MIC
-                    capture(input, device, source) { dir ->
+                withPhoneInput(input, { stopping }) { device ->
+                    capture(input, device) { dir ->
                         captured = dir
                         if (transcribe) LiveTranscription(applicationContext, dir) { caption ->
                             main.post {
@@ -124,7 +120,7 @@ abstract class PhoneCaptureService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun capture(input: PhoneMicrophone, device: android.media.AudioDeviceInfo, source: Int,
+    private fun capture(input: PhoneMicrophone, device: MicrophoneRoute,
                         openCaptions: (File) -> LiveTranscription?) {
         val wall = System.currentTimeMillis()
         val boot = SystemClock.elapsedRealtime()
@@ -171,8 +167,8 @@ abstract class PhoneCaptureService : Service() {
         var closed = 0
         val live = openCaptions(dir)
         try {
-            val backend = AndroidCaptureBackend(useNegotiatedInput = true, openInput = { kind, _ ->
-                val mic = openPhoneMicrophone(device, kind, source)
+            val backend = AndroidCaptureBackend(useNegotiatedInput = true, openInput = { _, _ ->
+                val mic = device.openForAac(config.bitrate)
                 try {
                     event("run_started", mapOf("run" to run, "sample_rate" to mic.sampleRate, "channels" to mic.channels, "wall_ms" to wall,
                         "elapsed_ms" to boot, "input_type" to if (input.headset == null) "builtin" else "bluetooth",

@@ -13,12 +13,12 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.koememo.phone.R
-import dev.koememo.phone.bootstrap.PhoneInference
+import io.github.bardielz.fieldsignalkit.android.inference.AndroidInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
-import dev.koememo.phone.transcription.infrastructure.withPortableFallback
+import io.github.bardielz.fieldsignalkit.android.inference.withPortableFallback
 import dev.koememo.phone.transcription.domain.TranscriptLine
 import dev.koememo.phone.transcription.domain.sourceTime
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
@@ -59,7 +59,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     private var pending: TranscriptModel? = null
     private var busy = false
     private val backendSettings by lazy { getSharedPreferences("transcript-inference", MODE_PRIVATE) }
-    private val backends by lazy { PhoneInference.capabilities(this) }
+    private val backends by lazy { AndroidInference.capabilities(this) }
     private val preferNpu get() = backendSettings.getBoolean("prefer_htp", true)
 
 
@@ -140,7 +140,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         form.removeAllViews()
         query.isEnabled = !busy
         val availableModels = TranscriptModel.entries.filter { model ->
-            TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
+            TranscriptBackend.entries.any { backends.offers(it.capability(model.embedding)) }
         }
         query.visibility = if (availableModels.any { it.embedding }) android.view.View.VISIBLE else android.view.View.GONE
         for (model in availableModels.filter { it.embedding && it.installed(this) }) {
@@ -153,7 +153,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         for (model in availableModels.filterNot { it.installed(this) }) button("导入 ${model.title}") {
             pending = model; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
         }
-        if (TranscriptModel.entries.any { backends.offers(TranscriptBackend.HTP.capability(it)) }) {
+        if (TranscriptModel.entries.any { backends.offers(TranscriptBackend.HTP.capability(it.embedding)) }) {
             button("推理处理器　" + if (preferNpu) "优先 NPU" else "CPU") {
                 MaterialAlertDialogBuilder(this).setTitle("纪要和索引处理器")
                     .setSingleChoiceItems(arrayOf("优先 NPU", "CPU"), if (preferNpu) 0 else 1) { dialog, i ->

@@ -19,8 +19,6 @@
         <package android:name="com.google.android.wearable.app.cn" />
     </queries>
     <application android:localeConfig="@xml/app_locales" android:label="KoeMemo" android:allowBackup="false" android:enableOnBackInvokedCallback="true" android:theme="@style/PhoneTheme">
-        <uses-native-library android:name="libOpenCL.so" android:required="false" />
-        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <service android:name=".PhoneRecordingService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".recording.infrastructure.WatchStreamService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".SyncService" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" android:foregroundServiceType="connectedDevice" />

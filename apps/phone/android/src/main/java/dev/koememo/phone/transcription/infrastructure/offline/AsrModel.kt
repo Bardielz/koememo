@@ -1,6 +1,5 @@
 package dev.koememo.phone.transcription.infrastructure.offline
 
-import io.github.bardielz.fieldsignalkit.runtime.verifyWeights
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -75,25 +74,3 @@ internal fun publishModel(stage: File, destination: File, names: Set<String>) = 
     } finally { stage.deleteRecursively() }
 }
 internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
-
-
-// Process-local cache for immutable private weights. Replacing an import changes inode even
-// when the file sizes are identical. A cold process always verifies the bytes before use.
-private val loadLocks = Array(16) { Any() }
-private val verified = java.util.concurrent.ConcurrentHashMap<String, List<Any>>()
-internal fun verifyForLoad(dir: File, weights: Map<String, String>, cancelled: () -> Boolean = { false }) {
-    val key = dir.canonicalPath
-    fun stamp() = weights.flatMap { (name, hash) ->
-        val stat = android.system.Os.stat(File(dir, name).path)
-        listOf(name, hash, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime, stat.st_ctime)
-    }
-    synchronized(loadLocks[key.hashCode() and 15]) {
-        if (cancelled()) throw java.util.concurrent.CancellationException()
-        val before = stamp()
-        if (verified[key] != before) {
-            verifyWeights(dir, weights, cancelled)
-            check(before == stamp()) { "Model changed during verification" }
-            verified[key] = before
-        }
-    }
-}
