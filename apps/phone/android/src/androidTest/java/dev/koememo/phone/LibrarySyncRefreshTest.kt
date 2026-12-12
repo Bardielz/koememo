@@ -154,6 +154,31 @@ class LibrarySyncRefreshTest {
         }
     }
 
+    @Test fun queuedOverviewChangeCannotRefreshADestroyedLibrary() {
+        val context = instrumentation.targetContext
+        val library = instrumentation.startActivitySync(Intent(context, LibraryActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as LibraryActivity
+        val preferences = RecordingNames(context).overviews
+        val key = "late-update-${UUID.randomUUID()}"
+        try {
+            instrumentation.runOnMainSync {
+                library.lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                        // Queue the notification off-main before onStop unregisters the listener.
+                        kotlin.concurrent.thread { preferences.edit().putString(key, "pending").apply() }.join()
+                    }
+                })
+                library.finish()
+            }
+            waitUntil { library.isDestroyed }
+            assertTrue(preferences.contains(key))
+            SystemClock.sleep(350) // Let any incorrectly posted 250 ms refresh execute.
+            instrumentation.waitForIdleSync()
+        } finally {
+            preferences.edit().remove(key).apply()
+        }
+    }
+
     @Test fun missingWatchTimelineNeverFallsBackToTheArchive() {
         val context = instrumentation.targetContext
         val archive = File(context.filesDir, "audio/waiting-${UUID.randomUUID()}").apply { mkdirs() }

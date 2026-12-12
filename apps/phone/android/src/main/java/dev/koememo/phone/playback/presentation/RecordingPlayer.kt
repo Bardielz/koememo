@@ -1,5 +1,11 @@
 package dev.koememo.phone.playback.presentation
 
+import android.animation.ValueAnimator
+import androidx.core.animation.doOnEnd
+import dev.koememo.phone.presentation.SWITCH_MILLIS
+import dev.koememo.phone.presentation.canAnimateSwitch
+import dev.koememo.phone.presentation.revealSwitch
+import dev.koememo.phone.presentation.switchCurve
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
@@ -56,8 +62,9 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         addView(endMark, LayoutParams(dp(1), dp(9)))
     }
     private var showBand = false
-    private var artworkWords = emptyList<String>()
+    private var artworkWords = BandText(emptyList())
     private var band: LayerDrawable? = null
+    private var artworkFade: ValueAnimator? = null
     private val toggle = ImageButton(context)
     private val times = LinearLayout(context)
     private val transport = LinearLayout(context)
@@ -82,6 +89,10 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private var prepared = false
     private var ended = false
     private var dragging = false
+        set(value) {
+            field = value
+            time.isActivated = value
+        }
     private var seeking = false
     private var localDuration = 0
     private var contextSpan: PlaybackSpan? = null
@@ -107,13 +118,14 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             if (event == Lifecycle.Event.ON_STOP) pauseWhenHidden()
         })
         orientation = VERTICAL
+        outlineAmbientShadowColor = context.getColor(R.color.koe_shadow)
+        outlineSpotShadowColor = outlineAmbientShadowColor
         contextLabel.setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
         contextLabel.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
         for (label in listOf(time, endTime)) {
-            label.setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelMedium)
+            label.setTextAppearance(R.style.KoeClock)
             label.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
-            label.fontFeatureSettings = "tnum"
         }
         endTime.gravity = Gravity.END
         visibility = View.GONE
@@ -121,8 +133,27 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         addView(contextLabel)
         val accent = ColorStateList.valueOf(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
         seek.progressTintList = accent
-        seek.thumbTintList = accent
-        seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant))
+        val active = intArrayOf(android.R.attr.state_activated)
+        time.setTextColor(ColorStateList(arrayOf(active, intArrayOf()),
+            intArrayOf(accent.defaultColor, time.currentTextColor)))
+        // Keep the thumb's bounds fixed as the pressed halo appears, so a drag
+        // never changes the mapping between finger position and playback time.
+        fun dot(color: Int, size: Int = 28) = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            setSize(dp(size), dp(size))
+        }
+        val halo = androidx.core.graphics.ColorUtils.setAlphaComponent(accent.defaultColor, 48)
+        seek.thumbTintList = null
+        seek.thumb = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), LayerDrawable(arrayOf(
+                dot(halo), InsetDrawable(dot(accent.defaultColor, 14), dp(7)))))
+            addState(intArrayOf(), LayerDrawable(arrayOf(
+                dot(android.graphics.Color.TRANSPARENT), InsetDrawable(dot(accent.defaultColor, 10), dp(9)))))
+        }
+        seek.thumbOffset = dp(14)
+        seek.splitTrack = false
+        seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutline))
         if (largeText) addView(seekWindow, LayoutParams(-1, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -157,7 +188,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             addView(trailing, LayoutParams(0, -2, 1f))
         })
         trailing.addView(fold, iconSize())
-        fold.setOnClickListener { setCollapsed(!isCollapsed) }
+        fold.setOnClickListener { toggleFold() }
         renderLayout()
         toggle.setOnClickListener {
             val current = player
@@ -197,11 +228,32 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         renderLayout()
     }
 
-    fun setArtworkWords(words: List<String>) {
+    fun setArtworkWords(words: BandText) {
         if (artworkWords == words) return
+        artworkFade?.end()
+        val previous = band
         artworkWords = words
         band = null
-        if (showBand && !isCollapsed) renderLayout()
+        if (!showBand || isCollapsed) return
+        renderLayout()
+        val next = band ?: return
+        if (previous == null || !canAnimateSwitch()) return
+        // Keep the controls interactive. Blend only the two cached backgrounds.
+        val layers = LayerDrawable(arrayOf(previous, next))
+        next.alpha = 0
+        background = layers
+        val fade = ValueAnimator.ofInt(0, 255).apply {
+            duration = SWITCH_MILLIS
+            interpolator = switchCurve
+            addUpdateListener { next.alpha = it.animatedValue as Int }
+            doOnEnd {
+                next.alpha = 255
+                if (background === layers) background = next
+                artworkFade = null
+            }
+        }
+        artworkFade = fade
+        fade.start()
     }
 
     fun setCollapsible(enabled: Boolean) {
@@ -217,9 +269,23 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         onCollapsedChanged?.invoke(collapsed)
     }
 
+    private fun toggleFold() {
+        setCollapsed(!isCollapsed)
+        revealSwitch(offsetY = dp(8) * if (isCollapsed) -1f else 1f)
+    }
+
+    override fun onDetachedFromWindow() {
+        artworkFade?.end()
+        animate().cancel()
+        alpha = 1f
+        translationY = 0f
+        super.onDetachedFromWindow()
+    }
+
     private fun iconSize() = LayoutParams(dp(48), dp(48))
 
     private fun renderLayout() {
+        artworkFade?.end()
         val inlineClocks = isCollapsed || (!showTimeline && !largeText)
         val start = if (inlineClocks) leading else times
         val end = if (inlineClocks) trailing else times
@@ -232,6 +298,8 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         for (view in listOf(backward, forward, endTime)) view.visibility = if (isCollapsed) GONE else VISIBLE
         leading.layoutParams = if (isCollapsed) LayoutParams(-2, -2) else LayoutParams(0, -2, 1f)
         trailing.layoutParams = if (isCollapsed) iconSize() else LayoutParams(0, -2, 1f)
+        val buttonSize = if (showBand && !isCollapsed) dp(56) else dp(48)
+        if (toggle.layoutParams.width != buttonSize) toggle.layoutParams = LayoutParams(buttonSize, buttonSize)
         fold.visibility = if (collapsible) VISIBLE else GONE
         fold.rotation = if (isCollapsed) 0f else 180f
         fold.contentDescription = context.getString(if (isCollapsed) R.string.expand_player else R.string.collapse_player)
@@ -245,12 +313,13 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         times.visibility = if (inlineClocks || isCollapsed) GONE else VISIBLE
         title.visibility = if (!isCollapsed && !session && title.text.isNotEmpty()) VISIBLE else GONE
         contextLabel.visibility = if (!isCollapsed && !contextSpan?.windows.isNullOrEmpty()) VISIBLE else GONE
+        elevation = if (isCollapsed) dp(2).toFloat() else 0f
         background = if (isCollapsed) GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
             setColor(MaterialColors.getColor(this@RecordingPlayer, MaterialR.attr.colorSurfaceContainerHigh))
         } else if (expandedBand) band ?: recordingBand(artworkWords).also { band = it } else null
         val inset = when { isCollapsed -> 0; expandedBand -> dp(16); else -> dp(8) }
-        val rim = if (expandedBand) dp(RECORDING_BAND_INSET_DP) else 0
+        val rim = if (expandedBand) dp(RECORDING_BAND_INSET_DP + 4) else 0
         setPaddingRelative(inset, rim, inset, rim)
     }
 
@@ -263,7 +332,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!collapsible) return super.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP && foldSwipe(event)) setCollapsed(!isCollapsed)
+        if (event.actionMasked == MotionEvent.ACTION_UP && foldSwipe(event)) toggleFold()
         return true
     }
 
@@ -431,7 +500,17 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     }
     private fun transportLabel(label: Int) {
         toggle.contentDescription = context.getString(label)
-        toggle.setImageResource(if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play)
+        val icon = if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play
+        if (toggle.tag == icon) return
+        val animateChange = toggle.tag != null && toggle.canAnimateSwitch()
+        toggle.tag = icon
+        toggle.setImageResource(icon)
+        if (animateChange) {
+            toggle.animate().cancel()
+            toggle.scaleX = 0.92f
+            toggle.scaleY = 0.92f
+            toggle.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(switchCurve).start()
+        }
     }
 
     private fun pauseWhenHidden() {

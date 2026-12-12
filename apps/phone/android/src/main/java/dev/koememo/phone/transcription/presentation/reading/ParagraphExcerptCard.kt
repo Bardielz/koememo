@@ -2,7 +2,6 @@ package dev.koememo.phone.transcription.presentation.reading
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -37,20 +36,19 @@ internal class ParagraphExcerptCard(context: Context, toggle: () -> Unit) : Line
     private val ink = MaterialColors.getColor(this, MaterialR.attr.colorOnSurface)
     private val secondary = MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
     private val title = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleSmall)
-        setTypeface(typeface, Typeface.BOLD)
+        setTextAppearance(R.style.KoeSection)
         setTextColor(ink)
         ellipsize = TextUtils.TruncateAt.END
         maxLines = 1
     }
     private val detail = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+        setTextAppearance(R.style.KoeBody)
         setTextColor(secondary)
         maxLines = 3
         ellipsize = TextUtils.TruncateAt.END
     }
     private val meta = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelSmall)
+        setTextAppearance(R.style.KoeMeta)
         setTextColor(secondary)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END

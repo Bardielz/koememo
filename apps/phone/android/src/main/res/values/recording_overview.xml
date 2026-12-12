@@ -8,4 +8,6 @@
     <string name="overview_generating">Generating a title and summary…</string>
     <string name="overview_from_transcript">Gemma · saved transcript</string>
     <string name="overview_from_excerpts">Gemma · transcript excerpts</string>
+    <string name="overview_expand">Expand summary</string>
+    <string name="overview_collapse">Collapse summary</string>
 </resources>

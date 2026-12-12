@@ -402,7 +402,14 @@ class TranscriptReadingTest {
                 assertFalse(list.isVerticalScrollBarEnabled)
                 assertTrue(views(root).none { it is android.widget.SeekBar && it.isShown })
                 assertTrue(activeRow.contentDescription.contains("乙"))
-                assertEquals(android.graphics.Typeface.SERIF, activeRow.words.typeface)
+                val manuscript = android.widget.TextView(activeRow.context).apply {
+                    setTextAppearance(R.style.KoeManuscript)
+                }
+                assertEquals(manuscript.typeface, activeRow.words.typeface)
+                assertFalse(activeRow.words.typeface.isBold)
+                val expectedSize = android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, 17f, activeRow.resources.displayMetrics)
+                assertEquals(expectedSize, activeRow.words.textSize, 0.6f)
                 assertTrue(activeRow.words.lineSpacingMultiplier > 1f)
                 val toolbar = views(root).filterIsInstance<com.google.android.material.appbar.MaterialToolbar>().first()
                 toolbar.showOverflowMenu()

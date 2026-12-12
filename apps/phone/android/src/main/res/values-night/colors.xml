@@ -1,46 +1,50 @@
 <resources>
-    <color name="koe_primary">#7EE2C6</color>
-    <color name="koe_on_primary">#06211B</color>
-    <color name="koe_primary_container">#13312B</color>
-    <color name="koe_on_primary_container">#C0F6E8</color>
-    <color name="koe_secondary">#7DD3FC</color>
-    <color name="koe_on_secondary">#0B2C40</color>
-    <color name="koe_secondary_container">#132C40</color>
-    <color name="koe_on_secondary_container">#CFEAFF</color>
-    <color name="koe_tertiary">#FBBF24</color>
-    <color name="koe_on_tertiary">#37270D</color>
-    <color name="koe_tertiary_container">#503A17</color>
-    <color name="koe_on_tertiary_container">#FFE4A8</color>
-    <color name="koe_surface">#080D15</color>
-    <color name="koe_on_surface">#F1F5F9</color>
-    <color name="koe_surface_variant">#162234</color>
-    <color name="koe_on_surface_variant">#B4C3D5</color>
-    <color name="koe_surface_container_lowest">#070B12</color>
-    <color name="koe_surface_container_low">#0D1521</color>
-    <color name="koe_surface_container">#111A28</color>
-    <color name="koe_surface_container_high">#162234</color>
-    <color name="koe_surface_container_highest">#1E2B3D</color>
-    <color name="koe_surface_bright">#23334A</color>
-    <color name="koe_surface_dim">#080D15</color>
-    <color name="koe_outline">#8292A7</color>
-    <color name="koe_outline_variant">#374A62</color>
-    <color name="koe_inverse_surface">#E5EDF7</color>
-    <color name="koe_inverse_on_surface">#142232</color>
-    <color name="koe_inverse_primary">#146953</color>
+    <color name="koe_shadow">#80000000</color>
+    <color name="koe_primary">#A4BBD4</color>
+    <color name="koe_on_primary">#172D45</color>
+    <color name="koe_primary_container">#272C33</color>
+    <color name="koe_on_primary_container">#C4D2DE</color>
+    <color name="koe_secondary">#B7C6D9</color>
+    <color name="koe_on_secondary">#172333</color>
+    <color name="koe_secondary_container">#282E36</color>
+    <color name="koe_on_secondary_container">#DAE7F6</color>
+    <color name="koe_tertiary">#DD9797</color>
+    <color name="koe_on_tertiary">#391B1D</color>
+    <color name="koe_tertiary_container">#442020</color>
+    <color name="koe_on_tertiary_container">#FFD3D3</color>
+    <color name="koe_surface">#17181A</color>
+    <color name="koe_on_surface">#E6E6E5</color>
+    <color name="koe_surface_variant">#252629</color>
+    <color name="koe_on_surface_variant">#BCBEC2</color>
+    <color name="koe_surface_container_lowest">#121315</color>
+    <color name="koe_surface_container_low">#1C1D20</color>
+    <color name="koe_surface_container">#212225</color>
+    <color name="koe_surface_container_high">#292B2E</color>
+    <color name="koe_surface_container_highest">#333538</color>
+    <color name="koe_surface_bright">#404246</color>
+    <color name="koe_surface_dim">#131416</color>
+    <color name="koe_outline">#909195</color>
+    <color name="koe_outline_variant">#35373A</color>
+    <color name="koe_inverse_surface">#EEEEEE</color>
+    <color name="koe_inverse_on_surface">#161616</color>
+    <color name="koe_inverse_primary">#3B6088</color>
+    <color name="koe_sync_retry">#DBB493</color>
+    <color name="koe_band_center">#25272A</color>
+    <color name="koe_band_ink">#12FFFFFF</color>
     <array name="transcript_speaker_tints">
-        <item>#293C43</item>
-        <item>#40352D</item>
-        <item>#313B2D</item>
-        <item>#443336</item>
-        <item>#38333F</item>
-        <item>#403B2D</item>
+        <item>#293443</item>
+        <item>#433531</item>
+        <item>#243B35</item>
+        <item>#363042</item>
+        <item>#3A3427</item>
+        <item>#40303B</item>
     </array>
     <array name="transcript_speaker_swatches">
-        <item>#9CB5C0</item>
-        <item>#C5A58E</item>
-        <item>#A5B38F</item>
-        <item>#C79D98</item>
-        <item>#B4A8BF</item>
-        <item>#C2B087</item>
+        <item>#A3B7DA</item>
+        <item>#D9A393</item>
+        <item>#99C6B6</item>
+        <item>#BFADD8</item>
+        <item>#D1B47F</item>
+        <item>#D4A4BD</item>
     </array>
 </resources>

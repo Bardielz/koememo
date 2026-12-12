@@ -27,7 +27,7 @@ abstract class RecorderTileService : TileService() {
             .setClickable(Clickable.Builder().setId("open_recorder").setOnClick(launch).build())
             .setSemantics(Semantics.Builder().setContentDescription("打开 KoeMemo 录音").build())
             .setBackground(Background.Builder()
-                .setColor(argb(0xff20372f.toInt()))
+                .setColor(argb(getColor(R.color.watch_accent_container)))
                 .setCorner(Corner.Builder().setRadius(dp(40f)).build())
                 .build())
             .build()
@@ -51,6 +51,6 @@ abstract class RecorderTileService : TileService() {
     }
 
     private companion object {
-        const val RESOURCE_VERSION = "1"
+        const val RESOURCE_VERSION = "2"
     }
 }

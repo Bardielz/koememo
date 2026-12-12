@@ -1,5 +1,6 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.revealSwitch
 import dev.koememo.phone.recording.infrastructure.label
 import android.content.Intent
 import android.content.SharedPreferences
@@ -67,10 +68,14 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private val recordingIndex = WatchRecordingIndex()
     private val runId get() = intent.getStringExtra("watchRun")
     private val refreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    // A preference write on a worker may already have queued a callback on the
+    // main looper when onStop unregisters us. onStart reloads the latest state.
+    private val acceptsLibraryEvents get() =
+        !isFinishing && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     private var refreshPending = false
     private val refreshAfterTransfer = Runnable {
         refreshPending = false
-        refresh()
+        if (acceptsLibraryEvents) refresh()
     }
     private val root get() = File(filesDir, "audio")
     private val captureState by lazy { getSharedPreferences(PhoneCaptureService.STATE, MODE_PRIVATE) }
@@ -85,6 +90,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var importingLiveModel = false
     private var download: WorkInfo? = null
     private val captureListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (!acceptsLibraryEvents) return@OnSharedPreferenceChangeListener
         if (directory == null) {
             renderCapture()
             if (key == "active" && !PhoneCaptureService.running) refresh()
@@ -92,6 +98,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
     private val syncState by lazy { getSharedPreferences("sync_state", MODE_PRIVATE) }
     private val syncListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (!acceptsLibraryEvents) return@OnSharedPreferenceChangeListener
         if (directory == null) renderSync()
         if (key == "active" && !RecordingSyncService.running) refresh()
     }
@@ -109,7 +116,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private val dates by lazy { SessionDates(this) }
     private val recordingNames by lazy { RecordingNames(this) }
     private val overviewListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        if (directory == null) {
+        if (directory == null && acceptsLibraryEvents) {
             refreshHandler.removeCallbacks(refreshAfterTransfer)
             refreshHandler.postDelayed(refreshAfterTransfer, 250)
         }
@@ -183,8 +190,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val dir = directory
         val toolbar = navigationBar(if (dir == null) getString(R.string.library) else getString(R.string.audio_files), dir != null)
         if (dir == null) {
-            toolbar.setContentInsetsRelative(toolbar.dp(16), toolbar.dp(4))
+            toolbar.setContentInsetsRelative(toolbar.dp(20), toolbar.dp(4))
             toolbar.titleMarginStart = 0
+            toolbar.setTitleTextAppearance(this, R.style.KoeLibrary)
         }
         layout.addView(toolbar)
         if (dir != null) {
@@ -207,6 +215,22 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             capture.addView(actions)
             recordAction = MaterialButton(this).apply {
                 fontFeatureSettings = "tnum"
+                val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
+                backgroundTintList = ColorStateList(states,
+                    intArrayOf(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHighest),
+                        MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerLowest))
+                )
+                val content = ColorStateList(states, intArrayOf(
+                    MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant),
+                    MaterialColors.getColor(this, MaterialR.attr.colorOnSurface)
+                ))
+                setTextColor(content)
+                iconTint = ColorStateList(states, intArrayOf(
+                    MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant),
+                    MaterialColors.getColor(this, MaterialR.attr.colorTertiary)
+                ))
+                stateListAnimator = null
+                elevation = 0f
                 minimumHeight = dp(48)
                 cornerRadius = dp(24)
                 insetTop = 0
@@ -217,7 +241,9 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             actions.addView(recordAction)
             inputAction = ImageButton(this).apply {
                 setImageResource(R.drawable.ic_record_inputs)
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                val ripple = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                setBackgroundResource(ripple.resourceId)
                 imageTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
                 setOnClickListener { chooseRecordingInputs(inputs, ::renderCapture) }
             }
@@ -273,24 +299,19 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             setQuery(state?.getString("query").orEmpty(), false)
         }
         if (dir == null) {
-            lateinit var filters: RadioGroup
-            var searching = false
-            fun updateSources() {
-                filters.visibility = if (searching || source != SessionSource.ALL) View.VISIBLE else View.GONE
-            }
-            filters = sourceFilters(source) { selected ->
+            val filters = sourceFilters(source) { selected ->
+                val direction = selected.ordinal.compareTo(source.ordinal)
                 source = selected
-                updateSources()
-                if (::list.isInitialized) filter(reset = true)
+                if (::list.isInitialized && direction != 0) {
+                    filter(reset = true)
+                    val logicalStart = if (list.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
+                    list.revealSwitch(offsetX = direction * logicalStart * list.dp(10).toFloat())
+                }
             }
             searchAction = librarySearchAction(toolbar, search, syncAction,
-                state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty()) { expanded ->
-                searching = expanded
-                updateSources()
-            }
-            updateSources()
+                state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty())
             layout.addView(filters, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(filters.dp(16), filters.dp(4), filters.dp(16), filters.dp(4))
+                setMargins(filters.dp(8), 0, filters.dp(8), 0)
             })
             clearFilters = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 setText(R.string.clear_recording_filters)
@@ -334,7 +355,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             adapter = this@RecordingLibraryActivity.adapter
             isFastScrollEnabled = true
             itemsCanFocus = true
-            if (dir == null) divider = null
+            if (dir == null) { divider = null; isVerticalScrollBarEnabled = false }
         }
         empty = TextView(this).apply { gravity = Gravity.CENTER; text = getString(R.string.loading) }
         val emptyState = LinearLayout(this).apply {
@@ -353,7 +374,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             body.addView(card, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 setMargins(card.dp(16), 0, card.dp(16), inset)
             })
-            list.clipToPadding = false
+            list.clipToPadding = true
             card.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateCaptureDockInset() }
         }
         search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
@@ -565,6 +586,12 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val stopping = RecordingSyncService.stopping
         syncAction.isEnabled = !stopping
         syncAction.setIcon(if (running) R.drawable.ic_pause else R.drawable.ic_sync_recordings)
+        syncAction.iconTintList = ColorStateList.valueOf(getColor(when {
+            stopping -> R.color.koe_outline
+            running -> R.color.koe_secondary
+            pending -> R.color.koe_sync_retry
+            else -> R.color.koe_on_surface
+        }))
         syncAction.title = when { stopping -> getString(R.string.sync_pausing); running -> getString(R.string.sync_pause); pending -> getString(R.string.sync_retry); else -> getString(R.string.sync_watch) }
         pausePending.isVisible = pending && !running
         val saved = syncState.getString("status", "").orEmpty()
@@ -764,9 +791,10 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             if (directory == null) {
                 val row = convertView as? SessionListRow ?: SessionListRow(this@RecordingLibraryActivity)
                 val next = shown.getOrNull(position + 1)
-                row.bind(item, dates.heading(item, shown.getOrNull(position - 1)), next == null || next.archiveDay != item.archiveDay, dates.time) {
+                row.bind(item, dates.heading(item, shown.getOrNull(position - 1)),
+                    next == null || next.archiveDay != item.archiveDay, dates.time) { play ->
                     search.clearFocus()
-                    enterSession(item.file, item)
+                    enterSession(item.file, item, play)
                 }
                 return row
             }
@@ -798,9 +826,11 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             player.play(file)
         } else playVerified(file, 0, span, hash)
     }
-    private fun enterSession(session: File, row: BrowserRow? = null) {
+    private fun enterSession(session: File, row: BrowserRow? = null, play: Boolean = false) {
         returningFromSession = true
-        startActivity(recordingReaderIntent(session).putExtra("watchRun", row?.runId))
+        startActivity(recordingReaderIntent(session).putExtra("watchRun", row?.runId).apply {
+            if (play) action = PLAY_ON_OPEN
+        })
     }
 
     private fun openTranscript(target: File) {

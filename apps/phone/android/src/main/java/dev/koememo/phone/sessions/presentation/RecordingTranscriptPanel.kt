@@ -1,5 +1,6 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.revealSwitch
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.ViewGroup
@@ -27,21 +28,24 @@ internal class RecordingTranscriptPanel(
     private val readingFrame: FrameLayout,
     private val player: RecordingPlayer,
     summary: RecordingOverviewPanel,
+    private val transcription: LinearLayout,
     health: android.view.View?,
     private val modeChanged: () -> Unit,
     private val onBack: () -> Unit,
 ) : ScrollView(screen) {
     private val playerSlot = FrameLayout(context)
+    private val card = LinearLayout(context)
     private val excerpt = TextView(context).apply {
-        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
+        setTextAppearance(R.style.KoeBody)
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+        setLineSpacing(0f, 1.14f)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
     }
     private val preview = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         minimumHeight = dp(48)
-        setPaddingRelative(dp(16), dp(10), dp(16), dp(12))
+        setPaddingRelative(dp(6), dp(14), dp(6), dp(8))
         isFocusable = true
         val ripple = android.util.TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
@@ -51,6 +55,9 @@ internal class RecordingTranscriptPanel(
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(0, dp(4), 0, 0)
             setText(R.string.open_full_transcript)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_next, 0)
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this,
+                android.content.res.ColorStateList.valueOf(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)))
             setTextAppearance(MaterialR.style.TextAppearance_Material3_LabelLarge)
             setTextColor(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
         })
@@ -61,15 +68,16 @@ internal class RecordingTranscriptPanel(
     val expanded get() = sheet != null
 
     init {
-        val card = LinearLayout(context).apply {
+        card.apply {
             orientation = LinearLayout.VERTICAL
             addView(playerSlot, LinearLayout.LayoutParams(-1, -2))
             addView(preview)
+            addView(transcription)
         }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(summary)
-            addView(card, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(8), dp(16), dp(16)) })
+            addView(summary, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(8), 0, 0) })
+            addView(card, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(12)) })
             health?.let { addView(it) }
         })
         playerSlot.addView(player, FrameLayout.LayoutParams(-1, -2))
@@ -89,6 +97,8 @@ internal class RecordingTranscriptPanel(
         val restoreFocus = preview.hasFocus()
         sheet = dialog
         host.removeView(header)
+        card.removeView(transcription)
+        header.addView(transcription, 1)
         playerSlot.removeView(player)
         readingFrame.addView(player, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         val content = LinearLayout(context).apply {
@@ -111,9 +121,12 @@ internal class RecordingTranscriptPanel(
             content.removeView(reader)
             readingFrame.removeView(player)
             if (screen.isDestroyed || screen.isFinishing) return@setOnDismissListener
+            header.removeView(transcription)
+            card.addView(transcription)
             host.addView(header, 0)
             playerSlot.addView(player, FrameLayout.LayoutParams(-1, -2))
             modeChanged()
+            if (preview.isShown) preview.revealSwitch(offsetY = -dp(6).toFloat())
             if (restoreFocus && preview.isShown) preview.requestFocus()
             post { scrollTo(0, detailScroll) }
         }

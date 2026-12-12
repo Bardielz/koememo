@@ -1,13 +1,17 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.playback.presentation.BandText
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.koememo.phone.playback.domain.AudioTrack
 import dev.koememo.phone.playback.domain.SessionPlayback
 import dev.koememo.phone.playback.presentation.RecordingPlayer
+import dev.koememo.phone.sessions.presentation.PLAY_ON_OPEN
+import dev.koememo.phone.sessions.presentation.recordingReaderIntent
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -25,6 +29,51 @@ class PlaybackExitTest {
             .put("data".toByteArray()).putInt(pcmBytes)
         wav.writeBytes(audio.array())
         return wav
+    }
+
+    @Test fun libraryPlayRequestRunsOnceEvenAfterRecreation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.filesDir, "audio/phone-local").apply { mkdirs() }
+        val dir = java.nio.file.Files.createTempDirectory(root.toPath(), "listen-").toFile()
+        val wav = wav(12)
+        fun View.findTransport(): RecordingPlayer? {
+            if (this is RecordingPlayer) return this
+            if (this is ViewGroup) for (i in 0 until childCount) {
+                getChildAt(i).findTransport()?.let { return it }
+            }
+            return null
+        }
+        try {
+            // The library discovers by extension. MediaPlayer probes the synthetic WAV header.
+            wav.copyTo(File(dir, "test.aac"))
+            val intent = context.recordingReaderIntent(dir).setAction(PLAY_ON_OPEN)
+            ActivityScenario.launch<TranscriptionActivity>(intent).use { scenario ->
+                fun position(): Int {
+                    var offset = 0
+                    scenario.onActivity { offset = it.window.decorView.findTransport()?.currentOffset ?: 0 }
+                    return offset
+                }
+                fun awaitPlayback() {
+                    val deadline = SystemClock.elapsedRealtime() + 5000
+                    while (position() < 150 && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50)
+                    assertTrue(position() >= 150)
+                }
+                awaitPlayback()
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                val paused = position()
+                SystemClock.sleep(350)
+                assertEquals(paused, position())
+                scenario.recreate()
+                awaitPlayback()
+                val restored = position()
+                SystemClock.sleep(350)
+                assertEquals(restored, position())
+            }
+        } finally {
+            wav.delete()
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun leavingThePageStopsSoundAndReturningKeepsThePosition() {
@@ -108,6 +157,15 @@ class PlaybackExitTest {
                     assertTrue(control(R.string.expand_player).performClick())
                     assertFalse(player.isCollapsed)
                     assertTrue(control(R.string.resume_playback).isEnabled)
+                    player.setRecordingBand(true)
+                    player.setArtworkWords(BandText(listOf("First")))
+                    player.setArtworkWords(BandText(listOf("Revised")))
+                    control(R.string.collapse_player).performClick()
+                    control(R.string.expand_player).performClick()
+                    assertFalse(player.isCollapsed)
+                    assertEquals(position, player.currentOffset)
+                    assertEquals(clip, player.preparedFile)
+                    assertEquals(255, player.background.alpha)
                     player.release()
                 }
             }

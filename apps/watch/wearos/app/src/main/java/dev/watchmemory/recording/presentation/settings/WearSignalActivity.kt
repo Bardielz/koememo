@@ -29,7 +29,7 @@ class WearSignalActivity : Activity() {
         }
     }
     private val countBadge by lazy {
-        WatchUi.statusBadge(this, "候选启动：0 次", WatchUi.Mint, WatchUi.MintSoft, WatchUi.Mint)
+        WatchUi.statusBadge(this, "候选启动：0 次", WatchUi.Accent, WatchUi.AccentSoft, WatchUi.Accent)
     }
     private val latest = linkedMapOf<String, String>()
     private val subscriptions = mutableListOf<WearSubscription.Active>()
