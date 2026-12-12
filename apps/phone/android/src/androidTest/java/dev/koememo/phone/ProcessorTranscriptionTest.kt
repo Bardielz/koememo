@@ -6,7 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.koememo.phone.transcription.infrastructure.InsufficientModelMemory
+import io.github.bardielz.fieldsignalkit.android.inference.InsufficientModelMemory
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import dev.koememo.phone.transcription.infrastructure.offline.openRecognizer

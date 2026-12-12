@@ -404,6 +404,8 @@ abstract class RecordingSyncService : JobService() {
                     enter("verify_hash")
                     if (part.sha256() != item.hash) { check(part.delete()); error("校验失败，请重试") }
                     android.system.Os.rename(part.path,target.path)
+                    dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue.published(
+                        this, directory = requireNotNull(target.parentFile))
                     libraryChanged.postValue(Unit)
                 }
                 enter("ack")
@@ -425,6 +427,8 @@ abstract class RecordingSyncService : JobService() {
                         checkActive()
                         progress.advanced(0)
                     }
+                    dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue.published(
+                        this, directory = File(nodeDirectory, id))
                 }
                 libraryChanged.postValue(Unit)
                 output.writeBoolean(true)

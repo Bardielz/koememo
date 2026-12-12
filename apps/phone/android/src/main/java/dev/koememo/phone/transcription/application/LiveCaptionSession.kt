@@ -7,7 +7,8 @@ import dev.koememo.asr.streaming.PcmFormat
 import dev.koememo.asr.streaming.withInputFormat
 import dev.koememo.asr.streaming.AsrUpdate
 import dev.koememo.asr.streaming.PcmTranscriptStream
-import java.util.concurrent.ArrayBlockingQueue
+import io.github.bardielz.fieldsignalkit.media.Pcm16Queue
+import java.util.concurrent.TimeoutException
 
 internal class LiveCaptionSession(
     private val open: ((AsrUpdate) -> Unit) -> PcmTranscriptStream,
@@ -15,19 +16,15 @@ internal class LiveCaptionSession(
     private val publish: (LiveCaption) -> Unit,
     private val reportFailure: (Throwable) -> Unit,
     private val input: PcmFormat = PcmFormat(RATE),
+    private val drainMs: Long = 5000,
 ) : AutoCloseable {
     companion object { const val RATE = 16000 }
-    private class Block(var bytes: ByteArray) {
-        var start = 0L
-        var count = 0
-    }
-    private val queue = ArrayBlockingQueue<Block>(65) // One slot reserved for the stop signal.
-    private val reusable = ArrayBlockingQueue<Block>(64)
-    private val end = Block(ByteArray(0))
-    @Volatile private var ending = false
+    init { require(drainMs > 0) }
+    private val queue = Pcm16Queue(input.channels)
+    private val events = Any()
+    @Volatile private var detached = false
     @Volatile private var failed = false
-    private var produced = 0L // Only the capture thread writes this; ending publishes its final value.
-    // Decoder thread owns this boundary until close joins it. A draft has no saved text yet.
+    private var closed = false
     private var finalizedThrough = 0L
     // Bound the live reading window. The journal retains the entire recording.
     private var recent = emptyList<LiveLine>()
@@ -35,16 +32,11 @@ internal class LiveCaptionSession(
 
     /** Called on the capture thread. The recorder reuses its source buffer. */
     fun offer(bytes: ByteArray, count: Int) {
-        if (ending || count <= 0) return
-        val start = produced
-        produced += count / (2 * input.channels)
-        if (failed || queue.remainingCapacity() <= 1) return
-        val block = reusable.poll() ?: Block(ByteArray(count))
-        if (block.bytes.size < count) block.bytes = ByteArray(count)
-        bytes.copyInto(block.bytes, endIndex = count)
-        block.start = start
-        block.count = count
-        queue.offer(block)
+        queue.offer(bytes, count, failed)
+    }
+
+    private inline fun event(action: () -> Unit) = synchronized(events) {
+        if (!detached) action()
     }
 
     private fun save(kind: String, start: Long, end: Long, text: String = "", notice: CaptionStatus? = null) {
@@ -58,41 +50,39 @@ internal class LiveCaptionSession(
     private fun recognize() {
         var consumed = 0L
         try {
-            publish(LiveCaption(notice = CaptionStatus.LOADING))
+            if (detached) return
+            event { publish(LiveCaption(notice = CaptionStatus.LOADING)) }
             var base = 0L
             open { update ->
-                if (update.isFinal && update.text.isNotBlank())
-                    save("sentence", base + update.startSample, base + update.endSample, update.text)
-                else publish(LiveCaption(recent, update.text))
-                if (update.isFinal) finalizedThrough = base + update.endSample
-            }.withInputFormat(input).use { decoder ->
-                var scratch = FloatArray(0)
-                publish(LiveCaption(notice = CaptionStatus.LISTENING))
-                while (true) {
-                    val block = queue.take()
-                    if (block === end) break
-                    if (block.start > consumed) {
-                        decoder.finish()
-                        save("gap", input.captionSamples(consumed), input.captionSamples(block.start))
-                        decoder.reset()
-                        base = input.captionSamples(block.start)
-                    }
-                    val samples = block.count / 2
-                    val endFrame = block.start + samples / input.channels
-                    if (scratch.size != samples) scratch = FloatArray(samples)
-                    for (i in scratch.indices) {
-                        val low = block.bytes[2 * i].toInt() and 255
-                        val high = block.bytes[2 * i + 1].toInt() shl 8
-                        scratch[i] = (low or high).toShort() / 32768f
-                    }
-                    // Only the copied floats are used beyond this point.
-                    reusable.offer(block)
-                    decoder.accept(scratch)
-                    consumed = endFrame
+                event {
+                    if (update.isFinal && update.text.isNotBlank())
+                        save("sentence", base + update.startSample, base + update.endSample, update.text)
+                    else publish(LiveCaption(recent, update.text))
+                    if (update.isFinal) finalizedThrough = base + update.endSample
                 }
+            }.withInputFormat(input).use { decoder ->
+                event { publish(LiveCaption(notice = CaptionStatus.LISTENING)) }
+                while (!detached) {
+                    val more = queue.read { frame, pcm ->
+                        if (detached) return@read
+                        if (frame > consumed) {
+                            decoder.finish()
+                            if (detached) return@read
+                            event { save("gap", input.captionSamples(consumed), input.captionSamples(frame)) }
+                            decoder.reset()
+                            base = input.captionSamples(frame)
+                        }
+                        if (!detached) decoder.accept(pcm)
+                        consumed = frame + pcm.size / input.channels
+                    }
+                    if (!more) break
+                }
+                if (detached) return
                 decoder.finish()
-                if (produced > consumed) save("gap", input.captionSamples(consumed), input.captionSamples(produced))
-                if (recent.isEmpty()) publish(LiveCaption(notice = CaptionStatus.EMPTY))
+                event {
+                    if (queue.frames > consumed) save("gap", input.captionSamples(consumed), input.captionSamples(queue.frames))
+                    if (recent.isEmpty()) publish(LiveCaption(notice = CaptionStatus.EMPTY))
+                }
             }
         } catch (e: Exception) {
             failure(input.captionSamples(consumed), e)
@@ -100,22 +90,30 @@ internal class LiveCaptionSession(
             failure(input.captionSamples(consumed), e)
         }
     }
-    private fun failure(at: Long, error: Throwable) {
+    private fun failure(at: Long, error: Throwable) = event {
         failed = true
         reportFailure(error)
         runCatching { save("error", at, at) }
         publish(LiveCaption(notice = CaptionStatus.FAILED))
     }
+    fun finishInput() = queue.finishInput()
+
+    // The owner thread alone releases native state. A blocked decoder may outlive this session.
     @Synchronized override fun close() {
-        if (!ending) {
-            ending = true
-            queue.offer(end)
-        }
-        worker.join()
-        val endSample = input.captionSamples(produced)
-        if (failed && endSample > finalizedThrough) {
-            runCatching { save("gap", finalizedThrough, endSample, notice = CaptionStatus.FAILED) }
-                .onFailure(reportFailure)
+        if (closed) return
+        finishInput()
+        try { worker.join(drainMs) }
+        catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        synchronized(events) {
+            detached = true
+            closed = true
+            val endSample = input.captionSamples(queue.frames)
+            val timeout = worker.isAlive
+            if (timeout) reportFailure(TimeoutException("Live transcript drain expired"))
+            if ((failed || timeout) && endSample > finalizedThrough) {
+                runCatching { save("gap", finalizedThrough, endSample, notice = CaptionStatus.FAILED) }
+                    .onFailure(reportFailure)
+            }
         }
     }
 }

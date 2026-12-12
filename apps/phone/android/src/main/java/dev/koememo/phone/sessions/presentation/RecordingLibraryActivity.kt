@@ -1,5 +1,6 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.recording.infrastructure.label
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
@@ -24,7 +25,7 @@ import dev.koememo.phone.transcription.presentation.showTranscriptionQueue
 import dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue
 import dev.koememo.phone.SyncService
 import dev.koememo.phone.TranscriptionActivity
-import dev.koememo.phone.bootstrap.PhoneInference
+import io.github.bardielz.fieldsignalkit.android.inference.AndroidInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.presentation.dp
@@ -45,7 +46,7 @@ import dev.koememo.phone.sessions.infrastructure.localSegments
 import dev.koememo.phone.settings.presentation.showExperiments
 import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
-import dev.koememo.phone.transcription.application.InferenceCapability
+import io.github.bardielz.fieldsignalkit.android.inference.InferenceCapability
 import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
@@ -148,6 +149,16 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 return
             }
         }
+        io.execute {
+            for (pending in File(filesDir, "phone-capture-pending").listFiles().orEmpty()) {
+                if (PhoneCaptureService.running) break
+                if (!pending.isDirectory) continue
+                val journal = File(root, "$PHONE_SOURCE/${pending.name}/${TimelineJournal.FILE}")
+                runCatching {
+                    dev.koememo.recovery.RecordingRecovery.reconcile(journal, pending) { !PhoneCaptureService.running }
+                }.onFailure { android.util.Log.w("RecordingRecovery", "Phone tail pending", it) }
+            }
+        }
         RecordingSyncService.libraryChanged.observe(this) {
             if (!refreshPending) {
                 refreshPending = true
@@ -187,7 +198,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown) }
             toolbar.action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             toolbar.action(getString(R.string.experimental)) {
-                showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)
+                showExperiments(this, if (AndroidInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)
             }
             val dock = LiveRecordingDock(this)
             capturePanel = dock
@@ -355,7 +366,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
 
     private fun orderLabel() = if (orderByGroup) "按录制轮次 ▾" else "最近存入 ▾"
     private fun chooseLiveModel() {
-        val capabilities = PhoneInference.capabilities(this)
+        val capabilities = AndroidInference.capabilities(this)
         val installed = AsrChoice.choices.filter {
             it.family != AsrFamily.SENSE && it.processor.capability?.let(capabilities::offers) == true && LiveAsrEngine.installed(this, it)
         }
@@ -659,7 +670,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                                 val digest = recordingNames.overview(session, null)?.value
                                 val name = recordingNames.manualName(session) ?: digest?.title ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
                                 rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty(),
-                                    summary = digest?.summary).copy(hasAudio = local.isNotEmpty())
+                                    summary = digest?.summary).copy(hasAudio = local.isNotEmpty(),
+                                        archiveOnly = !session.isPhoneSession())
                             }
                         }.sortedWith(compareByDescending<BrowserRow> { it.archiveDay }.thenByDescending { it.recordedAt }.thenBy { it.key })
                 } else {

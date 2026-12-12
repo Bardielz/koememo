@@ -23,13 +23,18 @@ private fun sizes(dir: File, names: Set<String>) =
     names.sorted().joinToString("\n") { "$it=${File(dir, it).length()}" }
 
 internal fun modelReady(dir: File, names: Set<String>): Boolean {
+    if (!dir.exists()) synchronized(publication) {
+        val backup = File(dir.parentFile, dir.name + ".previous")
+        if (!dir.exists() && backup.isDirectory) backup.renameTo(dir)
+    }
     if (!names.all { File(dir, it).let { f -> f.isFile && f.length() > 0 } }) return false
     val receipt = File(dir, RECEIPT)
     return !receipt.exists() || runCatching { receipt.readText() == sizes(dir, names) }.getOrDefault(false)
 }
 
 // Only publish a complete, SHA-verified stage. Restore the prior directory if publication fails.
-@Synchronized internal fun publishModel(stage: File, destination: File, names: Set<String>) {
+private val publication = Any()
+internal fun publishModel(stage: File, destination: File, names: Set<String>) = synchronized(publication) {
     check(modelReady(stage, names))
     File(stage, RECEIPT).writeText(sizes(stage, names))
     val backup = File(destination.parentFile, destination.name + ".previous")
@@ -65,6 +70,7 @@ internal fun modelReady(dir: File, names: Set<String>): Boolean {
         }
         check(files.keys.all { File(stage, it).isFile }) { context.getString(R.string.model_missing, files.keys.joinToString(", ")) }
         publishModel(stage, destination, files.keys)
+        TranscriptionQueue.published(context, model = id)
     } finally { stage.deleteRecursively() }
 }
 internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }

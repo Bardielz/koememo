@@ -1,17 +1,20 @@
 package dev.koememo.phone.speakers.infrastructure
 
+import dev.koememo.phone.sessions.infrastructure.scopedKey
+import dev.koememo.phone.sessions.infrastructure.requireRun
+import dev.koememo.phone.transcription.application.InferenceCoordinator
+import io.github.bardielz.fieldsignalkit.runtime.Workload
 import android.content.Context
 import android.os.SystemClock
-import java.util.concurrent.atomic.AtomicBoolean
 import androidx.work.*
 import dev.koememo.phone.sessions.infrastructure.loadAudioSession
 import java.io.File
 import java.util.concurrent.CancellationException
 
 /** A session references one analysis namespace. IDs and names stay together in their original store. */
-internal class SessionSpeakers(val context: Context, val directory: File) {
-    private val key = directory.canonicalFile.relativeTo(File(context.filesDir, "audio").canonicalFile).path
-        .also { require(it.isNotBlank() && !it.startsWith("..")) }
+internal class SessionSpeakers(val context: Context, val directory: File, val run: String? = null) {
+    private val key = scopedKey(directory.canonicalFile.relativeTo(File(context.filesDir, "audio").canonicalFile).path
+        .also { require(it.isNotBlank() && !it.startsWith("..")) }, run)
     private val prefs = context.getSharedPreferences("speaker-timelines", Context.MODE_PRIVATE)
     val workName = "speaker-analysis/$key"
     var automatic: Boolean
@@ -34,7 +37,7 @@ internal class SessionSpeakers(val context: Context, val directory: File) {
     fun select(method: SpeakerMethod) { prefs.edit().putString(key, method.name).apply() }
     fun start() {
         val request = OneTimeWorkRequestBuilder<SessionSpeakerWorker>()
-            .setInputData(workDataOf("directory" to directory.canonicalPath, "method" to method().name)).build()
+            .setInputData(workDataOf("directory" to directory.canonicalPath, "method" to method().name, "run" to run)).build()
         WorkManager.getInstance(context).enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request)
     }
     fun stop() { WorkManager.getInstance(context).cancelUniqueWork(workName) }
@@ -43,22 +46,28 @@ internal class SessionSpeakers(val context: Context, val directory: File) {
 }
 
 class SessionSpeakerWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
+    private class YieldSpeaker : Exception()
     override fun doWork(): Result {
         val directory = File(requireNotNull(inputData.getString("directory")))
         val method = SpeakerMethod.valueOf(requireNotNull(inputData.getString("method")))
-        val store = SpeakerStore(applicationContext, directory, method)
-        if (!lease.compareAndSet(false, true)) return Result.retry()
+        val run = inputData.getString("run")
+        val store = SpeakerStore(applicationContext, directory, method, run)
+        if (!InferenceCoordinator.tryAcquire(Workload.SPEAKERS)) return Result.retry()
         val deadline = SystemClock.elapsedRealtime() + 8 * 60_000
         return try {
             val data = store.analysis()
-            val clips = loadAudioSession(directory).clips
+            val scope = directory.requireRun(run)
+            val clips = loadAudioSession(directory, run = scope).clips
+            require(clips.none { it.hashMismatch }) { "音频校验失败，请重新同步" }
+            if (scope != null && clips.size < scope.files.size)
+                return Result.failure(workDataOf("error" to applicationContext.getString(dev.koememo.phone.R.string.run_wait_remaining)))
             val todo = clips.filter { SpeakerStore.turns(data, it) == null }
             if (todo.isEmpty()) return Result.success()
             var saved = clips.size - todo.size
             var firstError: String? = null
             method.open(applicationContext).use { engine ->
                 for (clip in todo) {
-                    if (SystemClock.elapsedRealtime() >= deadline) return Result.retry()
+                    if (InferenceCoordinator.liveWaiting || SystemClock.elapsedRealtime() >= deadline) return Result.retry()
                     if (isStopped) throw CancellationException()
                     val partial = store.partial(data, clip)
                     val profiles = SpeakerStore.profiles(partial ?: data)
@@ -76,8 +85,11 @@ class SessionSpeakerWorker(context: Context, parameters: WorkerParameters) : Wor
                                 val end = offset + pcm.size / 16
                                 store.checkpoint(data, clip, end, turns, profiles)
                                 progress(end)
+                                if (InferenceCoordinator.liveWaiting) throw YieldSpeaker()
                             }
                         }
+                    } catch (_: YieldSpeaker) {
+                        return Result.retry()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: InterruptedException) {
@@ -96,7 +108,6 @@ class SessionSpeakerWorker(context: Context, parameters: WorkerParameters) : Wor
             Result.failure(workDataOf("error" to (error.localizedMessage ?: error.javaClass.simpleName).take(256)))
         } catch (error: LinkageError) {
             Result.failure(workDataOf("error" to error.javaClass.simpleName))
-        } finally { lease.set(false) }
+        } finally { InferenceCoordinator.release(Workload.SPEAKERS) }
     }
-    companion object { private val lease = AtomicBoolean() }
 }

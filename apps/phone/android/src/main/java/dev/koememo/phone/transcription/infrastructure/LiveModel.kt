@@ -1,13 +1,14 @@
 package dev.koememo.phone.transcription.infrastructure
 
+import io.github.bardielz.fieldsignalkit.android.inference.InferenceCapability
+import io.github.bardielz.fieldsignalkit.android.inference.withPortableFallback
+import io.github.bardielz.fieldsignalkit.android.inference.InferenceUnavailable
+import io.github.bardielz.fieldsignalkit.android.inference.verifyForLoad
 import android.content.Context
-import com.k2fsa.sherpa.onnx.*
-import dev.koememo.phone.bootstrap.PhoneInference
+import io.github.bardielz.fieldsignalkit.android.speech.openZipformer
+import io.github.bardielz.fieldsignalkit.android.inference.AndroidInference
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
-import dev.koememo.phone.transcription.application.InferenceCapability
-import dev.koememo.phone.transcription.application.InferenceUnavailable
 import dev.koememo.phone.transcription.application.StreamingDecoder
-import dev.koememo.phone.transcription.application.withPortableFallback
 import dev.koememo.phone.transcription.infrastructure.offline.modelReady
 import java.io.File
 
@@ -32,46 +33,19 @@ internal object LiveModel {
     fun installed(context: Context) = modelReady(File(context.filesDir, ID), weights.keys)
     fun open(context: Context): StreamingDecoder {
         val dir = File(context.filesDir, ID)
+        verifyForLoad(dir, weights)
         fun path(name: String) = File(dir, name).absolutePath
-        fun load(encoder: String) = OnlineRecognizer(config = OnlineRecognizerConfig(modelConfig = OnlineModelConfig(
-            transducer = OnlineTransducerModelConfig(encoder, path("decoder.onnx"), path("joiner.int8.onnx")),
-            tokens = path("tokens.txt"), modelType = "zipformer2", numThreads = 2)))
         val single = singleFile(context)
         val original = path("encoder.int8.onnx")
         val preferred = if (PhoneExperiments.enabled(context) && singleEnabled(context) && single.isFile &&
-            PhoneInference.backends(context).offers(InferenceCapability.LIVE_SINGLE_CPU)) single.path else original
-        val (model, initial) = withPortableFallback(preferred, original, { true }, {
+            AndroidInference.backends(context).offers(InferenceCapability.LIVE_SINGLE_CPU)) single.path else original
+        return withPortableFallback(preferred, original, { true }, {
             android.util.Log.w("KoeMemoLiveASR", "Single-stream model unavailable, loading original", it)
         }) { encoder ->
             try {
-                val recognizer = load(encoder)
-                try { recognizer to recognizer.createStream() } catch (e: Throwable) {
-                    recognizer.release()
-                    throw e
-                }
+                if (encoder != original) verifyForLoad(requireNotNull(single.parentFile), mapOf(SINGLE_FILE to SINGLE_SHA))
+                openZipformer(File(encoder), File(dir, "decoder.onnx"), File(dir, "joiner.int8.onnx"), File(dir, "tokens.txt"))
             } catch (error: RuntimeException) { throw InferenceUnavailable("Could not create live decoder", error) }
-        }
-        return object : StreamingDecoder {
-            private var stream = initial
-            override fun accept(pcm: FloatArray) { stream.acceptWaveform(pcm, 16000) }
-            override fun drain(): Boolean {
-                var advanced = false
-                while (model.isReady(stream)) {
-                    model.decode(stream)
-                    advanced = true
-                }
-                return advanced
-            }
-            override fun finishInput() = stream.inputFinished()
-            override fun text() = model.getResult(stream).text.trim()
-            override fun endpoint() = model.isEndpoint(stream)
-            override fun nextSentence() = model.reset(stream)
-            override fun restart() {
-                val next = model.createStream()
-                stream.release()
-                stream = next
-            }
-            override fun close() { try { stream.release() } finally { model.release() } }
         }
     }
 }

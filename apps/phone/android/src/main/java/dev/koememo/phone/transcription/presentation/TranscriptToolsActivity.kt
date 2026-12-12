@@ -1,5 +1,9 @@
 package dev.koememo.phone.transcription.presentation
 
+import dev.koememo.phone.transcription.infrastructure.lab.preferredBackend
+import dev.koememo.phone.sessions.infrastructure.scopedKey
+import dev.koememo.phone.transcription.application.InferenceCoordinator
+import io.github.bardielz.fieldsignalkit.runtime.Workload
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -9,12 +13,12 @@ import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.koememo.phone.R
-import dev.koememo.phone.bootstrap.PhoneInference
+import io.github.bardielz.fieldsignalkit.android.inference.AndroidInference
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.dp
 import dev.koememo.phone.presentation.navigationBar
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
-import dev.koememo.phone.transcription.application.withPortableFallback
+import io.github.bardielz.fieldsignalkit.android.inference.withPortableFallback
 import dev.koememo.phone.transcription.domain.TranscriptLine
 import dev.koememo.phone.transcription.domain.sourceTime
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
@@ -48,16 +52,16 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     @Volatile private var worker: TranscriptWorker? = null
     @Volatile private var closed = false
+    private val watchRun get() = intent.getStringExtra("watchRun")
     private lateinit var session: String
     private var batches = emptyList<List<TranscriptLine>>()
     private var selection = 0
     private var pending: TranscriptModel? = null
     private var busy = false
     private val backendSettings by lazy { getSharedPreferences("transcript-inference", MODE_PRIVATE) }
-    private val backends by lazy { PhoneInference.capabilities(this) }
+    private val backends by lazy { AndroidInference.capabilities(this) }
     private val preferNpu get() = backendSettings.getBoolean("prefer_htp", true)
-    private fun preferredBackend(model: TranscriptModel) = if (preferNpu && backends.offers(TranscriptBackend.HTP.capability(model)))
-        TranscriptBackend.HTP else TranscriptBackend.CPU
+
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -65,7 +69,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         val root = File(filesDir, "audio").canonicalFile.toPath()
         if (!PhoneExperiments.enabled(this) || !directory.isDirectory ||
             directory.toPath() == root || !directory.toPath().startsWith(root)) { finish(); return }
-        session = root.relativize(directory.toPath()).toString()
+        session = scopedKey(root.relativize(directory.toPath()).toString(), watchRun)
         engine = AsrChoice.from(intent.getStringExtra("engine"))
         selection = state?.getInt("selection") ?: 0
         pending = state?.getString("pending")?.let(TranscriptModel::valueOf)
@@ -94,7 +98,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         page.isFocusableInTouchMode = true
         setContentView(page)
         work("正在读取已保存的文字稿") {
-            val windows = searchManuscript(directory, engine).lines
+            val windows = searchManuscript(directory, engine, watchRun).lines
             val groups = mutableListOf<MutableList<TranscriptLine>>()
             var chars = 0
             for (line in windows) {
@@ -136,20 +140,20 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
         form.removeAllViews()
         query.isEnabled = !busy
         val availableModels = TranscriptModel.entries.filter { model ->
-            TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
+            TranscriptBackend.entries.any { backends.offers(it.capability(model.embedding)) }
         }
         query.visibility = if (availableModels.any { it.embedding }) android.view.View.VISIBLE else android.view.View.GONE
-        for (model in availableModels.filter { it.embedding && it.file(this).isFile }) {
+        for (model in availableModels.filter { it.embedding && it.installed(this) }) {
             button(getString(R.string.semantic_search, model.title), batches.isNotEmpty()) {
                 val term = query.text.toString().trim()
                 if (term.isEmpty()) query.error = getString(R.string.semantic_query)
                 else search(model, term)
             }
         }
-        for (model in availableModels.filterNot { it.file(this).isFile }) button("导入 ${model.title}") {
+        for (model in availableModels.filterNot { it.installed(this) }) button("导入 ${model.title}") {
             pending = model; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
         }
-        if (TranscriptModel.entries.any { backends.offers(TranscriptBackend.HTP.capability(it)) }) {
+        if (TranscriptModel.entries.any { backends.offers(TranscriptBackend.HTP.capability(it.embedding)) }) {
             button("推理处理器　" + if (preferNpu) "优先 NPU" else "CPU") {
                 MaterialAlertDialogBuilder(this).setTitle("纪要和索引处理器")
                     .setSingleChoiceItems(arrayOf("优先 NPU", "CPU"), if (preferNpu) 0 else 1) { dialog, i ->
@@ -167,15 +171,15 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
                 }.show()
         }
         val readers = listOf(TranscriptModel.MEETING, TranscriptModel.BASE)
-        if (availableModels.containsAll(readers)) button("比较两种纪要", readers.all { it.file(this).isFile }) { compare(readers) }
+        if (availableModels.containsAll(readers)) button("比较两种纪要", readers.all { it.installed(this) }) { compare(readers) }
         for (model in availableModels.filter { it.embedding }) {
-            button("建立整场 ${model.title} 文字索引", model.file(this).isFile) {
+            button("建立整场 ${model.title} 文字索引", model.installed(this)) {
                 work("建立索引中") {
-                    val manuscript = searchManuscript(directory, engine)
+                    val manuscript = searchManuscript(directory, engine, watchRun)
                     val lines = manuscript.lines
                     val backend = withWorker(model) { selected, infer ->
                         TranscriptIndex(this).use { index ->
-                            index.build(session, engine.key, model, lines, infer, { done ->
+                            index.build(session, engine.family.modelId, model, lines, infer, { done ->
                                 check(!closed)
                                 if (done % 10 == 0) ui { status.text = "${selected.label} 索引 $done / ${lines.size}" }
                             }, selected, manuscript::key)
@@ -189,13 +193,13 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     private fun search(model: TranscriptModel, term: String) {
         matches.removeAllViews()
         work(getString(R.string.semantic_working)) {
-            val manuscript = searchManuscript(directory, engine)
+            val manuscript = searchManuscript(directory, engine, watchRun)
             val lines = manuscript.lines
             var hits = emptyList<TranscriptHit>()
             val processor = withWorker(model) { backend, infer ->
                 TranscriptIndex(this).use { index ->
-                    index.build(session, engine.key, model, lines, infer, { check(!closed) }, backend, manuscript::key)
-                    hits = index.search(session, engine.key, model, backend, lines, term, infer, sourceKey = manuscript::key)
+                    index.build(session, engine.family.modelId, model, lines, infer, { check(!closed) }, backend, manuscript::key)
+                    hits = index.search(session, engine.family.modelId, model, backend, lines, term, infer, sourceKey = manuscript::key)
                 }
             }
             ui {
@@ -219,7 +223,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     private fun playHit(source: SearchSource) {
         work(getString(R.string.semantic_verify)) {
             check(source.clips.all { it.file.sha256() == it.hash }) { getString(R.string.semantic_stale_audio) }
-            val current = searchManuscript(directory, engine).sources.firstOrNull(source::sameSource)
+            val current = searchManuscript(directory, engine, watchRun).sources.firstOrNull(source::sameSource)
                 ?: error(getString(R.string.semantic_stale_text))
             ui {
                 if (current.clips.size == 1) player.play(current.line.clip.file, current.line.start,
@@ -249,7 +253,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
             try {
                 check(!closed)
                 call(backend) { prompt ->
-                    val current = instance ?: TranscriptWorker(this, model, backend).also {
+                    val current = instance ?: TranscriptWorker(this, model, backend, cancelled = { closed }).also {
                         instance = it
                         worker = it
                     }
@@ -262,13 +266,15 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
             }
             return backend
         }
-        return withPortableFallback(preferredBackend(model), TranscriptBackend.CPU, { !closed }, { failure ->
+        return InferenceCoordinator.run(if (model.embedding) Workload.EMBED else Workload.SUMMARY, { closed }) {
+            withPortableFallback(preferredBackend(this, model), TranscriptBackend.CPU, { !closed }, { failure ->
             android.util.Log.w("KoeMemoGemma", "${model.name} accelerator unavailable; retrying on CPU", failure)
             ui { status.text = "${model.title} · NPU 不可用，正在用 CPU 重试" }
-        }, ::execute)
+            }, ::execute)
+        }
     }
-    private fun noteFile(model: TranscriptModel, lines: List<TranscriptLine>, preference: TranscriptBackend = preferredBackend(model)): AtomicFile {
-        val fingerprint = stableDigest(org.json.JSONArray(listOf("notes-v1", session, engine.key, model.sha,
+    private fun noteFile(model: TranscriptModel, lines: List<TranscriptLine>, preference: TranscriptBackend = preferredBackend(this, model)): AtomicFile {
+        val fingerprint = stableDigest(org.json.JSONArray(listOf("notes-v1", session, engine.family.modelId, model.sha,
             lines.first().clip.file.name, lines.first().clip.hash) + lines.map { listOf(it.start, it.end, it.speaker, it.text) }).toString())
         val suffix = if (preference == TranscriptBackend.CPU) "" else "-htp-preferred"
         return AtomicFile(File(filesDir, "meeting-notes/$fingerprint$suffix.json"))

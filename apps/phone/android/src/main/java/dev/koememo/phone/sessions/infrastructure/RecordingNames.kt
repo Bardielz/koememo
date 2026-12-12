@@ -38,7 +38,16 @@ internal class RecordingNames(context: Context) {
         }.getOrNull()
     }
 
-    fun saveOverview(directory: File, run: String?, result: SavedOverview) {
+    private companion object { val revisions = Any() }
+    fun revision(directory: File, run: String?) = overviews.getLong("revision:" + key(directory, run), 0)
+    fun invalidate(directory: File, run: String?) = synchronized(revisions) {
+        val id = key(directory, run)
+        overviews.edit().remove(id).putLong("revision:" + id, revision(directory, run) + 1).apply()
+    }
+
+    fun saveOverview(directory: File, run: String?, result: SavedOverview,
+                     expected: Long = revision(directory, run)) = synchronized(revisions) {
+        if (revision(directory, run) != expected) return@synchronized
         val record = JSONObject().put("title", result.value.title).put("keywords", JSONArray(result.value.keywords))
             .put("summary", result.value.summary).put("sampled", result.sampled).put("digest", result.sourceDigest)
         if (result.value.keywordForms.isNotEmpty()) record.put("keyword_forms", JSONObject(result.value.keywordForms))

@@ -1,5 +1,6 @@
 package dev.koememo.phone.transcription.infrastructure.offline
 
+import io.github.bardielz.fieldsignalkit.runtime.TaskState
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.BroadcastReceiver
@@ -23,7 +24,12 @@ internal fun transcriptionScope(path: String, watchRun: String?) = watchRun?.let
 internal data class TranscriptionTarget(val file: File, val watchRun: String?)
 
 internal data class TranscriptionTask(val job: Int, val token: String, val path: String, val engine: String,
-                                      val charging: Boolean, val priority: Boolean = false, val watchRun: String? = null) {
+                                      val charging: Boolean, val priority: Boolean = false, val watchRun: String? = null,
+                                      val state: TaskState = TaskState.QUEUED, val retries: Int = 0) {
+    fun matches(choice: AsrChoice) = AsrChoice.known(engine)?.family == choice.family
+    val pending get() = state == TaskState.QUEUED || state == TaskState.WAIT_AUDIO || state == TaskState.WAIT_MODEL
+    fun wake(event: TaskState) = if (state == event && (state == TaskState.WAIT_AUDIO || state == TaskState.WAIT_MODEL))
+        copy(state = TaskState.QUEUED, retries = 0) else this
     val statusScope get() = transcriptionScope(path, watchRun)
     fun covers(target: String, run: String? = null) = watchRun == run && (path == target || (run == null && File(target).parent == path))
     fun overlaps(other: TranscriptionTask) = path == other.path || File(other.path).parent == path || File(path).parent == other.path
@@ -32,7 +38,7 @@ internal data class TranscriptionTask(val job: Int, val token: String, val path:
 internal fun transcriptionPlan(tasks: List<TranscriptionTask>, capacity: Int,
                                charging: Boolean = true): List<TranscriptionTask> {
     val planned = mutableListOf<TranscriptionTask>()
-    for (task in tasks.sortedWith(compareBy<TranscriptionTask> { it.charging && !charging }.thenByDescending { it.priority })) {
+    for (task in tasks.filter { it.state == TaskState.QUEUED }.sortedWith(compareBy<TranscriptionTask> { it.charging && !charging }.thenByDescending { it.priority })) {
         if (planned.size >= capacity) break
         if (planned.none { it.overlaps(task) }) planned += task
     }
@@ -47,14 +53,17 @@ internal object TranscriptionQueue {
     private fun scheduler(c: Context) = c.getSystemService(JobScheduler::class.java)
     private val componentName = TranscriptionJob::class.java.name
 
-    fun tasks(c: Context): List<TranscriptionTask> {
+    fun tasks(c: Context) = entries(c).filter { it.pending }
+
+    private fun entries(c: Context): List<TranscriptionTask> {
         val stored = prefs(c).getString("batch_v1", null)
         if (stored != null) {
             val array = JSONArray(stored)
             return List(array.length()) { i ->
                 val row = array.getJSONObject(i)
                 TranscriptionTask(row.getInt("job"), row.getString("token"), row.getString("path"),
-                    row.getString("engine"), row.getBoolean("charging"), row.optBoolean("priority"), row.optString("watch_run").takeIf { it.isNotEmpty() })
+                    row.getString("engine"), row.getBoolean("charging"), row.optBoolean("priority"), row.optString("watch_run").takeIf { it.isNotEmpty() },
+                    TaskState.entries.find { it.name == row.optString("state") } ?: TaskState.QUEUED, row.optInt("retries"))
             }
         }
         val request = prefs(c).getString("request", null) ?: return emptyList()
@@ -90,7 +99,8 @@ internal object TranscriptionQueue {
     private fun save(c: Context, tasks: List<TranscriptionTask>) {
         val data = JSONArray()
         for (task in tasks) data.put(JSONObject().put("job", task.job).put("token", task.token)
-            .put("path", task.path).put("engine", task.engine).put("charging", task.charging).put("priority", task.priority).put("watch_run", task.watchRun))
+            .put("path", task.path).put("engine", task.engine).put("charging", task.charging).put("priority", task.priority).put("watch_run", task.watchRun)
+            .put("state", task.state.name).put("retries", task.retries))
         check(prefs(c).edit().putString("batch_v1", data.toString()).remove("request").commit())
     }
 
@@ -99,7 +109,8 @@ internal object TranscriptionQueue {
             c.getSystemService(BatteryManager::class.java).isCharging)
 
     fun reconcile(c: Context) {
-        if (app == null) {
+        val first = app == null
+        if (first) {
             app = c.applicationContext
             c.applicationContext.registerReceiver(object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
@@ -108,6 +119,19 @@ internal object TranscriptionQueue {
                 }
             }, IntentFilter(Intent.ACTION_POWER_CONNECTED).apply { addAction(Intent.ACTION_POWER_DISCONNECTED) })
             AsrLanes.changed = { main.post { app?.let { reconcile(it); OfflineTranscriptionJob.notifyChange(null) } } }
+        }
+        if (first) {
+            // Reconcile a publication interrupted between filesystem rename and its notification.
+            val rows = entries(c)
+            val restored = rows.map { task ->
+                when (task.state) {
+                    TaskState.WAIT_AUDIO -> task.wake(TaskState.WAIT_AUDIO)
+                    TaskState.WAIT_MODEL -> if (AsrChoice.known(task.engine)?.family?.installed(c) == true)
+                        task.wake(TaskState.WAIT_MODEL) else task
+                    else -> task
+                }
+            }
+            if (rows != restored) save(c, restored)
         }
         val tasks = tasks(c)
         if (tasks.isNotEmpty() && !prefs(c).contains("batch_v1")) save(c, tasks)
@@ -133,11 +157,15 @@ internal object TranscriptionQueue {
         enqueueTargets(c, files.map { TranscriptionTarget(it, watchRun) }, choice, priority)
 
     fun enqueueTargets(c: Context, targets: List<TranscriptionTarget>, choice: AsrChoice, priority: Boolean): Int {
-        val queue = tasks(c).toMutableList()
-        val count = queue.size
+        val queue = entries(c).toMutableList()
+        val count = queue.count { it.pending }
         for ((file, watchRun) in targets) {
             val path = file.canonicalPath
-            var index = queue.indexOfFirst { it.engine == choice.key && it.covers(path, watchRun) }
+            var index = queue.indexOfFirst { it.matches(choice) && it.path == path && it.watchRun == watchRun }
+            if (index >= 0 && queue[index].state != TaskState.QUEUED) {
+                queue.removeAt(index)
+                index = -1
+            }
             if (index < 0) {
                 val uuid = UUID.randomUUID()
                 var id = 0x4b000000 or (uuid.hashCode() and 0x00ffffff)
@@ -150,14 +178,58 @@ internal object TranscriptionQueue {
         save(c, queue)
         reconcile(c)
         OfflineTranscriptionJob.notifyChange(null)
-        return queue.size - count
+        return queue.count { it.pending } - count
     }
 
-    fun remove(c: Context, token: String) {
-        val tasks = tasks(c)
-        if (tasks.none { it.token == token }) return
-        save(c, tasks.filterNot { it.token == token })
+    fun retry(c: Context, token: String, retries: Int) {
+        save(c, entries(c).map { if (it.token == token) it.copy(retries = retries) else it })
+    }
+
+    private val revisions = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun audioVersion(path: String) = revisions[path] ?: 0L
+
+    fun remove(c: Context, token: String) = finish(c, token, TaskState.PAUSED)
+
+    fun finish(c: Context, token: String, state: TaskState, retries: Int = 0) {
+        val rows = entries(c)
+        if (rows.none { it.token == token && it.pending }) return
+        save(c, rows.map { if (it.token == token) it.copy(state = state, priority = false, retries = retries) else it })
         reconcile(c)
         OfflineTranscriptionJob.notifyChange(null)
+    }
+
+    // Input publication, never a timer, wakes a missing-input request. Pause and failure remain sticky.
+    private val pendingSignals = mutableMapOf<File, Runnable>()
+    fun published(context: Context, directory: File? = null, model: String? = null) {
+        val c = context.applicationContext
+        if (directory != null) revisions.merge(directory.path, 1L, Long::plus)
+        main.post {
+            if (directory != null) {
+                // A sync burst may publish hundreds of files. Wake once per directory per burst.
+                pendingSignals.remove(directory)?.let(main::removeCallbacks)
+                val signal = Runnable {
+                    pendingSignals.remove(directory)
+                    resumeWaiting(c, directory, null)
+                }
+                pendingSignals[directory] = signal
+                main.postDelayed(signal, 1000)
+            } else resumeWaiting(c, null, model)
+        }
+    }
+
+    private fun resumeWaiting(c: Context, directory: File?, model: String?) {
+        val rows = entries(c)
+        val next = rows.map { task ->
+            when {
+                directory != null && (task.path == directory.path || File(task.path).parent == directory.path) -> task.wake(TaskState.WAIT_AUDIO)
+                model != null && AsrChoice.known(task.engine)?.family?.modelId == model -> task.wake(TaskState.WAIT_MODEL)
+                else -> task
+            }
+        }
+        if (rows != next) {
+            save(c, next)
+            reconcile(c)
+            OfflineTranscriptionJob.notifyChange(null)
+        }
     }
 }

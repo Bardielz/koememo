@@ -5,7 +5,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
-import dev.koememo.phone.playback.infrastructure.PlaybackEngine
+import io.github.bardielz.fieldsignalkit.android.playback.PlaybackEngine
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.MotionEvent

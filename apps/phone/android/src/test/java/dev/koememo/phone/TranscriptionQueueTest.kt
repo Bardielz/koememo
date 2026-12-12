@@ -1,5 +1,6 @@
 package dev.koememo.phone
 
+import io.github.bardielz.fieldsignalkit.runtime.TaskState
 import dev.koememo.phone.transcription.application.AsrLanes
 import dev.koememo.phone.transcription.infrastructure.offline.*
 import org.junit.Assert.*
@@ -22,6 +23,18 @@ class TranscriptionQueueTest {
         assertNotEquals(earlier.statusScope, selected.statusScope)
         assertNotEquals(archive.statusScope, selected.statusScope)
         assertEquals(listOf(selected, phone), transcriptionPlan(listOf(archive, earlier, phone, selected), 2))
+    }
+
+    @Test fun onlyMatchingPublicationsResumeMissingInputsAndPausedJobsStayPaused() {
+        val pending = task("/audio/watch").copy(watchRun = "one", state = TaskState.WAIT_AUDIO)
+        val model = task("/audio/phone").copy(state = TaskState.WAIT_MODEL)
+        val paused = pending.copy(state = TaskState.PAUSED)
+        assertTrue(transcriptionPlan(listOf(pending, model, paused), 2).isEmpty())
+        assertEquals(pending, pending.wake(TaskState.WAIT_MODEL))
+        assertEquals(model, model.wake(TaskState.WAIT_AUDIO))
+        assertEquals(paused, paused.wake(TaskState.WAIT_AUDIO))
+        assertFalse(paused.pending)
+        assertEquals(2, transcriptionPlan(listOf(pending.wake(TaskState.WAIT_AUDIO), model.wake(TaskState.WAIT_MODEL)), 2).size)
     }
 
     @Test fun prioritiesAndParentScopesShareTwoSlots() {

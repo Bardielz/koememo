@@ -14,6 +14,46 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LiveCaptionSessionTest {
+    @Test(timeout = 6000) fun timeoutDetachesLateFinalAndReleasesOnlyOnOwnerThread() {
+        for (phase in listOf("open", "accept", "finish")) {
+            val blocked = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val closed = CountDownLatch(1)
+            val lines = mutableListOf<LiveLine>()
+            fun block(at: String) {
+                if (phase == at) {
+                    blocked.countDown()
+                    release.await(4, TimeUnit.SECONDS)
+                }
+            }
+            val session = LiveCaptionSession({ emit ->
+                block("open")
+                object : PcmTranscriptStream {
+                    override fun accept(pcm: FloatArray) { block("accept") }
+                    override fun reset() = Unit
+                    override fun finish() {
+                        block("finish")
+                        emit(AsrUpdate(0, 160, "late", true))
+                    }
+                    override fun close() {
+                        emit(AsrUpdate(0, 160, "after close", true))
+                        closed.countDown()
+                    }
+                }
+            }, lines::add, {}, {}, drainMs = 25)
+            try {
+                session.offer(ByteArray(320), 320)
+                session.finishInput()
+                assertTrue(blocked.await(1, TimeUnit.SECONDS))
+                session.close()
+                assertEquals(1L, closed.count)
+            } finally { release.countDown() }
+            assertTrue(closed.await(1, TimeUnit.SECONDS))
+            session.close()
+            assertEquals(listOf(LiveLine("gap", 0, 160, "")), lines)
+        }
+    }
+
     @Test fun slowStartupReservesStopAndRecordsUnprocessedTail() {
         val ready = CountDownLatch(1)
         val lines = mutableListOf<LiveLine>()

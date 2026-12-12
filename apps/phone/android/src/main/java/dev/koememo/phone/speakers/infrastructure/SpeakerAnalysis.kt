@@ -1,7 +1,8 @@
 package dev.koememo.phone.speakers.infrastructure
 
 import android.content.Context
-import com.k2fsa.sherpa.onnx.*
+import io.github.bardielz.fieldsignalkit.android.speech.SpeakerEmbedding
+import io.github.bardielz.fieldsignalkit.android.speech.SpeakerSegmentation
 import dev.koememo.phone.playback.infrastructure.readRecordingPcm
 import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.speakers.application.SpeakerEngine
@@ -33,12 +34,10 @@ internal enum class SpeakerMethod(val modelId: String, val weights: Map<String, 
 }
 
 internal class SpeakerAnalysis(dir: File) : SpeakerEngine {
-    private val embedding = SpeakerEmbeddingExtractorConfig(model = File(dir, SpeakerModel.EMB).path, numThreads = 2)
-    private val diarizer = OfflineSpeakerDiarization(config = OfflineSpeakerDiarizationConfig(
-        segmentation = OfflineSpeakerSegmentationModelConfig(OfflineSpeakerSegmentationPyannoteModelConfig(File(dir, SpeakerModel.SEG).path), numThreads = 2),
-        embedding = embedding))
-    private val extractor = try { SpeakerEmbeddingExtractor(config = embedding) } catch (t: Throwable) { diarizer.release(); throw t }
-    private val rate = diarizer.sampleRate().also { check(it == 16000) }
+    private val diarizer = SpeakerSegmentation(File(dir, SpeakerModel.SEG), File(dir, SpeakerModel.EMB))
+    private val extractor = try { SpeakerEmbedding(File(dir, SpeakerModel.EMB)) }
+        catch (t: Throwable) { diarizer.close(); throw t }
+    private val rate = diarizer.sampleRate
 
     override fun window(pcm: FloatArray, offset: Int, profiles: SpeakerProfiles, cancelled: () -> Boolean): List<SpeakerTurn> {
         val used = pcm.size
@@ -54,17 +53,12 @@ internal class SpeakerAnalysis(dir: File) : SpeakerEngine {
             val clean = longestSolo(local, id) ?: continue
             val start = clean.first * 16
             val end = minOf(clean.second * 16, start + 8 * rate)
-            val stream = extractor.createStream()
-            try {
-                stream.acceptWaveform(pcm.copyOfRange(start, end), rate)
-                stream.inputFinished()
-                if (extractor.isReady(stream)) vectors[id] = extractor.compute(stream)
-            } finally { stream.release() }
+            extractor.extract(pcm.copyOfRange(start, end), rate)?.let { vectors[id] = it }
         }
         val ids = profiles.assign(vectors)
         return local.map { SpeakerTurn(offset + it.start, offset + it.end, ids[it.id] ?: 0) }
     }
-    override fun close() { try { extractor.release() } finally { diarizer.release() } }
+    override fun close() { try { extractor.close() } finally { diarizer.close() } }
 }
 
 internal fun readSpeakerAudio(clip: SessionClip, cancelled: () -> Boolean, consume: (FloatArray, Int) -> Unit) {

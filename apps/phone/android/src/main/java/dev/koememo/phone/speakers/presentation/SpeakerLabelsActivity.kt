@@ -1,5 +1,6 @@
 package dev.koememo.phone.speakers.presentation
 
+import dev.koememo.phone.sessions.infrastructure.requireRun
 import android.content.Intent
 import android.os.Bundle
 import android.widget.*
@@ -39,16 +40,16 @@ abstract class SpeakerLabelsActivity : AppCompatActivity() {
         super.onCreate(state)
         directory = File(intent.getStringExtra("directory").orEmpty()).canonicalFile
         if (!directory.isDirectory || !directory.toPath().startsWith(File(filesDir, "audio").canonicalFile.toPath())) { finish(); return }
-        session = SessionSpeakers(this, directory)
+        session = SessionSpeakers(this, directory, intent.getStringExtra("watchRun"))
         method = session.method()
-        store = SpeakerStore(this, directory, method)
+        store = SpeakerStore(this, directory, method, session.run)
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         layout.setOnApplyWindowInsetsListener { view, insets ->
             val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom); insets
         }
         layout.addView(navigationBar("本次录音的发言人", true).apply {
-            val name = RecordingNames(this@SpeakerLabelsActivity).get(directory) ?: sessionTitle(directory, resources.configuration.locales[0])
+            val name = RecordingNames(this@SpeakerLabelsActivity).get(directory, session.run) ?: sessionTitle(directory, resources.configuration.locales[0])
             subtitle = if (method == SpeakerMethod.FUN) "Fun-ASR · $name" else name
         })
         action = MaterialButton(this).apply { isEnabled = false; setOnClickListener {
@@ -84,7 +85,7 @@ abstract class SpeakerLabelsActivity : AppCompatActivity() {
         try {
             val data = store.analysis()
             val names = store.names()
-            val clips = loadAudioSession(directory).clips
+            val clips = loadAudioSession(directory, run = directory.requireRun(session.run)).clips
             val examples = linkedMapOf<Int, Example>()
             var done = 0
             for (clip in clips) {

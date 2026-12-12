@@ -14,7 +14,7 @@
 
 ## 第一阶段：验证 SDK 初始化
 
-1. 参照 Data Layer 的 Gradle 模块边界，新增可选手表模块（建议路径 `apps/watch/wearos/vendor/samsung-performance`），在显式开启的实验构建中包含。JAR 和 INTERNET 声明由该模块持有。使用官网下载包并核对其中的使用与再分发条款，再决定依赖的交付方式；仓库和默认 CI 应能在没有 JAR 时构建。[官方下载](https://developer.samsung.com/galaxy-performance/download.html)
+1. 已拆分为 [FieldSignalKit 可选设备模块](https://github.com/Bardielz/FieldSignalKit/tree/fad8181/devices/samsung-performance)，在显式开启的实验构建中包含。JAR 和 INTERNET 声明由该模块持有。使用官网下载包并核对其中的使用与再分发条款，再决定依赖的交付方式；仓库和默认 CI 应能在没有 JAR 时构建。[官方下载](https://developer.samsung.com/galaxy-performance/download.html)
 2. AppGraph 只注册探测工厂。打开实验功能后，由用户点击一次“探测三星性能 SDK”，在后台线程串行初始化，一次进程内复用结果。调用 `SPerf.initialize(applicationContext)` 并保存布尔结果；成功时记录 `SPerf.getVersionName()`。分别记录未随包提供、初始化返回 false、调用异常和成功。保留机型、系统构建号和耗时，避免每分钟或每次采集重新初始化。[SPerf API](https://developer.samsung.com/galaxy-performance/api-reference/com/samsung/sdk/sperf/SPerf.html)
 3. 结果通过实验日志展示。若录音日志需要同一证据，已有 TelemetrySource 只读取缓存结果。录音线程不等待探测。验证普通构建、实验关闭、初始化失败时均能录音；Watch5 与非三星表分别覆盖成功或降级路径。初始化成功仅证明该设备可以建立 SDK 会话，后续资源请求需要独立验证。
 

@@ -5,8 +5,7 @@ import android.app.*
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.media.AudioManager
-import android.media.MediaRecorder
+import io.github.bardielz.fieldsignalkit.android.routing.MicrophoneRoute
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -67,8 +66,7 @@ abstract class PhoneCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val manager = getSystemService(AudioManager::class.java)
-        val input = PhoneMicrophone.available(manager).firstOrNull {
+        val input = PhoneMicrophone.available(this).firstOrNull {
             it.id == intent.getIntExtra("input", -1) && it.communication == intent.getBooleanExtra("communication", false)
         }
         if (input == null) {
@@ -88,19 +86,21 @@ abstract class PhoneCaptureService : Service() {
             .remove("status").remove(PLAYABLE_SESSION).apply()
         Thread({
             var captions: LiveTranscription? = null
+            var captured: File? = null
             val error = try {
-                try {
-                    withPhoneInput(manager, input, { stopping }) { device ->
-                        val source = if (PhoneMicrophone.bluetooth(device.type)) MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                            else MediaRecorder.AudioSource.MIC
-                        capture(input, device, source) { dir ->
-                            if (transcribe) LiveTranscription(this, dir).also { captions = it } else null
-                        }
+                withPhoneInput(input, { stopping }) { device ->
+                    capture(input, device) { dir ->
+                        captured = dir
+                        if (transcribe) LiveTranscription(applicationContext, dir) { caption ->
+                            main.post {
+                                if (notice === notification && !stopping) LiveTranscription.display.value = caption
+                            }
+                        }.also { captions = it } else null
                     }
-                    if (captions != null) prefs.edit().putString("state", FINISHING_CAPTIONS).apply()
-                } finally { captions?.close() }
+                }
                 null
             } catch (e: Exception) { e.localizedMessage ?: getString(R.string.record_error) }
+            captions?.finishInput()
             main.post {
                 notice?.detach()
                 notice = null
@@ -109,16 +109,18 @@ abstract class PhoneCaptureService : Service() {
                     .putString("detail", error).apply()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
-                if (captions != null && error == null) prefs.getString(PLAYABLE_SESSION, null)?.let { session ->
-                    dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker.enqueue(this,
-                        File(filesDir, "audio/$PHONE_SOURCE/$session"), defaultAsr())
-                }
+            }
+            // No service or microphone state below this point. A new recording may already be running.
+            captions?.close()
+            if (captions != null && error == null) captured?.let { dir ->
+                dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker.enqueue(
+                    applicationContext, dir, applicationContext.defaultAsr())
             }
         }, "KoeMemoPhoneMic").start()
         return START_NOT_STICKY
     }
 
-    private fun capture(input: PhoneMicrophone, device: android.media.AudioDeviceInfo, source: Int,
+    private fun capture(input: PhoneMicrophone, device: MicrophoneRoute,
                         openCaptions: (File) -> LiveTranscription?) {
         val wall = System.currentTimeMillis()
         val boot = SystemClock.elapsedRealtime()
@@ -131,7 +133,10 @@ abstract class PhoneCaptureService : Service() {
         checkSpace()
         val journal = File(dir, TimelineJournal.FILE)
         fun event(type: String, fields: Map<String, Any>) {
-            journal.appendText(JSONObject(fields).put("event", type).toString() + "\n")
+            java.io.FileOutputStream(journal, true).use {
+                it.write((JSONObject(fields).put("event", type).toString() + "\n").toByteArray())
+                if (type == "run_started" || type == "segment_closed") it.fd.sync()
+            }
         }
         val describeBackend = PhoneExperiments.enabled(this)
         val observer = object : CaptureObserver {
@@ -162,8 +167,8 @@ abstract class PhoneCaptureService : Service() {
         var closed = 0
         val live = openCaptions(dir)
         try {
-            val backend = AndroidCaptureBackend(useNegotiatedInput = true, openInput = { kind, _ ->
-                val mic = openPhoneMicrophone(device, kind, source)
+            val backend = AndroidCaptureBackend(useNegotiatedInput = true, openInput = { _, _ ->
+                val mic = device.openForAac(config.bitrate)
                 try {
                     event("run_started", mapOf("run" to run, "sample_rate" to mic.sampleRate, "channels" to mic.channels, "wall_ms" to wall,
                         "elapsed_ms" to boot, "input_type" to if (input.headset == null) "builtin" else "bluetooth",

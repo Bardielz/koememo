@@ -1,5 +1,7 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.transcription.domain.fullOverview
+import dev.koememo.phone.transcription.domain.RecordingOverview
 import dev.koememo.phone.transcription.domain.overviewExcerpt
 import dev.koememo.phone.transcription.domain.overviewPrompt
 import dev.koememo.phone.transcription.domain.parseOverview
@@ -7,6 +9,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecordingOverviewTest {
+    @Test fun fullModeCoversEveryParagraphAndRejectsMissingBlocks() {
+        val text = "会议记录🎵。".repeat(1400)
+        val seen = StringBuilder()
+        val note = RecordingOverview("会议", listOf("会议"), "会议摘要")
+        assertEquals(note, fullOverview(text) { level, block ->
+            assertTrue(block.text.encodeToByteArray().size <= 2400)
+            if (level == 0) {
+                assertEquals(text.substring(block.start, block.end), block.text)
+                seen.append(block.text)
+            }
+            note
+        })
+        assertEquals(text, seen.toString())
+        assertNull(fullOverview(text) { level, block -> if (level == 0 && block.start > 0) null else note })
+    }
+
     @Test fun decorationOnlyUsesTranslationsOfAcceptedSourceKeywords() {
         val sample = overviewExcerpt(listOf("声音设计和展览"))
         val result = requireNotNull(parseOverview("""{"title":"展览","summary":"声音设计","keywords":["声音设计","展览","鞋子"],

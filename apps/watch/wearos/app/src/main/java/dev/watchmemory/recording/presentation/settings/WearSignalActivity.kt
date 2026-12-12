@@ -9,9 +9,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.watchmemory.bootstrap.AppGraph
 import dev.watchmemory.recording.application.WearStartCandidate
-import dev.watchmemory.recording.application.WearSample
-import dev.watchmemory.recording.application.WearSignalSource
-import dev.watchmemory.recording.application.WearSubscription
+import io.github.bardielz.fieldsignalkit.devices.WearSample
+import io.github.bardielz.fieldsignalkit.devices.WearSignalSource
+import io.github.bardielz.fieldsignalkit.devices.WearSubscription
 import dev.watchmemory.recording.presentation.RotaryScrollView
 import dev.watchmemory.recording.presentation.WatchUi
 import org.json.JSONObject

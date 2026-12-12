@@ -88,6 +88,8 @@ git clone --recurse-submodules https://github.com/Bardielz/koememo.git
 cd koememo
 # 设置 JAVA_HOME 与 ANDROID_HOME，或用 Android Studio 配置 SDK。
 apps/watch/wearos/gradlew -p apps/watch/wearos assembleDebug :streaming-asr:assembleRelease testDebugUnitTest \
+  :recording-recovery:test :field-signal-kit:media:audio-core:test :field-signal-kit:media:segments:test \
+  :field-signal-kit:speech:clustering:test :field-signal-kit:android:media-io:testDebugUnitTest \
   :field-signal-kit:recording:domain:test :field-signal-kit:recording:application:test \
   :field-signal-kit:contracts:audio:test :field-signal-kit:android:capture:testDebugUnitTest lintDebug
 python3 -m unittest discover -s tools/audio -p 'test_*.py' -v
@@ -194,15 +196,24 @@ apps/
     vendor/                 # 可选厂商 SDK，目前为三星性能 SDK
   phone/android/            # 手机录音、会话回听、同步、转写和发言人分析
   desktop/                  # 桌面客户端预留
-packages/android/streaming-asr/ # 手机流式 ASR SDK，产出独立 AAR
+packages/android/streaming-asr/ # 兼容原 SDK 的构建命令与 AAR 路径
+packages/recording-recovery/ # 按手机和手表的目录、轮次与时间线核对中断尾段
 foundation/                 # FieldSignalKit，固定提交的 Git 子模块
   recording/domain/         # 双端录音领域模型和停止规则，纯 Kotlin/JVM
   recording/application/    # 录音用例以及采集、存储、诊断接口
   contracts/audio/          # 两端交换的音频元数据、校验和时间映射
-  android/capture/          # 两端共用的 Android 采集、编码与分段
+  media/                    # PCM、时钟、有效边界扫描、AAC 和 Opus 文件写入
+  speech/                   # 流式识别事件、识别窗口、匿名声纹聚类
+  engines/                  # 原生源码、依赖摘要和构建脚本
+  android/audio-input/      # 麦克风、输入设备和实际路由校验
+  android/media-io/         # 音轨选择、解码、编码器和压缩包读取
+  android/capture/          # 两端共用的录音流程
+  android/pcm-frontend/     # 重采样
+  android/streaming-asr/    # GGUF CPU 后端
+  android/asr-extensions/   # 加速后端、文本推理和 Fun VAD
   android/telemetry/        # 两端共用的电池与同步统计
 tools/
-  asr/                      # 手机 ASR 的原生构建和模型准备
+  asr/                      # 手机 ASR 模型准备
   audio/                    # 录音导出、完整性检查和传感器对齐
   build/                    # 构建与打包辅助脚本
   probes/                   # 独立设备实验
@@ -214,6 +225,16 @@ docs/                       # 设计、验证方案和变更记录
 同时开发手机和手表时，在 Android Studio 中打开 `apps/watch/wearos`。`:app` 构建手表 APK，`:phone` 构建手机 APK。两端通过 Gradle 组合构建引用独立的 [FieldSignalKit](https://github.com/Bardielz/FieldSignalKit)。已有工作区切换到此版本后，先运行 `git submodule update --init foundation` 获取锁定的源码。[Gradle 模块清单](apps/watch/wearos/settings.gradle)
 
 手机源码按业务和层次组织。例如 `sessions/domain` 定义录音时长与缺口，`sessions/infrastructure` 读取手机文件，`sessions/presentation` 展示录音库。[源码分层](docs/architecture.md#源码分层) · [各功能代码入口](docs/architecture.md#各功能代码入口) · [手表能力适配](docs/watch-backends.md)
+
+[媒体原子能力与迁移进度](docs/media-foundation.md) · [录音中断与任务边界](docs/media-reliability.md) · [流式识别 SDK](packages/android/streaming-asr/README.md)
+
+手机打开录音库、手表打开应用或生成同步清单时，会在空闲状态检查中断的录音。只登记能确认轮次、连续段号和结构的音频，保留暂存原件或损坏的尾段副本。恢复时间按完整帧数估算。未落盘的音频无法恢复。停止手机录音时先释放麦克风并保存原音，字幕在原会话内收尾，超过 5 秒的未定稿部分记为缺口。
+
+[设备适配](docs/media-foundation.md#设备和媒体各自可独立接入)与媒体模块独立。手机按需组合蓝牙路由、音频输入和推理后端。手表单独接入运动、心率、佩戴和三星性能探测。单独使用音频或语音模块不会带入上述设备模块。
+
+手机转写、分人、校订和检索按录音轮次隔离。缺少音频或模型时任务等待对应输入，用户暂停的任务保持暂停。手动生成摘要会分块处理现有文稿，自动概览可采样。未转写的音频不在文稿摘要范围内。
+
+[跨平台共享层](docs/media-foundation.md#上层业务能看到什么)提供信号处理、推理调度策略和结果覆盖判断。业务层按任务使用能力，设备与加速后端由适配器选择。Windows、macOS、iOS 目前验证到共享库编译，手机和手表应用仍运行于 Android 和 Wear OS。
 
 ## 验证状态与限制
 

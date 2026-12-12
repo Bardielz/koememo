@@ -4,14 +4,13 @@ import android.content.Context
 import dev.koememo.phone.transcription.domain.DistantSpeechEnhancer
 import dev.koememo.asr.streaming.PcmTranscriptStream
 import dev.koememo.asr.streaming.AsrUpdate
-import dev.koememo.asr.streaming.GgufStreamingAsr
+import dev.koememo.asr.streaming.RevisingStream
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
 import dev.koememo.phone.transcription.application.OnlineCaptionStream
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
-import dev.koememo.phone.transcription.infrastructure.offline.ggufFamily
-import dev.koememo.phone.transcription.infrastructure.offline.runtime
-import java.io.File
+import dev.koememo.phone.transcription.infrastructure.offline.openWorker
+import io.github.bardielz.fieldsignalkit.runtime.Workload
 
 internal object LiveAsrEngine {
     private const val KEY = "streaming_gguf"
@@ -30,10 +29,8 @@ internal object LiveAsrEngine {
     fun open(context: Context, emit: (AsrUpdate) -> Unit, choice: AsrChoice? = selected(context)): PcmTranscriptStream {
         val stream = if (choice == null) OnlineCaptionStream(LiveModel.open(context), emit)
         else {
-            val family = choice.family
-            val dir = family.directory(context)
-            GgufStreamingAsr.open(context, family.ggufFamily(), File(dir, family.encoder), File(dir, family.decoder),
-                choice.runtime(context), emit)
+            val worker = choice.openWorker(context, Workload.LIVE, InferenceMetrics.enabled(context, choice.key))
+            RevisingStream({ pcm, preview -> worker.transcribe(pcm, 16000, preview) }, emit, worker::close)
         }
         if (!PhoneExperiments.distantSpeech(context)) return stream
         // The caller supplies mono 16 kHz PCM here after converting the capture format.

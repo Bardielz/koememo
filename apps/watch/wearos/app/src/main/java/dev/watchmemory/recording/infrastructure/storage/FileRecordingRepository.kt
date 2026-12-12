@@ -27,7 +27,24 @@ class FileRecordingRepository(context: Context) : RecordingRepository {
     @Synchronized override fun append(id: SessionId, event: String, fields: Map<String, Any>) {
         val data = JSONObject().put("event", event).put("wall_ms", System.currentTimeMillis()).put("elapsed_ms", SystemClock.elapsedRealtime())
         fields.forEach { (key, value) -> data.put(key, value) }
-        FileOutputStream(File(directory(id), "events.jsonl"), true).use { it.write((data.toString() + "\n").toByteArray(Charsets.UTF_8)) }
+        FileOutputStream(File(directory(id), "events.jsonl"), true).use {
+            it.write((data.toString() + "\n").toByteArray(Charsets.UTF_8))
+            if (event == "run_started" || event == "segment_closed") it.fd.sync()
+        }
+    }
+    // Frequent catalog requests must not re-parse every past sensor journal.
+    private val scanned = mutableMapOf<File, Pair<Long, Long>>()
+    fun recoverTails(idle: () -> Boolean) = synchronized(scanned) {
+        for (dir in root.listFiles().orEmpty()) {
+            if (!idle()) return
+            val journal = File(dir, "events.jsonl")
+            val stamp = journal.lastModified() to journal.length()
+            if (scanned[dir] == stamp) continue
+            runCatching {
+                dev.koememo.recovery.RecordingRecovery.reconcile(journal, lock = this, idle = idle)
+                if (idle()) scanned[dir] = stamp
+            }.onFailure { android.util.Log.w("RecordingRecovery", "Watch tail pending", it) }
+        }
     }
     override fun library(): RecordingLibrary {
         val files = root.walkTopDown().filter { it.isFile && it.extension in setOf("aac", "ogg") }.toList()

@@ -32,6 +32,8 @@ gh pr create --base master
 ```sh
 git submodule update --init foundation
 apps/watch/wearos/gradlew -p apps/watch/wearos assembleDebug :streaming-asr:assembleRelease testDebugUnitTest \
+  :recording-recovery:test :field-signal-kit:media:audio-core:test :field-signal-kit:media:segments:test \
+  :field-signal-kit:speech:clustering:test :field-signal-kit:android:media-io:testDebugUnitTest \
   :field-signal-kit:recording:domain:test :field-signal-kit:recording:application:test \
   :field-signal-kit:contracts:audio:test :field-signal-kit:android:capture:testDebugUnitTest lintDebug
 python3 -m unittest discover -s tools/audio -p 'test_*.py' -v

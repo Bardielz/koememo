@@ -29,7 +29,7 @@ internal data class BrowserRow(val file: File, val title: String, val subtitle: 
     val number: Int? = null, val storedMs: Long = 0, val recordedAt: LocalDateTime? = null,
     val customName: String? = null, val hasAudio: Boolean = true, val runId: String? = null,
     val archiveDay: java.time.LocalDate? = recordedAt?.toLocalDate(),
-    val summary: String? = null) {
+    val summary: String? = null, val archiveOnly: Boolean = false) {
     val key get() = if (runId == null) file.path else "${file.path}#${runId}"
     private val searchable = "${customName.orEmpty()} $title $subtitle $keywords ${summary.orEmpty()} ${archiveDay ?: ""} ${file.name}".lowercase(Locale.ROOT)
     fun matches(query: String): Boolean {

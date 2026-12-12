@@ -1,7 +1,7 @@
 package dev.koememo.phone
 
 import androidx.test.platform.app.InstrumentationRegistry
-import dev.koememo.phone.playback.infrastructure.PlaybackEngine
+import io.github.bardielz.fieldsignalkit.android.playback.PlaybackEngine
 import dev.koememo.phone.playback.infrastructure.RecordingDecoder
 import dev.koememo.sync.sha256
 import java.io.File
