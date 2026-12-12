@@ -17,21 +17,21 @@ import android.widget.TextView
 
 internal object WatchUi {
     val Bg = Color.BLACK
-    val Surface = 0xFF1B1B23.toInt()
-    val SurfaceElevated = 0xFF2B2C39.toInt()
-    val Border = 0xFF41414E.toInt()
-    val Accent = 0xFFC9C5FF.toInt()
-    val AccentSoft = 0xFF333059.toInt()
-    val AccentText = 0xFF252153.toInt()
-    val TextPrimary = 0xFFF4F3FA.toInt()
-    val TextSecondary = 0xFFC1C0CD.toInt()
-    val TextMuted = 0xFF999AA9.toInt()
-    val Amber = 0xFFFFCA7A.toInt()
+    val Surface = 0xFF191919.toInt()
+    val SurfaceElevated = 0xFF272729.toInt()
+    val Border = 0xFF333335.toInt()
+    val Accent = 0xFFA4BBD4.toInt()
+    val AccentSoft = 0xFF1D2936.toInt()
+    val AccentText = 0xFF172D45.toInt()
+    val TextPrimary = 0xFFF6F6F6.toInt()
+    val TextSecondary = 0xFFBCBEC2.toInt()
+    val TextMuted = 0xFF999A9B.toInt()
+    val Amber = 0xFFDBB47E.toInt()
     val AmberSoft = 0xFF452F15.toInt()
-    val Coral = 0xFFFF9187.toInt()
-    val CoralSoft = 0xFF482323.toInt()
+    val Coral = 0xFFDD9797.toInt()
+    val CoralSoft = 0xFF312324.toInt()
 
-    val Level = 0xFF91D7C1.toInt()
+    val Level = 0xFFA4BBD4.toInt()
 
     enum class ButtonTone { RECORD, PRIMARY, SECONDARY, DANGER, ACCENT }
 
@@ -79,8 +79,8 @@ internal object WatchUi {
         val ctx = button.context
         when (tone) {
             ButtonTone.RECORD -> {
-                button.setTextColor(0xFF490F0D.toInt())
-                button.background = pillBackground(ctx, Coral)
+                button.setTextColor(TextPrimary)
+                button.background = pillBackground(ctx, 0xFF303236.toInt())
             }
             ButtonTone.PRIMARY -> {
                 button.setTextColor(AccentText)
@@ -88,15 +88,15 @@ internal object WatchUi {
             }
             ButtonTone.SECONDARY -> {
                 button.setTextColor(TextPrimary)
-                button.background = pillBackground(ctx, SurfaceElevated, Border)
+                button.background = pillBackground(ctx, SurfaceElevated)
             }
             ButtonTone.DANGER -> {
                 button.setTextColor(Coral)
-                button.background = pillBackground(ctx, CoralSoft, 0xFF793B38.toInt())
+                button.background = pillBackground(ctx, CoralSoft)
             }
             ButtonTone.ACCENT -> {
                 button.setTextColor(Accent)
-                button.background = pillBackground(ctx, AccentSoft, Accent)
+                button.background = pillBackground(ctx, AccentSoft)
             }
         }
     }

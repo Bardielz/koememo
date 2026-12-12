@@ -1,7 +1,7 @@
 <resources>
-    <color name="watch_accent">#C9C5FF</color>
-    <color name="watch_accent_container">#333059</color>
-    <color name="watch_surface">#1B1B23</color>
-    <color name="watch_text">#F4F3FA</color>
-    <color name="watch_secondary_text">#C1C0CD</color>
+    <color name="watch_accent">#A4BBD4</color>
+    <color name="watch_accent_container">#1D2936</color>
+    <color name="watch_surface">#191919</color>
+    <color name="watch_text">#F6F6F6</color>
+    <color name="watch_secondary_text">#BCBEC2</color>
 </resources>

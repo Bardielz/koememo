@@ -14,6 +14,9 @@ class RotaryScrollView(context: Context) : ScrollView(context) {
 
     init {
         isFocusableInTouchMode = true
+        // Focus here only routes bezel events. Do not tint the entire round display
+        // with the default focus overlay. Individual controls keep their focus rings.
+        defaultFocusHighlightEnabled = false
         isVerticalScrollBarEnabled = true
     }
 

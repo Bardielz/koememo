@@ -149,7 +149,7 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 每次录音只有一个「文字稿」入口。录制时的字幕先进入这份文字稿；点「完善文字稿」后，离线结果按原音时间逐段更新，后面的字幕仍可阅读、搜索和回听。长按可校订，点有原音的识别缺口可「只补这一处」。模型可在文字稿菜单中选择。导入 SenseVoice INT8 后可一键转写整场已同步录音。离开页面后由安卓系统调度，可选择新任务仅在充电时运行。新任务按 16 kHz 采样位置保存定稿，暂停后接着转写；旧任务保留原有断点。实时与离线 GGUF 共用短句识别器，连续讲话时保留重叠音频对齐文字。搜索文字可跨分段回听，长按校订会保留识别原文。需要单独转写或导出时，打开录音右上角的「音频文件」，点对应文件的更多按钮。SM8650 手机可在实验设置导入单路 X-ASR CPU 编码器，缩短实时字幕的冷启动等待。[手机端说明](apps/phone/README.md)
 
-录音库按日分组，右侧播放键可直接回听。手机播放器收边后仍显示已播放时间；手表首页把录音状态、开始／暂停和标记放在电平表前。录音库按天归档，进入会话可连续回听 AAC 和 Ogg/Opus。可在文字稿菜单选择网易有道 Confucius4-R2T2，导入官方 Q8_0 编码器和解码器后也可用于实时字幕。离线 GGUF 转写可选「自动选择」，按设备提供的 NPU、GPU、CPU 顺序启动同一模型，也可固定处理器。SenseVoice 在任务结束后最多保留一个空闲实例一分钟。只有采样全为零的识别窗口才直接跳过推理，极轻的人声仍交给模型。16 kHz AAC-LC 原始录音支持从已保存位置前预读并恢复；需要精确的跨窗重叠样本或远处人声增强滤波状态时，按顺序解码重建。
+录音库按日分组，右侧播放键可直接回听。手机播放器收边后仍显示已播放时间；手表首屏集中显示状态、计时、暂停与标记。暂停后可继续或结束，结束需要确认。上下滑动或转动表圈可查看其他操作和设备信息。进入会话可连续回听 AAC 和 Ogg/Opus。可在文字稿菜单选择网易有道 Confucius4-R2T2，导入官方 Q8_0 编码器和解码器后也可用于实时字幕。离线 GGUF 转写可选「自动选择」，按设备提供的 NPU、GPU、CPU 顺序启动同一模型，也可固定处理器。SenseVoice 在任务结束后最多保留一个空闲实例一分钟。只有采样全为零的识别窗口才直接跳过推理，极轻的人声仍交给模型。16 kHz AAC-LC 原始录音支持从已保存位置前预读并恢复；需要精确的跨窗重叠样本或远处人声增强滤波状态时，按顺序解码重建。
 
 手机录音通知从首批音频开始计时。Android 16 及以上会申请状态栏实时通知，展示由系统决定。一加 12 的流体云展开后在标题行显示当前字幕，标准通知的长正文可读最近定稿和当前草稿，点「查看全文」打开本场文字稿；锁屏字幕可在实验设置单独开启。点停止后，录音浮层立即收起。音频保存完就可打开这次会话，最后的实时字幕会继续写入。「文字稿」按时间列出原话，点句子回听对应录音。实时字幕默认使用 X-ASR，导入 GGUF 权重后，可在「实验功能 → 下次实时转写的模型」选用 Qwen3-ASR 或 Fun-ASR-Nano。手机以协商的采样率和声道保存 AAC，字幕支路按需混音和连续重采样。两者边收音边修订当前短句，停顿后定稿。 手机实验设置可为实时字幕和离线转写开启「转写时增强远处人声」，压低低频轰鸣并提升偏轻的讲话。回听使用原录音。通用 ARM64 后端使用 CPU，已适配的芯片可提供加速选项。[Android 流式 SDK](packages/android/streaming-asr/README.md) · [设备适配架构](docs/architecture.md)
 
@@ -157,7 +157,7 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 展开实时字幕后可向上回读。收到新识别结果时，回读位置会保留；点「回到实时字幕」即可跟进最新内容。文字稿中点原话回听时，下划线跟随音频位置。已对齐的词按词标记，只有时间范围的识别结果按整个可定位的文字单元标记。手动翻阅或拖动段落导航会暂停跟随，点「回到播放位置」即可继续。
 
-打开录音先看整场摘要和原音播放器。播放器底纹由本场关键词、已有译词和音频小图案组成。拖动进度条可预览时间，松手后定位。播放器下方最多显示两行转写预览，点「查看完整文稿」展开全文，点原话回听。展开和收起文稿会保留播放位置。没有文字稿时，已收到的音频也可播放。侧边长刻度表示当前段。拖动或双指缩放刻度时，预览时间显示到分钟。轻点固定后显示到秒、发言人及该段摘录，可点书签收藏，再从菜单的收藏列表回到原段。刻度可换到右侧。点发言人图例可筛选，再点一次恢复全部，长按可重命名。
+打开录音先看整场摘要和原音播放器。播放器底纹只排列本场关键词和已有译词，无关键词时保留纯色背景。拖动进度条可预览时间，松手后定位。播放器下方最多显示两行转写预览，点「查看完整文稿」展开全文，点原话回听。展开和收起文稿会保留播放位置。没有文字稿时，已收到的音频也可播放。侧边长刻度表示当前段。拖动或双指缩放刻度时，预览时间显示到分钟。轻点固定后显示到秒、发言人及该段摘录，可点书签收藏，再从菜单的收藏列表回到原段。刻度可换到右侧。点发言人图例可筛选，再点一次恢复全部，长按可重命名。
 
 有文稿时，播放器默认收在底边，位于段落刻度的另一侧。小条可以直接播放或暂停，点展开键或上滑可使用前后 15 秒等控制，下滑即可收起。纯音频录音默认显示可拖动的进度条。
 
@@ -283,8 +283,8 @@ docs/                       # 设计、验证方案和变更记录
 | 用途 | 项目与贡献 |
 | --- | --- |
 | 手机端语音识别与模型运行 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 的 Android 绑定、[X-ASR 流式模型](https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html)及  csukuangfj 的模型转换；[SenseVoice](https://github.com/FunAudioLLM/SenseVoice)、[Fun-ASR / Fun-ASR-Nano](https://github.com/QwenAudio/Fun-ASR)、[FunASR / Paraformer](https://github.com/modelscope/FunASR)、[Qwen3-ASR 与 ForcedAligner](https://github.com/QwenLM/Qwen3-ASR) 的转写及对齐工作；[llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) 的 GGUF 运行时、量化及移动后端；[ONNX Runtime](https://github.com/microsoft/onnxruntime) 的端侧推理。各模型的具体适配与权重来源见[手机说明](apps/phone/README.md)。 |
-| 录音交互 | [Samsung One UI](https://design.samsung.com/global/contents/one-ui-7/) 的信息层级、[Galaxy 录音机](https://www.samsung.com/us/support/answer/ANS10000942/) 的边听边读与 [ColorOS](https://www.oppo.com/en/newsroom/stories/oppo-color-os-17-smooth/) 的触控反馈。 |
-| 播放器关键词底纹 | [Telegram 聊天壁纸](https://core.telegram.org/api/wallpapers) 的底色与图案强度分离、[Ant Design Watermark](https://github.com/ant-design/ant-design/blob/cc3be0d7677e19addfa0a5b50557160b35275adb/components/watermark/useClips.ts) 的交错平铺图块，以及 [Android WaterMarkDrawable](https://github.com/xinyuan4android/Watermark/blob/7e1e3544b4f25af9b60ff697423a0509a2058329/watermark/src/main/java/com/pcitc/watermark/WaterMarkDrawable.java) 的控件背景绘制。KoeMemo 使用原生 Canvas 和 BitmapShader。 |
+| 录音交互 | [Samsung One UI](https://design.samsung.com/global/contents/one-ui-7/) 的信息层级、[Galaxy 录音机](https://www.samsung.com/us/support/answer/ANS10000942/) 的边听边读与 [ColorOS](https://www.oppo.com/en/newsroom/stories/oppo-color-os-17-smooth/) 的触控反馈。手表参考 [三星圆屏信息布局](https://design.samsung.com/global/contents/view/one-ui-9-watch) 与 [Wear OS 圆屏适配](https://developer.android.com/training/wearables/views/layouts)。 |
+| 播放器关键词底纹 | [Telegram 聊天壁纸](https://core.telegram.org/api/wallpapers) 的底色与底纹强度分离、[Ant Design Watermark](https://github.com/ant-design/ant-design/blob/cc3be0d7677e19addfa0a5b50557160b35275adb/components/watermark/useClips.ts) 的交错平铺图块，以及 [Android WaterMarkDrawable](https://github.com/xinyuan4android/Watermark/blob/7e1e3544b4f25af9b60ff697423a0509a2058329/watermark/src/main/java/com/pcitc/watermark/WaterMarkDrawable.java) 的控件背景绘制。KoeMemo 使用原生 Canvas 和 BitmapShader。 |
 | 实时字幕阅读 | [LrcView](https://github.com/wangchenyan/lrcview) 的当前行跟随和手动拖动阅读交互。 |
 | 回听时的文字呈现 | [Apple Music 同步歌词](https://support.apple.com/en-us/105076)、[iPhone 语音备忘录文稿](https://support.apple.com/guide/iphone/iph00953a982/ios) 和 [减弱动态效果](https://support.apple.com/guide/iphone/iph0b691d3ed/ios) 的时间定位与阅读交互。 |
 | 发言人、语音区间与音频实验 | [pyannote.audio](https://github.com/pyannote/pyannote-audio) 的发言区间模型，[3D-Speaker](https://github.com/modelscope/3D-Speaker) 的 CAM++、ERes2Net，[FunASR](https://github.com/modelscope/FunASR) 的 FSMN-VAD 与谱聚类，[Silero VAD](https://github.com/snakers4/silero-vad) 的语音概率模型。[RNNoise](https://github.com/xiph/rnnoise) 用于手表降噪对照；[SpeexDSP](https://github.com/xiph/speexdsp)、[WebRTC](https://webrtc.googlesource.com/src/)、[GTCRN](https://github.com/Xiaobin-Rong/gtcrn) 用于嵌入式降噪调研，[miniaudio](https://github.com/mackron/miniaudio) 用于移动音频前端开发。 |

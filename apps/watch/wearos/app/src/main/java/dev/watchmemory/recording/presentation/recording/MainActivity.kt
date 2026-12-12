@@ -12,7 +12,6 @@ import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.*
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -22,7 +21,7 @@ import android.widget.*
 
 open class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var stateBadge: TextView
+    private lateinit var statusLabel: TextView
     private lateinit var clock: TextView
     private lateinit var levelBox: LinearLayout
     private lateinit var levelMeter: LevelMeterView
@@ -41,7 +40,9 @@ open class MainActivity : Activity() {
     private var lastScan = 0L
     private var fileSummary = ""
     private var latestFile: String? = null
-    private var lastBadgeKey = ""
+    private lateinit var focusArea: LinearLayout
+    private lateinit var moreActions: LinearLayout
+    private var featured: Button? = null
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -68,25 +69,41 @@ open class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(WatchUi.Bg)
-            setPadding(dp(24), dp(22), dp(24), dp(36))
+            val side = (resources.displayMetrics.widthPixels * 0.115f).toInt()
+            setPadding(side, 0, side, dp(36))
         }
         val scroll = RotaryScrollView(this).apply { isFillViewport = true; addView(column) }
         setContentView(scroll)
 
-        stateBadge = WatchUi.statusBadge(this, "准备记录", WatchUi.TextSecondary, WatchUi.Surface, WatchUi.Border)
-        column.addView(stateBadge, LinearLayout.LayoutParams(-2, -2))
+        // Keep the recording state and primary controls together on a round face.
+        // This is a minimum, so larger system fonts can still scroll naturally.
+        focusArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(resources.configuration.screenHeightDp)
+            setPadding(0, dp(20), 0, dp(16))
+        }
+        column.addView(focusArea, LinearLayout.LayoutParams(-1, -2))
+        statusLabel = TextView(this).apply {
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(8), dp(4))
+            isAccessibilityHeading = true
+        }
+        focusArea.addView(statusLabel, LinearLayout.LayoutParams(-1, -2))
 
         clock = TextView(this).apply {
-            textSize = 29f
-            letterSpacing = -0.015f
-            if (resources.configuration.screenHeightDp >= 220) setPadding(0, dp(4), 0, dp(6))
+            setAutoSizeTextTypeUniformWithConfiguration(18, 36, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            maxLines = 1
+            letterSpacing = -0.02f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             fontFeatureSettings = "tnum"
             setTextColor(WatchUi.TextPrimary)
             visibility = View.GONE
             gravity = Gravity.CENTER
         }
-        column.addView(clock, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        focusArea.addView(clock, LinearLayout.LayoutParams(-1, dp(50)))
 
         levelMeter = LevelMeterView(this)
         levelText = TextView(this).apply {
@@ -96,29 +113,33 @@ open class MainActivity : Activity() {
             setTextColor(WatchUi.TextSecondary)
             gravity = Gravity.CENTER
         }
-        levelBox = WatchUi.card(this, WatchUi.Surface, WatchUi.Border).apply {
+        levelBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            addView(levelMeter, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+            setPadding(dp(20), dp(6), dp(20), dp(8))
+            addView(levelMeter, LinearLayout.LayoutParams(-1, dp(5)).apply { bottomMargin = dp(5) })
             addView(levelText, LinearLayout.LayoutParams(-1, -2))
         }
 
+        moreActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(moreActions, LinearLayout.LayoutParams(-1, -2))
         fun addButton(text: String, tone: WatchUi.ButtonTone, action: () -> Unit): Button =
             WatchUi.button(this, text, tone, action).also {
-                column.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                moreActions.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             }
 
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        column.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        focusArea.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         main = WatchUi.button(this, "开始记录", WatchUi.ButtonTone.RECORD) {
             main.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             shareRequest = null
             if (graph.state.busy) send(RecordingCommand.PAUSE) else requestStart()
         }
-        share = addButton("同意手机录音请求", WatchUi.ButtonTone.ACCENT) {
+        share = WatchUi.button(this, "同意手机录音请求", WatchUi.ButtonTone.ACCENT) {
             shareRequest = WatchLiveAudio.pending()
             if (shareRequest != null) requestStart()
         }
+        focusArea.addView(share, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         mark = WatchUi.button(this, "标记", WatchUi.ButtonTone.ACCENT) {
             mark.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             send(RecordingCommand.MARK)
@@ -133,12 +154,9 @@ open class MainActivity : Activity() {
                 if (control == mark) marginStart = dp(6)
             })
         }
-        column.addView(levelBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        focusArea.addView(levelBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         finish = addButton("结束本次记录", WatchUi.ButtonTone.DANGER) {
-            AlertDialog.Builder(this).setTitle("结束记录")
-                .setMessage("保存并结束本次记录？已有录音会保留。")
-                .setPositiveButton("结束") { _, _ -> send(RecordingCommand.FINISH) }
-                .setNegativeButton("取消", null).show()
+            confirmFinish()
         }
         finish.iconLabel(dev.watchmemory.R.drawable.ic_record_finish, "结束本次记录")
         playback = addButton("试听最新片段", WatchUi.ButtonTone.SECONDARY) { playLatest() }
@@ -146,17 +164,54 @@ open class MainActivity : Activity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
-        val infoCard = WatchUi.card(this, WatchUi.Surface, WatchUi.Border).apply {
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
         detail = TextView(this).apply {
-            textSize = 11f
+            textSize = 12f
             setTextColor(WatchUi.TextSecondary)
             gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.3f)
+            setLineSpacing(0f, 1.15f)
         }
-        infoCard.addView(detail, LinearLayout.LayoutParams(-1, -2))
-        column.addView(infoCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        column.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+    }
+
+    private fun confirmFinish() {
+        val dialog = Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(WatchUi.Bg)
+            setPadding(dp(22), dp(24), dp(22), dp(24))
+            addView(TextView(context).apply {
+                text = "保存并结束记录？"
+                textSize = 16f
+                isAccessibilityHeading = true
+                gravity = Gravity.CENTER
+                setTextColor(WatchUi.TextPrimary)
+            })
+            addView(TextView(context).apply {
+                text = "已有录音会保留"
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(WatchUi.TextSecondary)
+                setPadding(0, dp(5), 0, dp(14))
+            })
+            val actions = LinearLayout(context)
+            val cancel = WatchUi.button(context, "取消", WatchUi.ButtonTone.SECONDARY) { dialog.cancel() }
+            val end = WatchUi.button(context, "结束", WatchUi.ButtonTone.DANGER) {
+                dialog.dismiss()
+                send(RecordingCommand.FINISH)
+            }
+            for (button in listOf(cancel, end)) {
+                button.minWidth = 0
+                button.minimumWidth = 0
+                button.setPadding(dp(4), dp(8), dp(4), dp(8))
+                actions.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (button === end) marginStart = dp(6)
+                })
+            }
+            addView(actions, LinearLayout.LayoutParams(-1, -2))
+        }
+        dialog.setContentView(RotaryScrollView(this).apply { isFillViewport = true; addView(content) })
+        dialog.show()
     }
 
     private fun requestStart() {
@@ -200,32 +255,16 @@ open class MainActivity : Activity() {
         val saved = graph.sessions.saved()
         val hasSession = saved.sessionId != null
         val statusText = if (active) graph.state.status else saved.status
-        stateBadge.updateText(statusText)
+        statusLabel.updateText(statusText)
 
         val saving = active && graph.state.status == "正在保存…"
-        val badgeTone = when {
-            active && graph.state.muted -> "amber"
-            active && statusText.contains("静音") -> "amber"
-            active && saving -> "saving"
-            active -> "recording"
-            else -> "idle"
+        val statusColor = when {
+            active && (graph.state.muted || statusText.contains("静音")) -> WatchUi.Amber
+            saving -> WatchUi.TextPrimary
+            active -> WatchUi.Coral
+            else -> WatchUi.TextSecondary
         }
-        if (badgeTone != lastBadgeKey) {
-            lastBadgeKey = badgeTone
-            val (fg, bg, stroke) = when (badgeTone) {
-                "recording" -> Triple(WatchUi.Coral, WatchUi.CoralSoft, WatchUi.Coral)
-                "amber" -> Triple(WatchUi.Amber, WatchUi.AmberSoft, WatchUi.Amber)
-                "saving" -> Triple(WatchUi.TextPrimary, WatchUi.SurfaceElevated, WatchUi.Border)
-                else -> Triple(WatchUi.TextSecondary, WatchUi.Surface, WatchUi.Border)
-            }
-            stateBadge.setTextColor(fg)
-            stateBadge.background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(bg)
-                setStroke(dp(1), stroke)
-            }
-        }
-
+        if (statusLabel.currentTextColor != statusColor) statusLabel.setTextColor(statusColor)
         val elapsed = UiText.recordingSeconds(active && !saving, graph.state.frames, graph.state.startedAt,
             SystemClock.elapsedRealtime())
         clock.visibility = if (active && !saving) View.VISIBLE else View.GONE
@@ -280,6 +319,23 @@ open class MainActivity : Activity() {
         detail.updateText(deviceStats +
             if (active) "实时收音监测中" else fileSummary)
         playback.visibility = if (!active && latestFile != null) View.VISIBLE else View.GONE
+        // The next action depends on the state. Never cut a third button across
+        // the lower arc, and keep the same button instances when changing state.
+        val next = when {
+            active -> null
+            hasSession -> finish
+            latestFile != null -> playback
+            else -> settingsButton
+        }
+        if (featured !== next) {
+            featured?.let { focusArea.removeView(it) }
+            moreActions.removeAllViews()
+            next?.let { focusArea.addView(it) }
+            for (button in listOf(finish, playback, settingsButton)) {
+                if (button !== next) moreActions.addView(button)
+            }
+            featured = next
+        }
     }
 
     // Keep the icon next to its label even when the pill spans the full watch face.
@@ -290,7 +346,7 @@ open class MainActivity : Activity() {
             return
         }
         val glyph = requireNotNull(context.getDrawable(icon)).mutate().apply {
-            setTint(currentTextColor)
+            setTint(if (icon == dev.watchmemory.R.drawable.ic_record_start) WatchUi.Coral else currentTextColor)
             setBounds(0, 0, intrinsicWidth, intrinsicHeight)
         }
         text = android.text.SpannableString("\uFFFC\u00A0$label").apply {
