@@ -4,8 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Matrix
-import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -18,8 +18,17 @@ import kotlin.math.roundToInt
 
 internal const val RECORDING_BAND_INSET_DP = 6
 
+internal data class BandText(val keywords: List<String>, val translations: List<String> = emptyList())
+
+// Sizes are in logical artwork coordinates, independent of the system text scale.
+private enum class PrintRow(val fromBottom: Float, val size: Float, val gap: Float, val face: Typeface) {
+    KEYWORD(58f, 13f, 20f, Typeface.create("sans-serif-medium", Typeface.NORMAL)),
+    TRANSLATION(33f, 12f, 16f, Typeface.create("serif", Typeface.ITALIC)),
+    CAPTION(10f, 10f, 18f, Typeface.SANS_SERIF),
+}
+
 /** Render the print at the size of the inset, independent of the transport's playhead. */
-internal fun View.recordingBand(words: List<String>): LayerDrawable {
+internal fun View.recordingBand(words: BandText): LayerDrawable {
     val inset = dp(RECORDING_BAND_INSET_DP)
     val radius = dp(20).toFloat()
     // A borderless margin matching the page keeps both corner arcs concentric.
@@ -37,11 +46,14 @@ internal fun View.recordingBand(words: List<String>): LayerDrawable {
 }
 
 /** One bounded texture per visible band. A resize reuses the texture when only the inset moves. */
-private class BandPrint(view: View, words: List<String>) : ShapeDrawable.ShaderFactory() {
+private class BandPrint(view: View, words: BandText) : ShapeDrawable.ShaderFactory() {
+    private val stackedClock = view.resources.configuration.run { screenWidthDp / fontScale < 360 }
+    private val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
     private val density = view.resources.displayMetrics.density
-    private val terms = words.map(String::trim).filter(String::isNotEmpty).distinct().take(9)
-    private val paper = intArrayOf(R.color.koe_band_warm, R.color.koe_band_center, R.color.koe_band_cool)
-        .map { view.context.getColor(it) }.toIntArray()
+    private val keywords = words.keywords.map(String::trim).filter(String::isNotEmpty).distinct().take(9)
+    private val translations = words.translations.map(String::trim).filter(String::isNotEmpty).distinct()
+        .filterNot { it in keywords }.take(6)
+    private val paper = view.context.getColor(R.color.koe_band_center)
     private val ink = view.context.getColor(R.color.koe_band_ink)
     private var texture: BitmapShader? = null
     private var lastWidth = 0
@@ -67,74 +79,54 @@ private class BandPrint(view: View, words: List<String>) : ShapeDrawable.ShaderF
     }
 
     private fun drawPrint(canvas: Canvas, w: Float, h: Float) {
-        val wash = LinearGradient(0f, h, w, 0f, paper, null, Shader.TileMode.CLAMP)
-        val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = wash }
-        canvas.drawRect(0f, 0f, w, h, brush)
-        // Keep the timeline clear, even when large type puts the clocks in a second row.
-        // These small local motifs are only drawn when the background changes.
-        val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ink
-            strokeWidth = 1.25f
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        val offset = terms.hashCode() and 3
-        val columns = (w / 48f).roundToInt().coerceAtLeast(1)
-        val pitch = w / columns
-        var word = 0
-        for (row in 0..2) {
-            val y = h - 58f + row * 25f
-            if (y < 40f) continue
-            for (col in 0..columns) {
-                val x = pitch * (col + if (row == 1) 0.16f else 0.5f)
-                val center = kotlin.math.abs(x - w / 2)
-                // The main play button, skip buttons and collapse arrow have clear space.
-                if (center < 32 || row == 1 && (center < 82 || x > w - 56)) continue
-                val index = row * 3 + col
-                canvas.save()
-                canvas.translate(x, y)
-                canvas.rotate(if (index % 2 == 0) -14f else 10f)
-                if (terms.isNotEmpty() && index % 2 == 0) {
-                    val term = terms[word++ % terms.size]
-                    pen.style = Paint.Style.FILL
-                    pen.textSize = 11f
-                    pen.textAlign = Paint.Align.CENTER
-                    pen.textSize *= (pitch * 0.9f / pen.measureText(term).coerceAtLeast(1f)).coerceAtMost(1f)
-                    if (pen.textSize >= 8f) {
-                        canvas.drawText(term, 0f, -(pen.ascent() + pen.descent()) / 2, pen)
-                        canvas.restore()
+        canvas.drawColor(paper)
+        if (keywords.isEmpty()) return
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { color = ink }
+        val center = w / 2
+        for (row in PrintRow.entries) {
+            val y = h - row.fromBottom
+            if (y < 42f || (stackedClock && row == PrintRow.KEYWORD)) continue
+            pen.typeface = row.face
+            pen.textSize = row.size
+            pen.letterSpacing = if (row == PrintRow.CAPTION) 0.08f else 0.02f
+            val terms = when (row) {
+                PrintRow.KEYWORD -> keywords
+                PrintRow.TRANSLATION -> translations.ifEmpty { keywords.drop(1) + keywords.first() }
+                PrintRow.CAPTION -> translations.drop(1) + keywords.drop(1) + keywords.first()
+            }
+            // Split each baseline around the controls. The middle row must also
+            // avoid the 15-second skips and the collapse arrow on the trailing edge.
+            val middle = row == PrintRow.TRANSLATION
+            val clearance = if (middle) 78f else 35f
+            val edge = if (middle) 56f else 12f
+            var index = 0
+            fun printRun(left: Float, right: Float) {
+                var x = left
+                var skipped = 0
+                while (x < right && skipped < terms.size) {
+                    val term = terms[index++ % terms.size]
+                    val width = pen.measureText(term)
+                    if (width <= 0f || x + width > right) {
+                        skipped++
                         continue
                     }
-                }
-                pen.style = Paint.Style.STROKE
-                drawAudioMark(canvas, pen, (offset + row + col / 2) % 4)
-                canvas.restore()
-            }
-        }
-    }
-
-    private fun drawAudioMark(canvas: Canvas, pen: Paint, mark: Int) {
-        when (mark) {
-            0 -> { // Microphone
-                canvas.drawRoundRect(-2.5f, -7f, 2.5f, 1f, 2.5f, 2.5f, pen)
-                canvas.drawArc(-5f, -6f, 5f, 4f, 0f, 180f, false, pen)
-                canvas.drawLine(0f, 4f, 0f, 7f, pen)
-            }
-            1 -> { // Eighth note
-                canvas.drawOval(-5f, 1f, 1f, 6f, pen)
-                canvas.drawLine(1f, 3f, 1f, -7f, pen)
-                canvas.drawLine(1f, -7f, 5f, -4f, pen)
-            }
-            2 -> { // Sound
-                for (i in -2..2) {
-                    val height = 7f - kotlin.math.abs(i) * 2.5f
-                    canvas.drawLine(i * 3f, -height, i * 3f, height, pen)
+                    canvas.save()
+                    canvas.rotate(-6f, x + width / 2, y)
+                    canvas.drawText(term, x, y - (pen.ascent() + pen.descent()) / 2, pen)
+                    canvas.restore()
+                    x += width + row.gap
+                    skipped = 0
+                    if (terms.size == 1) break
                 }
             }
-            else -> { // Headphones
-                canvas.drawArc(-6f, -6f, 6f, 6f, 180f, 180f, false, pen)
-                for (x in listOf(-6f, 3f)) canvas.drawRoundRect(x, 0f, x + 3f, 6f, 1f, 1f, pen)
+            val indent = when {
+                middle && rtl -> edge
+                middle -> 22f
+                row == PrintRow.CAPTION -> 17f
+                else -> 12f
             }
+            printRun(indent, center - clearance)
+            printRun(center + clearance, w - if (rtl) 12f else edge)
         }
     }
 }

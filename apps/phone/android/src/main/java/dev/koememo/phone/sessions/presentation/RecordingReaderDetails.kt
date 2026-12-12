@@ -11,6 +11,7 @@ import dev.koememo.phone.LibraryActivity
 import dev.koememo.phone.R
 import dev.koememo.phone.playback.domain.SessionPlayback
 import dev.koememo.phone.playback.domain.AudioTrack
+import dev.koememo.phone.playback.presentation.BandText
 import dev.koememo.phone.playback.presentation.RecordingPlayer
 import dev.koememo.phone.presentation.action
 import dev.koememo.phone.sessions.domain.SessionClip
@@ -123,7 +124,8 @@ internal class RecordingReaderDetails(
             toolbar.setTitle(R.string.full_transcript)
         }
         summary.bind(saved)
-        player().setArtworkWords(saved?.value?.artworkWords.orEmpty())
+        val keywords = saved?.value?.keywords.orEmpty()
+        player().setArtworkWords(BandText(keywords, saved?.value?.artworkWords.orEmpty()))
     }
 
     fun preview(track: AudioTrack, wallMs: Long) {

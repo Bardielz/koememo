@@ -56,7 +56,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         addView(endMark, LayoutParams(dp(1), dp(9)))
     }
     private var showBand = false
-    private var artworkWords = emptyList<String>()
+    private var artworkWords = BandText(emptyList())
     private var band: LayerDrawable? = null
     private val toggle = ImageButton(context)
     private val times = LinearLayout(context)
@@ -145,6 +145,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
                 dot(android.graphics.Color.TRANSPARENT), InsetDrawable(dot(accent.defaultColor, 10), dp(9)))))
         }
         seek.thumbOffset = dp(14)
+        seek.splitTrack = false
         seek.progressBackgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOutline))
         if (largeText) addView(seekWindow, LayoutParams(-1, dp(48)))
         seek.accessibilityDelegate = object : AccessibilityDelegate() {
@@ -220,7 +221,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         renderLayout()
     }
 
-    fun setArtworkWords(words: List<String>) {
+    fun setArtworkWords(words: BandText) {
         if (artworkWords == words) return
         artworkWords = words
         band = null

@@ -217,14 +217,17 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
                 backgroundTintList = ColorStateList(states,
                     intArrayOf(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHighest),
-                        MaterialColors.getColor(this, MaterialR.attr.colorTertiary))
+                        MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerLowest))
                 )
                 val content = ColorStateList(states, intArrayOf(
                     MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant),
-                    MaterialColors.getColor(this, MaterialR.attr.colorOnTertiary)
+                    MaterialColors.getColor(this, MaterialR.attr.colorOnSurface)
                 ))
                 setTextColor(content)
-                iconTint = content
+                iconTint = ColorStateList(states, intArrayOf(
+                    MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant),
+                    MaterialColors.getColor(this, MaterialR.attr.colorTertiary)
+                ))
                 stateListAnimator = null
                 elevation = 0f
                 minimumHeight = dp(48)

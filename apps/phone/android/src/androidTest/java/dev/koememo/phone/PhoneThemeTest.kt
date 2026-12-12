@@ -39,16 +39,17 @@ class PhoneThemeTest {
                 assertTrue("Expected contrast >= $minimum but got $ratio", ratio >= minimum)
             }
             contrast(ink, color(MaterialR.attr.colorSurfaceContainerLow))
+            contrast(ink, color(MaterialR.attr.colorSurfaceContainerLowest))
+            contrast(color(MaterialR.attr.colorTertiary), color(MaterialR.attr.colorSurfaceContainerLowest), 3.0)
             contrast(color(MaterialR.attr.colorSecondary), surface, 3.0)
             contrast(context.getColor(R.color.koe_sync_retry), surface, 3.0)
             contrast(secondary, color(MaterialR.attr.colorSurfaceContainerHigh))
             contrast(primary, color(MaterialR.attr.colorPrimaryContainer))
             contrast(color(MaterialR.attr.colorOnSecondaryContainer), color(MaterialR.attr.colorSecondaryContainer))
-            for (stop in listOf(R.color.koe_band_warm, R.color.koe_band_center, R.color.koe_band_cool)) {
-                contrast(ink, context.getColor(stop))
-                contrast(secondary, context.getColor(stop))
-                contrast(primary, context.getColor(stop), 3.0)
-            }
+            val band = context.getColor(R.color.koe_band_center)
+            contrast(ink, band)
+            contrast(secondary, band)
+            contrast(primary, band, 3.0)
             val tints = context.resources.phoneColors(R.array.transcript_speaker_tints)
             val swatches = context.resources.phoneColors(R.array.transcript_speaker_swatches)
             assertEquals(tints.size, swatches.size)

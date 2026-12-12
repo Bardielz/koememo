@@ -77,11 +77,11 @@ internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSour
             setTextAppearance(R.style.KoeTitle)
             val checked = intArrayOf(android.R.attr.state_checked)
             setTextColor(ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(
-                MaterialColors.getColor(this, MaterialR.attr.colorOnSurface),
+                MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary),
                 MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
             )))
             setText(option.label)
-            val indicator = roundedSurface(MaterialR.attr.colorOnSurface, 2)
+            val indicator = roundedSurface(androidx.appcompat.R.attr.colorPrimary, 2)
             val selectedSurface = android.graphics.drawable.LayerDrawable(arrayOf(indicator)).apply {
                 setLayerSize(0, dp(28), dp(3))
                 setLayerGravity(0, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
