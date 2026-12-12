@@ -29,7 +29,6 @@ class PhoneThemeTest {
             val surface = color(MaterialR.attr.colorSurface)
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnTertiary), color(MaterialR.attr.colorTertiary)) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnPrimary), primary) >= 4.5)
-            assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurface), surface) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(color(MaterialR.attr.colorOnSurfaceVariant), surface) >= 4.5)
             assertTrue(ColorUtils.calculateContrast(primary, surface) >= 4.5)
             val secondary = color(MaterialR.attr.colorOnSurfaceVariant)
@@ -47,6 +46,13 @@ class PhoneThemeTest {
             contrast(primary, color(MaterialR.attr.colorPrimaryContainer))
             contrast(color(MaterialR.attr.colorOnSecondaryContainer), color(MaterialR.attr.colorSecondaryContainer))
             val band = context.getColor(R.color.koe_band_center)
+            val page = ColorUtils.calculateLuminance(surface)
+            val dark = night == Configuration.UI_MODE_NIGHT_YES
+            assertEquals(surface, color(android.R.attr.colorBackground))
+            assertTrue(if (dark) page in 0.005..0.025 else page in 0.88..0.97)
+            val panel = ColorUtils.calculateLuminance(band)
+            assertTrue(if (dark) panel > page else panel < page)
+            contrast(ink, surface, 7.0)
             val print = context.getColor(R.color.koe_band_ink)
             val opacity = android.graphics.Color.alpha(print) / 255f
             if (night == Configuration.UI_MODE_NIGHT_YES) {
