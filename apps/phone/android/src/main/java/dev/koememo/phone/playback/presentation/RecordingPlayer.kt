@@ -1,5 +1,11 @@
 package dev.koememo.phone.playback.presentation
 
+import android.animation.ValueAnimator
+import androidx.core.animation.doOnEnd
+import dev.koememo.phone.presentation.SWITCH_MILLIS
+import dev.koememo.phone.presentation.canAnimateSwitch
+import dev.koememo.phone.presentation.revealSwitch
+import dev.koememo.phone.presentation.switchCurve
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
@@ -58,6 +64,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     private var showBand = false
     private var artworkWords = BandText(emptyList())
     private var band: LayerDrawable? = null
+    private var artworkFade: ValueAnimator? = null
     private val toggle = ImageButton(context)
     private val times = LinearLayout(context)
     private val transport = LinearLayout(context)
@@ -181,7 +188,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
             addView(trailing, LayoutParams(0, -2, 1f))
         })
         trailing.addView(fold, iconSize())
-        fold.setOnClickListener { setCollapsed(!isCollapsed) }
+        fold.setOnClickListener { toggleFold() }
         renderLayout()
         toggle.setOnClickListener {
             val current = player
@@ -223,9 +230,30 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
 
     fun setArtworkWords(words: BandText) {
         if (artworkWords == words) return
+        artworkFade?.end()
+        val previous = band
         artworkWords = words
         band = null
-        if (showBand && !isCollapsed) renderLayout()
+        if (!showBand || isCollapsed) return
+        renderLayout()
+        val next = band ?: return
+        if (previous == null || !canAnimateSwitch()) return
+        // Keep the controls interactive. Blend only the two cached backgrounds.
+        val layers = LayerDrawable(arrayOf(previous, next))
+        next.alpha = 0
+        background = layers
+        val fade = ValueAnimator.ofInt(0, 255).apply {
+            duration = SWITCH_MILLIS
+            interpolator = switchCurve
+            addUpdateListener { next.alpha = it.animatedValue as Int }
+            doOnEnd {
+                next.alpha = 255
+                if (background === layers) background = next
+                artworkFade = null
+            }
+        }
+        artworkFade = fade
+        fade.start()
     }
 
     fun setCollapsible(enabled: Boolean) {
@@ -241,9 +269,23 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
         onCollapsedChanged?.invoke(collapsed)
     }
 
+    private fun toggleFold() {
+        setCollapsed(!isCollapsed)
+        revealSwitch(offsetY = dp(8) * if (isCollapsed) -1f else 1f)
+    }
+
+    override fun onDetachedFromWindow() {
+        artworkFade?.end()
+        animate().cancel()
+        alpha = 1f
+        translationY = 0f
+        super.onDetachedFromWindow()
+    }
+
     private fun iconSize() = LayoutParams(dp(48), dp(48))
 
     private fun renderLayout() {
+        artworkFade?.end()
         val inlineClocks = isCollapsed || (!showTimeline && !largeText)
         val start = if (inlineClocks) leading else times
         val end = if (inlineClocks) trailing else times
@@ -290,7 +332,7 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!collapsible) return super.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP && foldSwipe(event)) setCollapsed(!isCollapsed)
+        if (event.actionMasked == MotionEvent.ACTION_UP && foldSwipe(event)) toggleFold()
         return true
     }
 
@@ -458,7 +500,17 @@ internal class RecordingPlayer(activity: ComponentActivity, showSeekBar: Boolean
     }
     private fun transportLabel(label: Int) {
         toggle.contentDescription = context.getString(label)
-        toggle.setImageResource(if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play)
+        val icon = if (label == R.string.pause_playback) R.drawable.ic_pause else R.drawable.ic_play
+        if (toggle.tag == icon) return
+        val animateChange = toggle.tag != null && toggle.canAnimateSwitch()
+        toggle.tag = icon
+        toggle.setImageResource(icon)
+        if (animateChange) {
+            toggle.animate().cancel()
+            toggle.scaleX = 0.92f
+            toggle.scaleY = 0.92f
+            toggle.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(switchCurve).start()
+        }
     }
 
     private fun pauseWhenHidden() {

@@ -11,10 +11,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
 import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -65,7 +62,7 @@ internal fun AppCompatActivity.librarySearchAction(
     return action
 }
 
-internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSource) -> Unit) = RadioGroup(this).apply {
+internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSource) -> Unit) = SourceTabs(this).apply {
     orientation = RadioGroup.HORIZONTAL
     for (option in SessionSource.entries) {
         val segment = RadioButton(context).apply {
@@ -81,24 +78,15 @@ internal fun Context.sourceFilters(selected: SessionSource, choose: (SessionSour
                 MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
             )))
             setText(option.label)
-            val indicator = roundedSurface(androidx.appcompat.R.attr.colorPrimary, 2)
-            val selectedSurface = android.graphics.drawable.LayerDrawable(arrayOf(indicator)).apply {
-                setLayerSize(0, dp(28), dp(3))
-                setLayerGravity(0, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                setLayerInsetBottom(0, dp(4))
-            }
-            val shape = StateListDrawable().apply {
-                addState(checked, selectedSurface)
-                addState(intArrayOf(), GradientDrawable().apply { setColor(Color.TRANSPARENT) })
-            }
             val ripple = MaterialColors.getColor(this, android.R.attr.colorControlHighlight)
-            background = RippleDrawable(ColorStateList.valueOf(ripple), shape, roundedSurface(MaterialR.attr.colorSurface, 12))
+            background = RippleDrawable(ColorStateList.valueOf(ripple), null, roundedSurface(MaterialR.attr.colorSurface, 12))
             setPadding(dp(6), 0, dp(6), 0)
         }
         addView(segment, RadioGroup.LayoutParams(0, -2, 1f))
         if (option == selected) check(segment.id)
     }
     setOnCheckedChangeListener { group, id ->
+        moveIndicator()
         group.findViewById<RadioButton>(id)?.let { choose(it.tag as SessionSource) }
     }
 }

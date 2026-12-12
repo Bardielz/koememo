@@ -1,5 +1,8 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.SWITCH_MILLIS
+import dev.koememo.phone.presentation.canAnimateSwitch
+import dev.koememo.phone.presentation.switchCurve
 import android.content.Context
 import android.text.TextUtils
 import android.view.Gravity
@@ -32,13 +35,17 @@ internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) 
     }
     private val toggle = ImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
         setImageResource(R.drawable.ic_expand_captions)
-        setOnClickListener { expand(body.maxLines == 3) }
+        setOnClickListener { expand(body.maxLines == 3, animate = true) }
         visibility = GONE
     }
 
-    private fun expand(expanded: Boolean) {
+    private fun expand(expanded: Boolean, animate: Boolean = false) {
         body.maxLines = if (expanded) Int.MAX_VALUE else 3
-        toggle.rotation = if (expanded) 0f else 180f
+        toggle.animate().cancel()
+        val angle = if (expanded) 0f else 180f
+        if (animate && toggle.canAnimateSwitch()) {
+            toggle.animate().rotation(angle).setDuration(SWITCH_MILLIS).setInterpolator(switchCurve).start()
+        } else toggle.rotation = angle
         toggle.contentDescription = context.getString(if (expanded) R.string.overview_collapse else R.string.overview_expand)
     }
 

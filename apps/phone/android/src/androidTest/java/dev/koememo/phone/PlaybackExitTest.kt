@@ -1,5 +1,6 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.playback.presentation.BandText
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -156,6 +157,15 @@ class PlaybackExitTest {
                     assertTrue(control(R.string.expand_player).performClick())
                     assertFalse(player.isCollapsed)
                     assertTrue(control(R.string.resume_playback).isEnabled)
+                    player.setRecordingBand(true)
+                    player.setArtworkWords(BandText(listOf("First")))
+                    player.setArtworkWords(BandText(listOf("Revised")))
+                    control(R.string.collapse_player).performClick()
+                    control(R.string.expand_player).performClick()
+                    assertFalse(player.isCollapsed)
+                    assertEquals(position, player.currentOffset)
+                    assertEquals(clip, player.preparedFile)
+                    assertEquals(255, player.background.alpha)
                     player.release()
                 }
             }

@@ -1,5 +1,6 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.revealSwitch
 import dev.koememo.phone.recording.infrastructure.label
 import android.content.Intent
 import android.content.SharedPreferences
@@ -299,8 +300,13 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         }
         if (dir == null) {
             val filters = sourceFilters(source) { selected ->
+                val direction = selected.ordinal.compareTo(source.ordinal)
                 source = selected
-                if (::list.isInitialized) filter(reset = true)
+                if (::list.isInitialized && direction != 0) {
+                    filter(reset = true)
+                    val logicalStart = if (list.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1 else 1
+                    list.revealSwitch(offsetX = direction * logicalStart * list.dp(10).toFloat())
+                }
             }
             searchAction = librarySearchAction(toolbar, search, syncAction,
                 state?.getBoolean("searchExpanded") == true || search.query.isNotEmpty())

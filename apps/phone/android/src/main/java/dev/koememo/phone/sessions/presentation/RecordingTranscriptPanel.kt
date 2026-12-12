@@ -1,5 +1,6 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.revealSwitch
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.ViewGroup
@@ -125,6 +126,7 @@ internal class RecordingTranscriptPanel(
             host.addView(header, 0)
             playerSlot.addView(player, FrameLayout.LayoutParams(-1, -2))
             modeChanged()
+            if (preview.isShown) preview.revealSwitch(offsetY = -dp(6).toFloat())
             if (restoreFocus && preview.isShown) preview.requestFocus()
             post { scrollTo(0, detailScroll) }
         }

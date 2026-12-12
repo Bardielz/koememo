@@ -1,5 +1,8 @@
 package dev.koememo.phone
 
+import android.view.MotionEvent
+import android.widget.ListView
+import dev.koememo.phone.sessions.presentation.SourceTabs
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
@@ -19,6 +22,45 @@ class LibrarySearchNavigationTest {
         yield(this@descendants)
         if (this@descendants is ViewGroup) {
             for (i in 0 until childCount) yieldAll(getChildAt(i).descendants())
+        }
+    }
+
+    @Test fun draggingTabsCommitsOnReleaseAndRapidTapsKeepTheLastSelection() {
+        ActivityScenario.launch(LibraryActivity::class.java).use { scenario ->
+            scenario.onActivity { screen ->
+                val tabs = screen.window.decorView.descendants().filterIsInstance<SourceTabs>().single()
+                val buttons = tabs.descendants().filterIsInstance<RadioButton>().toList()
+                val down = android.os.SystemClock.uptimeMillis()
+                fun touch(action: Int, index: Int, delay: Long) {
+                    val b = buttons[index]
+                    val event = MotionEvent.obtain(down, down + delay, action,
+                        (b.left + b.right) / 2f, tabs.height / 2f, 0)
+                    try { tabs.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                touch(MotionEvent.ACTION_DOWN, 0, 0)
+                touch(MotionEvent.ACTION_MOVE, 1, 10)
+                touch(MotionEvent.ACTION_MOVE, 2, 20)
+                assertTrue(buttons[0].isChecked)
+                touch(MotionEvent.ACTION_CANCEL, 2, 30)
+                assertTrue(buttons[0].isChecked)
+                touch(MotionEvent.ACTION_DOWN, 0, 40)
+                touch(MotionEvent.ACTION_MOVE, 1, 50)
+                touch(MotionEvent.ACTION_UP, 2, 60)
+                assertTrue(buttons[2].isChecked)
+                buttons[0].performClick()
+                buttons[2].performClick()
+                buttons[1].performClick()
+                assertTrue(buttons[1].isChecked)
+            }
+            scenario.recreate()
+            scenario.onActivity { screen ->
+                val views = screen.window.decorView.descendants()
+                val checked = views.filterIsInstance<RadioButton>().single { it.isChecked }
+                assertEquals(screen.getString(R.string.phone_source), checked.text.toString())
+                val list = views.filterIsInstance<ListView>().single()
+                assertEquals(0f, list.translationX, 0f)
+                assertEquals(1f, list.alpha, 0f)
+            }
         }
     }
 
