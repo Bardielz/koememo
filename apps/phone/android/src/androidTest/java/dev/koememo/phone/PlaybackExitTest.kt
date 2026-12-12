@@ -96,6 +96,10 @@ class PlaybackExitTest {
                     assertTrue(control(R.string.pause_playback).performClick())
                     assertEquals(clip, player.preparedFile)
                     position = player.currentOffset
+                    val elapsed = arrayListOf<View>()
+                    player.findViewsWithText(elapsed, android.text.format.DateUtils.formatElapsedTime(position / 1000L),
+                        View.FIND_VIEWS_WITH_TEXT)
+                    assertTrue("elapsed time is visible when folded", elapsed.any { it.isShown })
                     assertTrue(player.isCollapsed)
                 }
                 SystemClock.sleep(250)

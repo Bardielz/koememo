@@ -201,10 +201,6 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 insetTop = 0
                 insetBottom = 0
                 isAllCaps = false
-                backgroundTintList = ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorTertiary))
-                val ink = MaterialColors.getColor(this, MaterialR.attr.colorOnTertiary)
-                setTextColor(ink)
-                iconTint = ColorStateList.valueOf(ink)
                 setOnClickListener { phoneRecording() }
             }
             actions.addView(recordAction)
@@ -363,7 +359,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         val installed = AsrChoice.choices.filter {
             it.family != AsrFamily.SENSE && it.processor.capability?.let(capabilities::offers) == true && LiveAsrEngine.installed(this, it)
         }
-        val choices = listOf("X-ASR") + installed.map { it.label }
+        val choices = listOf("X-ASR") + installed.map { it.displayName(this) }
         val selected = LiveAsrEngine.selected(this)
         MaterialAlertDialogBuilder(this).setTitle(R.string.live_model_choice)
             .setSingleChoiceItems(choices.toTypedArray(), installed.indexOf(selected) + 1) { dialog, index ->
@@ -755,7 +751,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             val item = getItem(position)
             if (directory == null) {
                 val row = convertView as? SessionListRow ?: SessionListRow(this@RecordingLibraryActivity)
-                row.bind(item, dates.heading(item, shown.getOrNull(position - 1)), dates.time) {
+                val next = shown.getOrNull(position + 1)
+                row.bind(item, dates.heading(item, shown.getOrNull(position - 1)), next == null || next.archiveDay != item.archiveDay, dates.time) {
                     search.clearFocus()
                     enterSession(item.file, item)
                 }

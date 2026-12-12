@@ -10,6 +10,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OfflineRuntimeTest {
+    @Test fun youdaoHasItsOwnModelAndUsesTheQwenWorkerForEachBackend() {
+        val family = AsrFamily.YOUDAO
+        assertNotEquals(AsrFamily.QWEN.modelId, family.modelId)
+        assertEquals(AsrFamily.QWEN.ggufFamily(), family.ggufFamily())
+        for (processor in AsrProcessor.entries) {
+            val choice = AsrChoice(family, processor)
+            assertEquals(choice, AsrChoice.from(choice.key))
+            assertTrue(choice in AsrChoice.choices)
+        }
+    }
+
     @Test fun autoTriesOnlyOfferedBackendsAndManualSelectionStaysPinned() {
         val backends = InferenceCapabilities { it != InferenceCapability.OFFLINE_GPU }
         val order = AsrProcessor.AUTO.candidates(backends)

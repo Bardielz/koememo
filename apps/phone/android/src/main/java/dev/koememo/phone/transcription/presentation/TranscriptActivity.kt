@@ -986,7 +986,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val waiting = task != null && task !in admitted
         val complete = pages.isNotEmpty() && pages.values.all { it.complete }
         originalCaptions.isVisible = captions.isNotEmpty()
-        modelAction.title = getString(R.string.transcript_model_choice, choice.label)
+        modelAction.title = getString(R.string.transcript_model_choice, choice.displayName(this))
         modelAction.isEnabled = !mine && !importing && !repairing
         action.text = when {
             waiting -> getString(R.string.batch_prioritize)
@@ -1030,12 +1030,12 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val processors = AsrProcessor.entries.filter { it.candidates(backends).isNotEmpty() }
         val families = AsrFamily.entries.filter { it == AsrFamily.SENSE || processors.isNotEmpty() }
         MaterialAlertDialogBuilder(this).setTitle("转写模型")
-            .setSingleChoiceItems(families.map { it.label }.toTypedArray(), families.indexOf(choice.family)) { dialog, index ->
+            .setSingleChoiceItems(families.map { it.displayName(this) }.toTypedArray(), families.indexOf(choice.family)) { dialog, index ->
                 dialog.dismiss()
                 val family = families[index]
                 if (family == AsrFamily.SENSE) changeModel(AsrChoice.legacy)
                 else {
-                    MaterialAlertDialogBuilder(this).setTitle("${family.label} · 推理处理器")
+                    MaterialAlertDialogBuilder(this).setTitle("${family.displayName(this)} · 推理处理器")
                         .setSingleChoiceItems(processors.map { if (it == AsrProcessor.AUTO) getString(R.string.asr_auto_backend) else it.label }.toTypedArray(), processors.indexOf(choice.processor)) { selector, which ->
                             selector.dismiss()
                             changeModel(AsrChoice(family, processors[which]))

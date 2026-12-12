@@ -203,4 +203,5 @@
     <string name="segment_export">Export audio</string>
     <string name="asr_auto_backend">Automatic</string>
     <string name="sync_metrics_explanation">Records transfer time, throughput and battery change during the next sync.</string>
+    <string name="youdao_r2t2">NetEase Youdao Confucius4-R2T2</string>
 </resources>
