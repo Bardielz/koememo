@@ -203,6 +203,7 @@
     <string name="sync_route_progress">%1$s · %2$d/%3$d</string>
     <string name="transcribe_watch_run">转写这次录音</string>
     <string name="run_transcription_complete">已完成转写</string>
+    <string name="run_transcription_recovered">录音曾中断，已转写恢复的部分</string>
     <string name="run_wait_remaining">已收到的音频已转写，剩余音频同步后可继续。</string>
     <string name="segment_actions">%1$s的更多操作</string>
     <string name="segment_transcript">本段文字稿</string>

@@ -9,7 +9,8 @@ import java.time.ZoneId
 import org.json.JSONObject
 
 /** The watch can append many independent recordings to one archive over several days. */
-internal data class WatchRecordingRun(val id: String, val wallMs: Long, val files: Set<String>, val endMs: Long? = null) {
+internal data class WatchRecordingRun(val id: String, val wallMs: Long, val files: Set<String>, val endMs: Long? = null,
+                                      val interrupted: Boolean = false) {
     fun startedAt(zone: ZoneId = ZoneId.systemDefault()) = Instant.ofEpochMilli(wallMs).atZone(zone).toLocalDateTime()
 }
 
@@ -53,6 +54,7 @@ internal class WatchRecordingIndex {
         val runs = runCatching {
             val starts = linkedMapOf<String, Long>()
             val ends = mutableMapOf<String, Long>()
+            val interrupted = mutableSetOf<String>()
             var active: String? = null
             val names = mutableMapOf<String, MutableSet<String>>()
             file.forEachLine { line ->
@@ -64,13 +66,17 @@ internal class WatchRecordingIndex {
                         if (id.isNotBlank()) event.optLong("wall_ms").takeIf { it > 0 }?.let { starts[id] = it }
                     }
                     "segment_closed" -> if (id.isNotBlank()) names.getOrPut(id) { linkedSetOf() }.add(event.getString("file"))
+                    "unclean_restart" -> {
+                        active?.let(interrupted::add)
+                        active = null
+                    }
                     "run_stopped", "error" -> {
                         active?.let { run -> event.optLong("wall_ms").takeIf { it >= (starts[run] ?: Long.MAX_VALUE) }?.let { ends[run] = it } }
                         active = null
                     }
                 }
             }
-            starts.mapNotNull { (id, wallMs) -> names[id]?.let { WatchRecordingRun(id, wallMs, it, ends[id]) } }
+            starts.mapNotNull { (id, wallMs) -> names[id]?.let { WatchRecordingRun(id, wallMs, it, ends[id], id in interrupted) } }
         }.getOrElse { return emptyList() }
         snapshots.put(file, Snapshot(modified, bytes, runs))
         return runs

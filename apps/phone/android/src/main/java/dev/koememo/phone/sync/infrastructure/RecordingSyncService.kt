@@ -12,6 +12,8 @@ import android.os.PersistableBundle
 import android.util.Log
 import io.github.bardielz.fieldsignal.peer.*
 import dev.watchmemory.transfer.P2P_CHANNEL
+import dev.watchmemory.transfer.P2P_DELTA_CAPABILITY
+import dev.watchmemory.transfer.P2P_DELTA_CHANNEL
 import dev.watchmemory.transfer.P2P_CAPABILITY
 import dev.watchmemory.transfer.P2P_ROUTED_CAPABILITY
 import dev.watchmemory.transfer.P2P_ROUTED_CHANNEL
@@ -224,7 +226,14 @@ abstract class RecordingSyncService : JobService() {
                 stage = "discover"
                 segment = "-"
                 bytes = 0
-                val count = receive(session, metrics, attempt)
+                var closedDuringTransfer = false
+                var count = receive(session, metrics, attempt) { closedDuringTransfer = true }
+                if (closedDuringTransfer) {
+                    checkActive()
+                    // One bounded catch-up after the first channel closes. A recording that
+                    // keeps growing cannot hold this user-initiated job open indefinitely.
+                    count = receive(session, metrics, attempt)
+                }
                 completed = true
                 outcome = "completed"
                 message = "同步完成，已校验 ${count} 段"
@@ -290,7 +299,8 @@ abstract class RecordingSyncService : JobService() {
         }
     }
 
-    private fun receive(session: String, metrics: SyncMetrics?, attempt: Int): Int {
+    private fun receive(session: String, metrics: SyncMetrics?, attempt: Int, changed: () -> Unit = {}): Int {
+        val started = android.os.SystemClock.elapsedRealtime()
         val progress = TransferProgress(android.os.SystemClock::elapsedRealtime)
         fun enter(phase: String) {
             progress.enter(phase)
@@ -304,13 +314,16 @@ abstract class RecordingSyncService : JobService() {
         val nodes = capabilities[CAPABILITY].orEmpty()
         if (nodes.isEmpty()) throw WatchUnavailable()
         val watch = nodes.singleOrNull() ?: error("请仅连接一台手表")
-        val routeHints = (attempt == 0 || attempt == 2) && watch in capabilities[P2P_ROUTED_CAPABILITY].orEmpty()
+        val routedAttempt = attempt == 0 || attempt == 2
+        val delta = routedAttempt && watch in capabilities[P2P_DELTA_CAPABILITY].orEmpty()
+        val routeHints = delta || (routedAttempt && watch in capabilities[P2P_ROUTED_CAPABILITY].orEmpty())
         val upgrade = routeHints || (attempt == 0 && watch in capabilities[P2P_CAPABILITY].orEmpty())
         val withContext = upgrade || watch in capabilities[CONTEXT_CAPABILITY].orEmpty()
         val withTimeline = withContext || watch in capabilities[TIMELINE_CAPABILITY].orEmpty()
         val withReceipts = withTimeline || watch in capabilities[RECEIPTS_CAPABILITY].orEmpty()
         val withSession = watch in capabilities[SESSION_CAPABILITY].orEmpty()
         val path = when {
+            delta -> "$P2P_DELTA_CHANNEL/$session"
             routeHints -> "$P2P_ROUTED_CHANNEL/$session"
             upgrade -> "$P2P_CHANNEL/$session"
             withContext -> "$CONTEXT_CHANNEL/$session"
@@ -343,20 +356,19 @@ abstract class RecordingSyncService : JobService() {
             var output = DataOutputStream(channel.output().buffered())
             enter("catalog_header")
             progressMessage(getString(R.string.sync_wait_catalog))
-            val count = input.readInt(); require(count in 0..100000)
-            enter("catalog_entries")
             val nodeDirectory = File(File(filesDir, "audio"), watch.toByteArray().joinToString("") { "%02x".format(it) })
-            val entries = List(count) { index ->
-                val item = Segment.read(input)
-                val acknowledged = withReceipts && input.readBoolean()
-                progress.advanced(0)
-                PendingSegment(index, item, nodeDirectory, acknowledged)
-            }.sortedBy { it.priority }
+            val checkpoint = if (delta) File(cacheDir, "incoming-v3-" + nodeDirectory.name + ".index") else null
+            enter("catalog_entries")
+            val catalog = IncomingCatalog.read(input, output, nodeDirectory, checkpoint, withReceipts) { progress.advanced(0) }
+            val entries = catalog.pending
+            val count = catalog.items.size
+            Log.i("KoeMemoSync", "session=$session incremental=${catalog.incremental} changes=${catalog.changes} count=$count catalog_ms=${android.os.SystemClock.elapsedRealtime() - started}")
             var route = getString(R.string.sync_route_wear)
             if (upgrade) {
                 enter("negotiate")
-                val remainingBytes = entries.sumOf { it.remainingBytes }
-                val peer = WifiPeer.host(this, input, output, remainingBytes >= 8L * 1024 * 1024, routeHints)
+                val remainingBytes = catalog.remainingBytes
+                val peer = WifiPeer.host(this, input, output, remainingBytes >= 8L * 1024 * 1024, routeHints,
+                    deferDeclineFlush = delta && remainingBytes in 1 until 8L * 1024 * 1024)
                 if (peer != null) {
                     attemptConnections.attach(peer)
                     metrics?.transport = "wifi_tls"
@@ -367,12 +379,20 @@ abstract class RecordingSyncService : JobService() {
                 }
             }
             Log.i("KoeMemoSync", "session=$session route=$route attempt=$attempt upgrade=$upgrade routeHints=$routeHints")
-            val observedMs = System.currentTimeMillis()
-            entries.map { it.item }.groupBy { it.session }.forEach { (id, segments) ->
-                try { SyncCatalogFile.save(File(nodeDirectory, id), segments, observedMs) }
+            val observed = System.currentTimeMillis()
+            var published = false
+            fun publishCatalog() {
+                if (published) return
+                try { catalog.save(observed) }
                 catch (e: IOException) { Log.w("KoeMemoSync", "无法保存本次清单", e) }
+                published = true
+                libraryChanged.postValue(Unit)
             }
-            libraryChanged.postValue(Unit)
+            // Warm updates overlap local metadata I/O with the first transfer. Until
+            // then the old cursor remains valid and a disconnect simply replays the delta.
+            if (!catalog.incremental || catalog.remainingBytes == 0L) publishCatalog()
+            var firstRequest = true
+            var firstBytes = true
             Log.i("KoeMemoSync", "session=$session receipts=$withReceipts first=${entries.firstOrNull()?.item?.name}")
             var lastRequest = android.os.SystemClock.elapsedRealtime()
             var reused = 0
@@ -397,7 +417,10 @@ abstract class RecordingSyncService : JobService() {
                 if (part.length() > item.size) check(part.delete())
                 val offset = if (done) item.size else part.length()
                 bytes = offset
-                if (position == 0) Log.i("KoeMemoSync", "session=$session first_request=${entry.index} offset=$offset")
+                if (firstRequest && offset < item.size) {
+                    firstRequest = false
+                    Log.i("KoeMemoSync", "session=$session first_request=${entry.index} offset=$offset first_request_ms=${android.os.SystemClock.elapsedRealtime() - started}")
+                }
                 enter("receive")
                 progressMessage(getString(R.string.sync_route_progress, route, position + 1, count))
                 output.writeInt(entry.index); output.writeLong(offset); output.flush()
@@ -405,6 +428,11 @@ abstract class RecordingSyncService : JobService() {
                     check(dir.usableSpace > item.size-offset) { "手机存储空间不足" }
                     FileOutputStream(part,true).use {
                         copyExactly(input,it,item.size-offset) { n ->
+                            if (firstBytes) {
+                                firstBytes = false
+                                Log.i("KoeMemoSync", "session=$session first_bytes_ms=${android.os.SystemClock.elapsedRealtime() - started}")
+                                publishCatalog()
+                            }
                             progress.advanced(n)
                             bytes += n
                             metrics?.copied(n)
@@ -424,21 +452,36 @@ abstract class RecordingSyncService : JobService() {
                 metrics?.confirmed(offset, item.size)
                 lastRequest = android.os.SystemClock.elapsedRealtime()
             }
-            output.writeInt(-1); output.flush()
+            publishCatalog()
+            output.writeInt(-1)
+            val knownTimelines = mutableSetOf<String>()
+            if (delta) for (id in catalog.sessions.sorted()) {
+                checkActive()
+                val file = File(File(nodeDirectory, id), TimelineJournal.FILE)
+                val digest = if (file.isFile) file.sha256() else ""
+                if (digest.isNotEmpty()) knownTimelines.add(id)
+                output.writeUTF(digest)
+                progress.advanced(0)
+            }
+            output.flush()
             if (withTimeline) {
                 enter("timeline")
                 progressMessage(getString(R.string.sync_read_timeline))
-                val remaining = entries.mapTo(mutableSetOf()) { it.item.session }
+                val remaining = catalog.sessions.toMutableSet()
                 require(input.readInt() == remaining.size)
                 repeat(remaining.size) {
                     checkActive()
                     val id = input.readUTF()
                     require(remaining.remove(id))
+                    if (delta && !input.readBoolean()) {
+                        require(id in knownTimelines)
+                        return@repeat
+                    }
                     TimelineTransfer.receive(input, File(nodeDirectory, id)) {
                         checkActive()
                         progress.advanced(0)
                     }
-                    dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue.published(
+                    dev.koememo.phone.transcription.infrastructure.offline.TranscriptionQueue.timelinePublished(
                         this, directory = File(nodeDirectory, id))
                 }
                 libraryChanged.postValue(Unit)
@@ -446,6 +489,7 @@ abstract class RecordingSyncService : JobService() {
                 output.flush()
             }
             check(input.readBoolean()) { "手表未确认完成，请重试" }
+            if (delta && input.readBoolean()) changed()
             enter("completed")
             Log.i("KoeMemoSync", "session=$session reused_receipts=$reused count=$count")
             return count

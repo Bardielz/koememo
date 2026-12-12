@@ -77,7 +77,7 @@ abstract class OfflineTranscriptionJob : JobService() {
                 else -> session.catalog?.hashes?.keys.orEmpty() + session.runs.flatMap { r -> r.spans.map { it.file } }
             }
             ledger.expected += clips.map { it.file.name }
-            ledger.sealed = run == null || run.endMs != null || session.runs.singleOrNull()?.captureUs != null
+            ledger.sealed = run == null || run.endMs != null || run.interrupted || session.runs.singleOrNull()?.captureUs != null
             if (clips.isEmpty()) throw MissingAudio()
             ledger.save(TaskState.QUEUED, null)
             val failures = mutableListOf<String>()
@@ -129,7 +129,8 @@ abstract class OfflineTranscriptionJob : JobService() {
             }
             state = ledger.coverage.state()
             when (state) {
-                TaskState.COMPLETE -> getString(R.string.run_transcription_complete)
+                TaskState.COMPLETE -> getString(if (run?.interrupted == true) R.string.run_transcription_recovered
+                    else R.string.run_transcription_complete)
                 TaskState.WAIT_AUDIO -> getString(R.string.run_wait_remaining)
                 else -> "完成 ${ledger.confirmed.size}/${ledger.expected.size} 段，首个失败片段：${failures.firstOrNull().orEmpty()}"
             }
@@ -175,7 +176,8 @@ abstract class OfflineTranscriptionJob : JobService() {
                     TranscriptionQueue.retry(this, id, retries + 1)
                 } else if (!cancelled.get()) {
                     message?.let { record(this, statusScope, it, choice) }
-                    if (state == TaskState.WAIT_AUDIO && audioVersion != TranscriptionQueue.audioVersion(sourceDir) ||
+                    if ((state == TaskState.WAIT_AUDIO || state == TaskState.COMPLETE && watchRun != null) &&
+                        audioVersion != TranscriptionQueue.audioVersion(sourceDir) ||
                         state == TaskState.WAIT_MODEL && choice.family.installed(this)) state = TaskState.QUEUED
                     TranscriptionQueue.finish(this, id, state)
                 } else TranscriptionQueue.reconcile(this)

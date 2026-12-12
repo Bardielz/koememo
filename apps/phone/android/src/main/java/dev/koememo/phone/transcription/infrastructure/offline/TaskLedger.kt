@@ -17,6 +17,17 @@ internal class TaskLedger(root: File, scope: String, model: String, private val 
     private val results = JSONObject()
     var sealed = false
     val coverage get() = Coverage(expected, confirmed, failed, sealed)
+
+    /** Only reopen the exact completed request, never a replaced task or an unrelated run. */
+    fun hasLateAudio(files: Set<String>): Boolean {
+        if (!file.baseFile.isFile) return false
+        return runCatching {
+            val saved = JSONObject(file.baseFile.readText())
+            val done = saved.getJSONObject("confirmed")
+            saved.getString("token") == token && saved.getString("state") == TaskState.COMPLETE.name &&
+                files.any { !done.has(it) }
+        }.getOrDefault(false)
+    }
     fun confirm(name: String, hash: String, snapshot: JSONObject) {
         check(snapshot.optBoolean("complete"))
         val windows = snapshot.getJSONArray("windows")
