@@ -1,4 +1,4 @@
-package dev.koememo.phone.transcription.application
+package dev.koememo.phone.transcription.infrastructure
 
 internal data class InferenceTarget(val device: String, val environment: Map<String, String> = emptyMap(),
     val readyToken: String = "ready", val executable: String? = null, val checkWeightMemory: Boolean = false)

@@ -1,5 +1,6 @@
 package dev.koememo.phone.transcription.infrastructure.offline
 
+import dev.koememo.phone.sessions.infrastructure.RecordingNames
 import android.content.Context
 import dev.koememo.phone.sessions.domain.SessionClip
 import java.io.File
@@ -9,7 +10,14 @@ internal fun versionPreference(path: String, run: String?) = "version:" + transc
 internal fun Context.rememberTranscript(path: String, run: String?, choice: AsrChoice) {
     val prefs = getSharedPreferences("asr-model", Context.MODE_PRIVATE)
     val key = versionPreference(path, run)
-    if (prefs.getString(key, null) != choice.key) prefs.edit().putString(key, choice.key).apply()
+    val previous = prefs.getString(key, null)
+    if (previous != choice.key) {
+        prefs.edit().putString(key, choice.key).apply()
+        if (previous != null && AsrChoice.known(previous)?.family != choice.family) {
+            val file = File(path)
+            RecordingNames(this).invalidate(if (file.isDirectory) file else requireNotNull(file.parentFile), run)
+        }
+    }
 }
 
 // Keep the global preference readable by releases that predate Youdao.
@@ -56,17 +64,33 @@ internal class TranscriptFiles(private val root: File, val source: String, priva
 internal fun savedChoice(root: File, clips: List<SessionClip>, preferred: AsrChoice): AsrChoice? {
     if (clips.isEmpty()) return null
     val files = clips.map { TranscriptFiles.forClip(root, it) }
-    val streams = files.first().stream("").parentFile?.list()?.toHashSet().orEmpty()
+    val streams = files.mapNotNull { it.stream("").parentFile }.distinct().associateWith { it.list()?.toHashSet().orEmpty() }
+    val edits = files.mapNotNull { it.edits("").parentFile }.distinct().associateWith { it.list()?.toHashSet().orEmpty() }
     val legacy = File(root, "transcripts").list()?.toHashSet().orEmpty()
     val choices = (listOf(preferred) + AsrChoice.choices).distinct()
     for (stream in listOf(true, false)) {
-        if ((if (stream) streams else legacy).isEmpty()) continue
+        var best: AsrChoice? = null
+        var bestEdited = 0
+        var bestCount = 0
         for (choice in choices) {
-            val keys = listOf(choice.family.modelId, choice.key)
-            if (files.any { file -> keys.any { key ->
-                    if (stream) file.stream(key).name in streams else file.legacy(key).name in legacy
-                } }) return choice
+            var edited = 0
+            var count = 0
+            val keys = listOf(choice.family.modelId, choice.key).distinct()
+            for (file in files) {
+                val version = keys.firstOrNull { key ->
+                    if (stream) file.stream(key).let { it.name in streams[it.parentFile].orEmpty() }
+                    else file.legacy(key).name in legacy
+                } ?: continue
+                count++
+                if (file.edits(version).let { it.name in edits[it.parentFile].orEmpty() }) edited++
+            }
+            if (edited > bestEdited || (edited == bestEdited && count > bestCount)) {
+                best = choice
+                bestCount = count
+                bestEdited = edited
+            }
         }
+        if (best != null) return best
     }
     return null
 }

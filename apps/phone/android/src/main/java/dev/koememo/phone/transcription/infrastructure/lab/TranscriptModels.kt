@@ -1,12 +1,22 @@
 package dev.koememo.phone.transcription.infrastructure.lab
 
+import dev.koememo.phone.transcription.infrastructure.InferenceMetrics
+import dev.koememo.phone.transcription.infrastructure.offline.verifyForLoad
+import dev.koememo.phone.transcription.infrastructure.offline.modelReady
+import dev.koememo.phone.transcription.infrastructure.withPortableFallback
+import io.github.bardielz.fieldsignalkit.runtime.Workload
+import io.github.bardielz.fieldsignalkit.runtime.InferenceEngine
+import io.github.bardielz.fieldsignalkit.runtime.InferenceRequest
+import io.github.bardielz.fieldsignalkit.runtime.Placement
+import io.github.bardielz.fieldsignalkit.runtime.ExecutionReceipt
+import android.os.SystemClock
 import android.content.Context
 import android.net.Uri
 import android.util.Log
 import dev.koememo.phone.R
 import dev.koememo.phone.bootstrap.PhoneInference
-import dev.koememo.phone.transcription.application.InferenceCapability
-import dev.koememo.phone.transcription.application.InferenceUnavailable
+import dev.koememo.phone.transcription.infrastructure.InferenceCapability
+import dev.koememo.phone.transcription.infrastructure.InferenceUnavailable
 import dev.koememo.phone.transcription.domain.TranscriptLine
 import dev.koememo.phone.transcription.domain.sourceTime
 import dev.koememo.phone.transcription.infrastructure.offline.hex
@@ -28,10 +38,16 @@ internal enum class TranscriptModel(val title: String, val filename: String, val
     val embedding get() = this == EMBED1 || this == EMBED2
     private val directory get() = "transcript-model-" + sha.take(16)
     fun file(context: Context) = File(File(context.filesDir, directory), filename)
-    fun install(context: Context, tree: Uri) {
+    private fun weights(): Map<String, String> {
         val files = mutableMapOf(filename to sha)
         if (this == MEETING) files["system_prompt.txt"] = "11e5e1dcc358cc62f47a7d8185676b1850d6dd204b8005648fc116236a4914ef"
-        importModel(context, tree, directory, files)
+        return files
+    }
+    fun install(context: Context, tree: Uri) = importModel(context, tree, directory, weights())
+    fun installed(context: Context) = modelReady(File(context.filesDir, directory), weights().keys)
+    fun verify(context: Context, cancelled: () -> Boolean) {
+        check(installed(context))
+        verifyForLoad(File(context.filesDir, directory), weights(), cancelled)
     }
 }
 
@@ -45,7 +61,14 @@ internal enum class TranscriptBackend(val label: String) {
 
 // The child only reads local files. Closing it also interrupts a blocked inference read.
 internal class TranscriptWorker(context: Context, val model: TranscriptModel,
-                                val backend: TranscriptBackend = TranscriptBackend.CPU) : Closeable {
+                                val backend: TranscriptBackend = TranscriptBackend.CPU,
+                                private val kind: Workload = if (model.embedding) Workload.EMBED else Workload.SUMMARY,
+                                private val fallback: Boolean = false,
+                                cancelled: () -> Boolean = { false }) : Closeable, InferenceEngine<String, ByteArray> {
+    private val metrics = InferenceMetrics.enabled(context, model.name)
+    private val start = SystemClock.elapsedRealtime()
+    init { model.verify(context, cancelled) }
+    override val placement get() = if (ready) Placement(null, target.device) else null
     private val lib = File(context.applicationInfo.nativeLibraryDir)
     private val target = PhoneInference.backends(context).target(backend.capability(model))
         ?: throw InferenceUnavailable(context.getString(R.string.unavailable_processor, backend.label))
@@ -70,12 +93,14 @@ internal class TranscriptWorker(context: Context, val model: TranscriptModel,
         try {
             if (receive().decodeToString() != target.readyToken) throw InferenceUnavailable("未确认 ${backend.label} 模型分配")
             ready = true
+            metrics?.record("ready", ExecutionReceipt(InferenceRequest(kind, model.sha), backend.name, placement,
+                SystemClock.elapsedRealtime() - start, fallback))
             Log.i("KoeMemoGemma", "model=${model.name} backend=${backend.name} initialized")
         } catch (error: IOException) { throw InferenceUnavailable("${backend.label} 模型初始化失败", error) }
     }
-    fun run(text: String): ByteArray {
+    override fun run(input: String): ByteArray {
         initialize()
-        val bytes = text.encodeToByteArray()
+        val bytes = input.encodeToByteArray()
         require(bytes.size in 1..65536) { "文字超过单次输入范围" }
         try {
             writer.writeInt(bytes.size); writer.write(bytes); writer.flush()
@@ -116,5 +141,35 @@ internal fun meetingNotes(raw: String, lines: List<TranscriptLine>): List<Meetin
     return actions.dropLast(1).map { action ->
         val m = requireNotNull(pattern.matchEntire(action)) { "动作格式无法验证" }
         MeetingNote(requireNotNull(times[m.groupValues[1]]) { "引用时间未出现在输入中" }, m.groupValues[2], m.groupValues[3])
+    }
+}
+
+
+internal fun preferredBackend(context: Context, model: TranscriptModel): TranscriptBackend {
+    val enabled = context.getSharedPreferences("transcript-inference", Context.MODE_PRIVATE).getBoolean("prefer_htp", true)
+    return if (enabled && PhoneInference.capabilities(context).offers(TranscriptBackend.HTP.capability(model)))
+        TranscriptBackend.HTP else TranscriptBackend.CPU
+}
+
+/** Only retry the current unpublished prompt. A backend failure cannot replay prior edits. */
+internal class TextEngine(private val context: Context, private val model: TranscriptModel,
+                          private val kind: Workload, private val stopped: () -> Boolean) :
+    InferenceEngine<String, ByteArray> {
+    private val first = preferredBackend(context, model)
+    private var next = first
+    @Volatile private var active: TranscriptWorker? = null
+    override val placement get() = active?.placement
+    override fun run(input: String) = withPortableFallback(next, TranscriptBackend.CPU, { !stopped() }, {
+        close()
+        next = TranscriptBackend.CPU
+    }) { backend ->
+        if (stopped()) throw java.util.concurrent.CancellationException()
+        val engine = active ?: TranscriptWorker(context, model, backend, kind, backend != first, stopped).also { active = it }
+        if (stopped()) throw java.util.concurrent.CancellationException()
+        engine.run(input)
+    }
+    override fun close() {
+        active?.close()
+        active = null
     }
 }

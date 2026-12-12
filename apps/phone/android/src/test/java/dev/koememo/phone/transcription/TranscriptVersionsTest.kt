@@ -1,5 +1,8 @@
 package dev.koememo.phone.transcription
 
+import dev.koememo.phone.sessions.infrastructure.requireRun
+import dev.koememo.phone.sessions.infrastructure.scopedKey
+import dev.koememo.sync.TimelineJournal
 import dev.koememo.phone.sessions.domain.SessionClip
 import dev.koememo.phone.sessions.presentation.BrowserRow
 import dev.koememo.phone.transcription.infrastructure.offline.*
@@ -68,6 +71,37 @@ class TranscriptVersionsTest {
         assertEquals(AsrChoice.legacy, AsrChoice.from("missing-npu"))
         assertNull(AsrChoice.known("missing-npu"))
         assertEquals(AsrChoice.legacy, AsrChoice.from(null))
+    }
+
+    @Test fun modelDiscoveryPrefersCoverageThenPreservesManualWork() {
+        val clips = (1..3).map { SessionClip(File(tmp.root, "audio/watch/$it"), it.toString(), null, null, false) }
+        val files = clips.map { TranscriptFiles.forClip(tmp.root, it) }
+        files.first().stream(cpu.key).save()
+        files.forEach { it.stream(AsrChoice.legacy.key).save() }
+        assertEquals(AsrChoice.legacy, savedChoice(tmp.root, clips, cpu))
+        files.first().edits(cpu.key).save()
+        assertEquals(cpu, savedChoice(tmp.root, clips, AsrChoice.legacy))
+    }
+
+    @Test fun watchScopeCannotFallBackToArchiveOrAnotherRun() {
+        val dir = tmp.newFolder("recordings")
+        File(dir, TimelineJournal.FILE).writeText("""
+            {"event":"run_started","wall_ms":100,"run":"one"}
+            {"event":"segment_closed","run":"one","file":"1.ogg"}
+            {"event":"run_started","wall_ms":200,"run":"two"}
+            {"event":"segment_closed","run":"two","file":"2.ogg"}
+        """.trimIndent())
+        assertEquals(setOf("1.ogg"), dir.requireRun("one")?.files)
+        assertEquals(setOf("2.ogg"), dir.requireRun("two")?.files)
+        assertThrows(IllegalArgumentException::class.java) { dir.requireRun("missing") }
+        assertNotEquals(scopedKey(dir.path, "one"), scopedKey(dir.path, "two"))
+        assertThrows(IllegalArgumentException::class.java) { scopedKey(dir.path, "../bad") }
+    }
+
+    @Test fun interruptedPublicationRecoversPreviousModel() {
+        val old = tmp.newFolder("weights.previous")
+        File(old, "encoder").save()
+        assertTrue(modelReady(File(tmp.root, "weights"), setOf("encoder")))
     }
 
     @Test fun incompleteModelsCanBeRepairedWithoutPublishingBadStages() {

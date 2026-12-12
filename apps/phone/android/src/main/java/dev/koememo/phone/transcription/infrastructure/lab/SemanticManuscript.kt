@@ -1,5 +1,6 @@
 package dev.koememo.phone.transcription.infrastructure.lab
 
+import dev.koememo.phone.sessions.infrastructure.requireRun
 import android.content.Context
 import dev.koememo.phone.playback.domain.AudioTrack
 import dev.koememo.phone.sessions.domain.SessionClip
@@ -34,10 +35,10 @@ internal class SemanticManuscript(val sources: List<SearchSource>) {
     fun key(line: TranscriptLine): String = source(line).key
 }
 
-internal fun Context.searchManuscript(directory: File, engine: AsrChoice): SemanticManuscript {
-    val session = loadAudioSession(directory)
+internal fun Context.searchManuscript(directory: File, engine: AsrChoice, watchRun: String? = null): SemanticManuscript {
+    val session = loadAudioSession(directory, run = directory.requireRun(watchRun))
     val run = session.runs.singleOrNull()
-    val store = SpeakerStore(this, directory, SessionSpeakers(this, directory).method())
+    val store = SpeakerStore(this, directory, SessionSpeakers(this, directory, watchRun).method(), watchRun)
     val data = store.analysis()
     val names = store.names()
     val pages = session.clips.filterNot { it.hashMismatch }.map { manuscriptPage(it, engine, data, names, run) }

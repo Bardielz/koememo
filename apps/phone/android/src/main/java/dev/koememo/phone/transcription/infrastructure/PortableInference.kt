@@ -1,8 +1,5 @@
 package dev.koememo.phone.transcription.infrastructure
 
-import dev.koememo.phone.transcription.application.InferenceCapability
-import dev.koememo.phone.transcription.application.InferenceProvider
-import dev.koememo.phone.transcription.application.InferenceTarget
 
 internal object PortableInference : InferenceProvider {
     override fun target(capability: InferenceCapability, libraryPath: String): InferenceTarget? = when (capability) {

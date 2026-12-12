@@ -1,8 +1,8 @@
 package dev.koememo.phone.transcription.infrastructure.qualcomm
 
-import dev.koememo.phone.transcription.application.InferenceCapability
-import dev.koememo.phone.transcription.application.InferenceProvider
-import dev.koememo.phone.transcription.application.InferenceTarget
+import dev.koememo.phone.transcription.infrastructure.InferenceCapability
+import dev.koememo.phone.transcription.infrastructure.InferenceProvider
+import dev.koememo.phone.transcription.infrastructure.InferenceTarget
 
 /** Runtime placement is checked by the native worker before publishing any accelerated result. */
 internal class SnapdragonInference(private val soc: String) : InferenceProvider {

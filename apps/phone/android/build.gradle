@@ -33,3 +33,4 @@ dependencies { implementation 'com.k2fsa:sherpa-onnx:1.12.20@aar' }
 dependencies { implementation 'io.github.bardielz.fieldsignalkit:asr-extensions' }
 android.packaging.jniLibs.useLegacyPackaging = true
 android.packaging.jniLibs.keepDebugSymbols += '**/libggml-htp-*.so'
+dependencies { implementation 'io.github.bardielz.fieldsignalkit:runtime' }

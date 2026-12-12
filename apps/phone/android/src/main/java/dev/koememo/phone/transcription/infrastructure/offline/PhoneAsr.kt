@@ -1,18 +1,24 @@
 package dev.koememo.phone.transcription.infrastructure.offline
 
+import dev.koememo.phone.transcription.infrastructure.InferenceMetrics
+import io.github.bardielz.fieldsignalkit.runtime.InferenceRequest
+import io.github.bardielz.fieldsignalkit.runtime.ExecutionReceipt
+import io.github.bardielz.fieldsignalkit.runtime.selectEngine
+import io.github.bardielz.fieldsignalkit.runtime.Workload
+import android.os.SystemClock
 import dev.koememo.phone.transcription.domain.RecognitionResult
 import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
-import dev.koememo.phone.transcription.application.InferenceCapabilities
+import dev.koememo.phone.transcription.infrastructure.InferenceCapabilities
 import java.util.concurrent.CancellationException
 import dev.koememo.asr.streaming.AsrRuntime
 import dev.koememo.asr.streaming.GgufAsrFamily
 import dev.koememo.asr.streaming.GgufAsrWorker
 import dev.koememo.phone.R
 import dev.koememo.phone.bootstrap.PhoneInference
-import dev.koememo.phone.transcription.application.InferenceCapability
+import dev.koememo.phone.transcription.infrastructure.InferenceCapability
 import dev.koememo.phone.transcription.infrastructure.requireWeightMemory
 import java.io.Closeable
 import java.io.File
@@ -53,19 +59,17 @@ internal fun AsrProcessor.candidates(backends: InferenceCapabilities): List<AsrP
 
 internal fun <T> startOfflineBackend(candidates: List<AsrProcessor>, failed: (AsrProcessor, Exception) -> Unit,
                                      start: (AsrProcessor) -> T): T {
-    require(candidates.isNotEmpty())
-    for ((index, candidate) in candidates.withIndex()) {
-        if (Thread.currentThread().isInterrupted) throw InterruptedException()
-        try {
-            return start(candidate)
-        } catch (error: Exception) {
-            if (error is CancellationException || error is InterruptedException ||
-                Thread.currentThread().isInterrupted || index == candidates.lastIndex) throw error
-            failed(candidate, error)
-        }
-    }
-    error("Missing backend")
+    return startBackend(InferenceRequest(Workload.TRANSCRIBE, "offline"), candidates, failed, start)
 }
+
+private fun <T> startBackend(request: InferenceRequest, candidates: List<AsrProcessor>,
+                             failed: (AsrProcessor, Exception) -> Unit, start: (AsrProcessor) -> T): T =
+    selectEngine(request, candidates, { error ->
+        error !is CancellationException && error !is InterruptedException && !Thread.currentThread().isInterrupted
+    }, failed) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        start(it)
+    }
 
 internal data class AsrChoice(val family: AsrFamily, val processor: AsrProcessor) {
     val key get() = if (family == AsrFamily.SENSE) AsrModel.ID else family.modelId + "-" + processor.name.lowercase()
@@ -92,20 +96,11 @@ private val idleSense = IdleRecognizerCache<OfflineRecognizer>(60_000L) { it.rel
 internal fun PhoneRecognizer.recognizeWindow(samples: FloatArray, rate: Int): RecognitionResult =
     if (samples.all { it == 0f }) RecognitionResult("") else recognize(samples, rate)
 
-internal fun openRecognizer(context: Context, choice: AsrChoice, cancelled: () -> Boolean = { false }): PhoneRecognizer {
+internal fun openRecognizer(context: Context, choice: AsrChoice, metrics: InferenceMetrics? = null,
+                            cancelled: () -> Boolean = { false }): PhoneRecognizer {
     check(choice.family.installed(context)) { context.getString(R.string.live_model_missing) }
-    if (choice.family != AsrFamily.SENSE) {
-        if (choice.processor != AsrProcessor.AUTO) return NativeAsr(context, choice)
-        val options = choice.processor.candidates(PhoneInference.capabilities(context))
-        return startOfflineBackend(options, { processor, error ->
-            Log.w("KoeMemoASR", "${choice.family.label}: ${processor.label} initialization failed", error)
-        }) { processor ->
-            if (cancelled()) throw CancellationException()
-            NativeAsr(context, choice.copy(processor = processor)).also {
-                Log.i("KoeMemoASR", "${choice.family.label}: using ${processor.label}")
-            }
-        }
-    }
+    if (choice.family != AsrFamily.SENSE) return NativeAsr(choice.openWorker(context, Workload.TRANSCRIBE, metrics, cancelled))
+    verifyForLoad(choice.family.directory(context), choice.family.weights, cancelled)
     val engine = idleSense.take() ?: LocalTranscription.recognizer(context)
     return object : PhoneRecognizer {
         override fun transcribe(samples: FloatArray, rate: Int) = recognize(samples, rate).text
@@ -145,10 +140,34 @@ internal fun AsrChoice.runtime(context: Context): AsrRuntime {
     return AsrRuntime(target.executable ?: "libkoe_asr.so", target.device, target.environment)
 }
 
-private class NativeAsr(context: Context, choice: AsrChoice) : PhoneRecognizer {
-    private val model = choice.family.directory(context)
-    private val worker = GgufAsrWorker(context, choice.family.ggufFamily(), File(model, choice.family.encoder),
-        File(model, choice.family.decoder), choice.runtime(context))
+internal fun AsrChoice.openWorker(context: Context, kind: Workload, metrics: InferenceMetrics?,
+                                  cancelled: () -> Boolean = { false }): GgufAsrWorker {
+    val model = family.directory(context)
+    verifyForLoad(model, family.weights, cancelled)
+    val request = InferenceRequest(kind, family.modelId, processor == AsrProcessor.AUTO)
+    val options = processor.candidates(PhoneInference.capabilities(context))
+    check(options.isNotEmpty()) { context.getString(R.string.unavailable_processor, processor.label) }
+    return startBackend(request, options, { candidate, error ->
+        Log.w("KoeMemoASR", candidate.label + " initialization failed", error)
+    }) { candidate ->
+        if (cancelled()) throw CancellationException()
+        val start = SystemClock.elapsedRealtime()
+        fun report(worker: GgufAsrWorker?, error: Exception?) {
+            metrics?.record(if (worker == null) "load_failed" else "ready",
+                ExecutionReceipt(request, candidate.label, worker?.placement, SystemClock.elapsedRealtime() - start,
+                    candidate != options.first(), error?.javaClass?.simpleName))
+        }
+        try {
+            GgufAsrWorker(context, family.ggufFamily(), File(model, family.encoder), File(model, family.decoder),
+                copy(processor = candidate).runtime(context)).also { report(it, null) }
+        } catch (error: Exception) {
+            report(null, error)
+            throw error
+        }
+    }
+}
+
+private class NativeAsr(private val worker: GgufAsrWorker) : PhoneRecognizer {
     override fun transcribe(samples: FloatArray, rate: Int) = worker.transcribe(samples, rate)
     override fun close() = worker.close()
 }

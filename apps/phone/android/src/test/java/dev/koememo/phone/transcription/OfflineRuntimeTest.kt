@@ -1,7 +1,7 @@
 package dev.koememo.phone.transcription
 
-import dev.koememo.phone.transcription.application.InferenceCapabilities
-import dev.koememo.phone.transcription.application.InferenceCapability
+import dev.koememo.phone.transcription.infrastructure.InferenceCapabilities
+import dev.koememo.phone.transcription.infrastructure.InferenceCapability
 import dev.koememo.phone.transcription.infrastructure.offline.*
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch

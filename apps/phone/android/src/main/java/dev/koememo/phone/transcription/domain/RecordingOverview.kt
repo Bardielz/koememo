@@ -1,5 +1,7 @@
 package dev.koememo.phone.transcription.domain
 
+import io.github.bardielz.fieldsignalkit.runtime.evidenceBlocks
+import io.github.bardielz.fieldsignalkit.runtime.EvidenceBlock
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -85,4 +87,34 @@ internal fun parseOverview(output: String, excerpt: OverviewExcerpt): RecordingO
         require(keywords.isNotEmpty())
         RecordingOverview(title, keywords, summary, keywordForms(data.optJSONObject("keyword_forms"), keywords))
     }.getOrNull()
+}
+
+
+/** Reduce pairs, never resample. Offsets always point into the original manuscript. */
+internal fun fullOverview(text: String, infer: (Int, EvidenceBlock) -> RecordingOverview?): RecordingOverview? {
+    data class Node(val start: Int, val end: Int, val value: RecordingOverview)
+    var nodes = evidenceBlocks(text, 2400).filterNot { it.text.isBlank() }.map { block ->
+        Node(block.start, block.end, infer(0, block) ?: return null)
+    }
+    var level = 0
+    while (nodes.size > 1) {
+        level++
+        nodes = nodes.chunked(2).map { pair ->
+            if (pair.size == 1) return@map pair.first()
+            val body = pair.joinToString("\n") {
+                val keyword = it.value.keywords.first()
+                val summary = it.value.summary
+                var end = summary.length
+                while ((keyword + " " + summary.take(end)).encodeToByteArray().size > 1199)
+                    end = summary.offsetByCodePoints(end, -1)
+                keyword + " " + summary.take(end)
+            }
+            val block = EvidenceBlock(pair.first().start, pair.last().end, body)
+            Node(block.start, block.end, infer(level, block) ?: return null)
+        }
+    }
+    val result = nodes.singleOrNull()?.value ?: return null
+    val tags = result.keywords.filter { text.contains(it, ignoreCase = true) }
+    if (tags.isEmpty()) return null
+    return result.copy(keywords = tags, keywordForms = result.keywordForms.filterKeys { it in tags })
 }

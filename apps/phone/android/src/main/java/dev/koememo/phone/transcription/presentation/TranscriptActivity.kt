@@ -1,5 +1,7 @@
 package dev.koememo.phone.transcription.presentation
 
+import io.github.bardielz.fieldsignalkit.runtime.TaskState
+import dev.koememo.phone.sessions.infrastructure.scopedKey
 import androidx.work.WorkManager
 import dev.koememo.phone.presentation.phoneColors
 import androidx.work.WorkInfo
@@ -221,7 +223,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         restoreKey = state?.getString("reading_key")
         restoreTop = state?.getInt("reading_top") ?: 0
         pendingArchivePosition = state?.getBoolean("pending_archive_position") ?: intent.hasExtra(ARCHIVE_ORIGIN)
-        sessionSpeakers = SessionSpeakers(this, directory)
+        sessionSpeakers = SessionSpeakers(this, directory, watchRun)
         if (target.isDirectory && intent.getBooleanExtra("recordingDetail", false)) {
             healthPanel = RecordingHealthPanel(this) { adapter.notifyDataSetChanged() }
             recording = RecordingReaderDetails(this, target, watchRun, { player }, { choice }, io,
@@ -271,16 +273,16 @@ abstract class TranscriptActivity : AppCompatActivity() {
                         dialog.dismiss()
                     }.show()
             }
-            if (watchRun == null && target.isDirectory && PhoneExperiments.enabled(this@TranscriptActivity) &&
+            if (target.isDirectory && PhoneExperiments.enabled(this@TranscriptActivity) &&
                 TranscriptModel.entries.any { model ->
                     TranscriptBackend.entries.any { backends.offers(it.capability(model)) }
                 }) action("文字稿实验") {
                 player.pauseForNavigation()
                 startActivity(Intent(this@TranscriptActivity, TranscriptLabActivity::class.java)
-                    .putExtra("directory", directory.path).putExtra("engine", choice.key))
+                    .putExtra("directory", directory.path).putExtra("engine", choice.key).putExtra("watchRun", watchRun))
             }
-            if (watchRun == null) action(getString(R.string.speaker_menu)) { speakerMenu() }
-            if (watchRun == null && PhoneExperiments.enabled(this@TranscriptActivity))
+            action(getString(R.string.speaker_menu)) { speakerMenu() }
+            if (PhoneExperiments.enabled(this@TranscriptActivity))
                 action(getString(R.string.review_menu)) { reviewMenu() }
         })
         status = TextView(this).apply { setPadding(dp(16), dp(4), dp(16), dp(4)) }
@@ -327,7 +329,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
             }
             setOnItemLongClickListener { _, _, position, _ ->
-                if (watchRun != null) return@setOnItemLongClickListener false
                 val index = position - headerViewsCount
                 when (val item = shown[index]) {
                     is ManuscriptRow.Caption -> if (item.value.line.kind == "sentence" || item.value.repair != null)
@@ -434,7 +435,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         setContentView(layout)
         if (state?.getBoolean("full_transcript") ?: intent.getBooleanExtra(OPEN_FULL_TRANSCRIPT, false)) transcriptPanel?.open()
         var lastDone = -1
-        if (watchRun == null) sessionSpeakers.observe().observe(this) { jobs ->
+        sessionSpeakers.observe().observe(this) { jobs ->
             val work = jobs.firstOrNull { !it.state.isFinished }
             speakerRunning = work != null
             val done = work?.progress?.getInt("done", 0) ?: -1
@@ -447,8 +448,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (done != lastDone && visible) load()
             lastDone = done
         }
-        if (watchRun == null) observeReview()
-        else RecordingSyncService.libraryChanged.observe(this) {
+        observeReview()
+        if (watchRun != null) RecordingSyncService.libraryChanged.observe(this) {
             if (visible && awaitingRunFiles) {
                 list.removeCallbacks(refreshRun)
                 list.postDelayed(refreshRun, 600)
@@ -711,7 +712,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     }
                 }
                 val session = if (changedFile == null) {
-                    val speakers = SpeakerStore(this, directory, sessionSpeakers.method())
+                    val speakers = SpeakerStore(this, directory, sessionSpeakers.method(), watchRun)
                     speakerData = speakers.analysis()
                     speakerNames = speakers.names()
                     loadAudioSession(directory, target.takeUnless { it == directory }, scope).also { catalog = it }
@@ -756,7 +757,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     if (discover && selected.isNotEmpty()) discoverVersion = false
                     if (restored != null && restored != choice) {
                         choice = restored
-                        if (watchRun == null) observeReview()
+                        observeReview()
                     }
                     if (result.values.any { it.complete || it.lines.isNotEmpty() }) {
                         rememberTranscript(target.path, runId, choice)
@@ -959,7 +960,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             pauseFollowing()
             filter()
             list.setSelection(0)
-        }, if (watchRun == null) { id -> rename(sessionSpeakers.method(), id) } else null)
+        }, { id -> rename(sessionSpeakers.method(), id) })
     }
 
     private fun readingKey(row: ManuscriptRow): String = when (row) {
@@ -1000,10 +1001,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     private fun controls() {
         val queue = TranscriptionQueue.tasks(this)
-        val task = queue.firstOrNull { it.covers(target.path, watchRun) && it.engine == choice.key }
+        val task = queue.firstOrNull { it.covers(target.path, watchRun) && it.matches(choice) }
         val mine = task != null
         val admitted = TranscriptionQueue.plan(this, queue)
-        val waiting = task != null && task !in admitted
+        val waiting = task != null && task.state == TaskState.QUEUED && task !in admitted
         val complete = pages.isNotEmpty() && pages.values.all { it.complete }
         originalCaptions.isVisible = captions.isNotEmpty()
         modelAction.title = getString(R.string.transcript_model_choice, choice.displayName(this))
@@ -1023,6 +1024,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
         transcribeMenu.title = action.text
         val last = OfflineTranscriptionJob.status(this, task?.statusScope ?: transcriptionScope(target.path, watchRun), choice)
         val detail = when {
+            task?.state == TaskState.WAIT_AUDIO -> getString(R.string.run_wait_remaining)
+            task?.state == TaskState.WAIT_MODEL -> getString(R.string.live_model_missing)
             waiting -> getString(R.string.batch_position, queue.filterNot { it in admitted }.indexOf(task) + 1)
             task != null && !OfflineTranscriptionJob.running(task.token) -> getString(if (task.charging) R.string.batch_wait_charger else R.string.batch_scheduled)
             mine || last.isEmpty() -> last
@@ -1078,7 +1081,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         if (choice == selected) return
         discoverVersion = false
         choice = selected
-        if (watchRun == null) observeReview()
+        observeReview()
         modelSettings.edit().apply {
             if (choice.family == AsrFamily.YOUDAO) remove("selected").putString("selected_v2", choice.key)
             else remove("selected_v2").putString("selected", choice.key)
@@ -1093,8 +1096,8 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun onTranscriptionAction() {
         try {
             val queue = TranscriptionQueue.tasks(this)
-            val task = queue.firstOrNull { it.covers(target.path, watchRun) && it.engine == choice.key }
-            if (task != null && task in TranscriptionQueue.plan(this, queue)) TranscriptionQueue.remove(this, task.token)
+            val task = queue.firstOrNull { it.covers(target.path, watchRun) && it.matches(choice) }
+            if (task != null && (task.state != TaskState.QUEUED || task in TranscriptionQueue.plan(this, queue))) TranscriptionQueue.remove(this, task.token)
             else if (choice.family.installed(this)) OfflineTranscriptionJob.start(this, target, choice, watchRun)
             else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
         } catch (e: Exception) { status.text = e.localizedMessage }
@@ -1140,7 +1143,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         fun save(text: String?) = io.execute {
             val result = runCatching {
                 CaptionNotes(target).update(caption.line, "edit", text)
-                RecordingOverviewWorker.enqueue(this, target, choice, afterEdit = true)
+                RecordingOverviewWorker.enqueue(this, target, choice, run = watchRun, afterEdit = true)
             }
             ui { result.onSuccess { load() }.onFailure { status.text = it.localizedMessage } }
         }
@@ -1175,7 +1178,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val result = runCatching {
                 val text = repairCaptionGap(this, selected, caption.audio)
                 CaptionNotes(target).update(caption.line, captionRepairKey(caption.audio), text)
-                RecordingOverviewWorker.enqueue(this, target, selected, afterEdit = true)
+                RecordingOverviewWorker.enqueue(this, target, selected, run = watchRun, afterEdit = true)
             }
             ui {
                 repairing = false
@@ -1223,7 +1226,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             getString(R.string.speaker_engine), getString(R.string.speaker_manage))
         fun manage() {
             player.pauseForNavigation()
-            startActivity(Intent(this, SpeakerActivity::class.java).putExtra("directory", sessionSpeakers.directory.path))
+            startActivity(Intent(this, SpeakerActivity::class.java).putExtra("directory", sessionSpeakers.directory.path).putExtra("watchRun", watchRun))
         }
         MaterialAlertDialogBuilder(this).setTitle(R.string.speaker_menu).setItems(options) { _, i ->
             when (i) {
@@ -1253,7 +1256,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val name = input.text.toString()
                 io.execute {
-                    val result = runCatching { SpeakerStore(this, sessionSpeakers.directory, method).rename(id, name) }
+                    val result = runCatching { SpeakerStore(this, sessionSpeakers.directory, method, watchRun).rename(id, name) }
                     ui { result.onSuccess { load() }.onFailure { status.text = it.localizedMessage } }
                 }
             }.setNegativeButton(android.R.string.cancel, null).show()
@@ -1261,7 +1264,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
 
     private fun observeReview() {
         reviewJobs?.removeObservers(this)
-        reviewJobs = WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(TranscriptReviewWorker.name(target, choice))
+        reviewJobs = WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(TranscriptReviewWorker.name(target, choice, watchRun))
         reviewJobs?.observe(this) { jobs ->
             val work = jobs.firstOrNull { !it.state.isFinished }
             reviewStatus.text = when {
@@ -1277,7 +1280,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
 
     private fun editGlossary() {
         val prefs = getSharedPreferences("confirmed-transcript-terms", MODE_PRIVATE)
-        val key = sessionSpeakers.directory.path
+        val key = scopedKey(sessionSpeakers.directory.path, watchRun)
         val before = prefs.getStringSet(key, emptySet()).orEmpty().toSet()
         val input = EditText(this).apply { setText(before.sorted().joinToString("\n")); minLines = 2 }
         val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.review_glossary).setMessage(R.string.review_terms_hint).setView(input)
@@ -1295,7 +1298,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 }
                 if (terms != before) {
                     TranscriptReviewWorker.start(this, target, choice, contextual = true, automatic = true,
-                        policy = androidx.work.ExistingWorkPolicy.REPLACE)
+                        policy = androidx.work.ExistingWorkPolicy.REPLACE, run = watchRun)
                 }
                 dialog.dismiss()
             }
@@ -1307,7 +1310,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         val options = listOf<Pair<Int, () -> Unit>>(
             R.string.review_auto_now to { startReview(contextual = true, automatic = true) },
             R.string.review_changes to ::showSuggestions,
-            R.string.review_cancel to { WorkManager.getInstance(this).cancelUniqueWork(TranscriptReviewWorker.name(target, choice)); Unit },
+            R.string.review_cancel to { WorkManager.getInstance(this).cancelUniqueWork(TranscriptReviewWorker.name(target, choice, watchRun)); Unit },
             (if (TranscriptReviewWorker.enabled(this)) R.string.review_auto_disable else R.string.review_auto_enable) to {
                 PhoneExperiments.prefs(this).edit().putBoolean("auto_review", !TranscriptReviewWorker.enabled(this)).apply()
             },
@@ -1321,7 +1324,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
 
     private fun startReview(contextual: Boolean, automatic: Boolean = false) {
         if (TranscriptModel.BASE.file(this).isFile) {
-            TranscriptReviewWorker.start(this, target, choice, contextual, automatic)
+            TranscriptReviewWorker.start(this, target, choice, contextual, automatic, run = watchRun)
         } else MaterialAlertDialogBuilder(this).setMessage(R.string.review_import)
             .setPositiveButton(android.R.string.ok) { _, _ -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 2) }
             .setNegativeButton(android.R.string.cancel, null).show()
@@ -1355,10 +1358,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     io.execute {
                         val result = runCatching {
                             LocalTranscription(this, line.clip, selected).decide(line.start, line.original, pair, !pair.accepted)
-                            RecordingOverviewWorker.enqueue(this, line.clip.file, selected, afterEdit = true)
+                            RecordingOverviewWorker.enqueue(this, line.clip.file, selected, run = watchRun, afterEdit = true)
                             if (!pair.accepted && pair.after.length >= 2) {
                                 val prefs = getSharedPreferences("confirmed-transcript-terms", MODE_PRIVATE)
-                                val key = sessionSpeakers.directory.path
+                                val key = scopedKey(sessionSpeakers.directory.path, watchRun)
                                 synchronized(termLock) {
                                     prefs.edit().putStringSet(key, prefs.getStringSet(key, emptySet()).orEmpty() + pair.after).apply()
                                 }
@@ -1377,7 +1380,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             io.execute {
                 val outcome = runCatching {
                     LocalTranscription(this, line.clip, selectedModel).correct(line.start, replacement, line.original, line.end)
-                    RecordingOverviewWorker.enqueue(this, line.clip.file, selectedModel, afterEdit = true)
+                    RecordingOverviewWorker.enqueue(this, line.clip.file, selectedModel, run = watchRun, afterEdit = true)
                 }
                 ui { outcome.onSuccess { load(line.clip.file) }.onFailure { status.text = "保存校订失败 · ${it.localizedMessage}" } }
             }

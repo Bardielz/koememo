@@ -1,5 +1,6 @@
 package dev.koememo.phone.transcription.presentation
 
+import io.github.bardielz.fieldsignalkit.runtime.TaskState
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -57,6 +58,8 @@ internal fun AppCompatActivity.showTranscriptionQueue() {
         val file = File(task.path)
         val title = if (file.isDirectory) names.get(file, task.watchRun) ?: task.watchRun ?: sessionTitle(file, resources.configuration.locales[0]) else file.name
         val state = when {
+            task.state == TaskState.WAIT_AUDIO -> R.string.run_wait_remaining
+            task.state == TaskState.WAIT_MODEL -> R.string.live_model_missing
             AsrChoice.known(task.engine) == null -> R.string.asr_unsupported
             OfflineTranscriptionJob.running(task.token) -> R.string.batch_running
             task in planned && task.charging -> R.string.batch_wait_charger

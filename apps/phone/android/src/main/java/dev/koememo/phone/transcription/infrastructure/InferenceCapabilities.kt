@@ -1,4 +1,4 @@
-package dev.koememo.phone.transcription.application
+package dev.koememo.phone.transcription.infrastructure
 
 /** Each offer is for one workload. Supporting embeddings never implies supporting streaming ASR. */
 internal enum class InferenceCapability {

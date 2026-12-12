@@ -1,13 +1,11 @@
 package dev.koememo.phone.transcription.infrastructure
 
+import dev.koememo.phone.transcription.infrastructure.offline.verifyForLoad
 import android.content.Context
 import com.k2fsa.sherpa.onnx.*
 import dev.koememo.phone.bootstrap.PhoneInference
 import dev.koememo.phone.settings.infrastructure.PhoneExperiments
-import dev.koememo.phone.transcription.application.InferenceCapability
-import dev.koememo.phone.transcription.application.InferenceUnavailable
 import dev.koememo.phone.transcription.application.StreamingDecoder
-import dev.koememo.phone.transcription.application.withPortableFallback
 import dev.koememo.phone.transcription.infrastructure.offline.modelReady
 import java.io.File
 
@@ -32,6 +30,7 @@ internal object LiveModel {
     fun installed(context: Context) = modelReady(File(context.filesDir, ID), weights.keys)
     fun open(context: Context): StreamingDecoder {
         val dir = File(context.filesDir, ID)
+        verifyForLoad(dir, weights)
         fun path(name: String) = File(dir, name).absolutePath
         fun load(encoder: String) = OnlineRecognizer(config = OnlineRecognizerConfig(modelConfig = OnlineModelConfig(
             transducer = OnlineTransducerModelConfig(encoder, path("decoder.onnx"), path("joiner.int8.onnx")),
@@ -44,6 +43,7 @@ internal object LiveModel {
             android.util.Log.w("KoeMemoLiveASR", "Single-stream model unavailable, loading original", it)
         }) { encoder ->
             try {
+                if (encoder != original) verifyForLoad(requireNotNull(single.parentFile), mapOf(SINGLE_FILE to SINGLE_SHA))
                 val recognizer = load(encoder)
                 try { recognizer to recognizer.createStream() } catch (e: Throwable) {
                     recognizer.release()

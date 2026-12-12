@@ -1,5 +1,6 @@
 package dev.koememo.phone.transcription.infrastructure.offline
 
+import io.github.bardielz.fieldsignalkit.runtime.TaskState
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.content.Context
@@ -18,6 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** One resumable task per recording. Each native recognizer belongs to one worker. */
 abstract class OfflineTranscriptionJob : JobService() {
+    private class MissingAudio : Exception()
     private class ModelOpenFailure(cause: Exception) : Exception(cause.localizedMessage, cause)
     private val main = Handler(Looper.getMainLooper())
 
@@ -40,12 +42,15 @@ abstract class OfflineTranscriptionJob : JobService() {
         var recognizer: PhoneRecognizer? = null
         var current: File? = null
         var memoryPressure = false
-        var transcribed = false
+        var state = TaskState.FAILED
         val metrics = if (PhoneExperiments.inferenceMetrics(this))
             InferenceMetrics(this, choice.key, java.util.UUID.randomUUID().toString()) else null
         metrics?.record("start")
         val watchRun = params.extras.getString("watch_run")
         val statusScope = transcriptionScope(scope, watchRun)
+        val ledger = TaskLedger(filesDir, statusScope, choice.family.modelId, id)
+        val sourceDir = File(scope).let { if (it.isDirectory) it.path else requireNotNull(it.parent) }
+        val audioVersion = TranscriptionQueue.audioVersion(sourceDir)
         fun publish(message: String?, file: File? = null) {
             main.post {
                 if (executing[id] === cancelled && !cancelled.get()) {
@@ -54,15 +59,25 @@ abstract class OfflineTranscriptionJob : JobService() {
                 }
             }
         }
-        val message = try {
+        var invalidated = false
+        var message = try {
             if (cancelled.get()) throw CancellationException()
             val target = File(scope)
             val directory = if (target.isDirectory) target else requireNotNull(target.parentFile)
             val run = watchRun?.let { id ->
-                requireNotNull(WatchRecordingIndex().runs(directory).find { it.id == id }) { getString(R.string.watch_run_wait_timeline) }
+                WatchRecordingIndex().runs(directory).find { it.id == id } ?: throw MissingAudio()
             }
-            val clips = loadAudioSession(directory, target.takeUnless { it == directory }, run).clips
-            check(clips.isNotEmpty()) { "没有已同步的音频" }
+            val session = loadAudioSession(directory, target.takeUnless { it == directory }, run)
+            val clips = session.clips
+            ledger.expected += when {
+                run != null -> run.files
+                target != directory -> setOf(target.name)
+                else -> session.catalog?.hashes?.keys.orEmpty() + session.runs.flatMap { r -> r.spans.map { it.file } }
+            }
+            ledger.expected += clips.map { it.file.name }
+            ledger.sealed = run == null || run.endMs != null || session.runs.singleOrNull()?.captureUs != null
+            if (clips.isEmpty()) throw MissingAudio()
+            ledger.save(TaskState.QUEUED, null)
             val failures = mutableListOf<String>()
             var remembered = false
             fun rememberVersion() {
@@ -87,56 +102,79 @@ abstract class OfflineTranscriptionJob : JobService() {
                         val data = transcript.snapshot()
                         if (!data.optBoolean("complete")) {
                             publish("正在转写 ${index + 1}/${clips.size} · ${clip.file.name}")
-                            val engine = recognizer ?: load(choice, cancelled).also { recognizer = it }
+                            val engine = recognizer ?: load(choice, cancelled, metrics).also { recognizer = it }
                             val prior = clips.getOrNull(index - 1)
                             val context = if (prior != null && contiguousFiles(prior, clip) && data.getJSONArray("windows").length() == 0) {
                                 inherited ?: restoreContext(prior, choice, PhoneExperiments.distantSpeech(this), cancelled)
                             } else null
                             previousContext = transcript.run(data, engine, cancelled::get, context) {
+                                if (!invalidated) {
+                                    dev.koememo.phone.sessions.infrastructure.RecordingNames(this).invalidate(directory, watchRun)
+                                    invalidated = true
+                                }
                                 rememberVersion()
                                 publish(null, clip.file)
                             }
-                            transcribed = true
                         }
+                        ledger.confirm(clip.file.name, clip.hash, data)
+                        if (index % 8 == 7) ledger.save(TaskState.QUEUED, null)
                         rememberVersion()
                     } catch (e: CancellationException) { throw e }
                     catch (e: ModelOpenFailure) { throw e }
-                    catch (e: Exception) { failures.add("${clip.file.name} · ${e.localizedMessage}") }
+                    catch (e: Exception) { ledger.failed.add(clip.file.name); failures.add("${clip.file.name} · ${e.localizedMessage}") }
                 }
                 publish(null, clip.file)
             }
-            if (failures.isEmpty()) {
-                if (run == null && transcribed && !cancelled.get()) {
-                    val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory)
-                    if (speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
-                    dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker.afterTranscription(this, target, choice)
-                } else if (run != null && clips.size == run.files.size && !cancelled.get()) {
-                    dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker.enqueue(
-                        this, directory, choice, run.id)
-                }
-                getString(if (run != null && clips.size < run.files.size) R.string.run_wait_remaining else R.string.run_transcription_complete)
+            state = ledger.coverage.state()
+            when (state) {
+                TaskState.COMPLETE -> getString(R.string.run_transcription_complete)
+                TaskState.WAIT_AUDIO -> getString(R.string.run_wait_remaining)
+                else -> "完成 ${ledger.confirmed.size}/${ledger.expected.size} 段，首个失败片段：${failures.firstOrNull().orEmpty()}"
             }
-            else "完成 ${clips.size - failures.size}/${clips.size} 段，首个失败片段：${failures.first()}"
+        } catch (_: MissingAudio) {
+            state = TaskState.WAIT_AUDIO
+            getString(R.string.run_wait_remaining)
         } catch (_: CancellationException) { null }
         catch (e: ModelOpenFailure) {
+            if (!choice.family.installed(this)) state = TaskState.WAIT_MODEL
             memoryPressure = e.cause is dev.koememo.phone.transcription.infrastructure.InsufficientModelMemory
             e.localizedMessage ?: "模型启动失败"
         }
         catch (e: Exception) { "转写中断 · ${current?.name.orEmpty()} ${e.localizedMessage.orEmpty()}" }
         catch (_: LinkageError) { "设备无法加载识别运行库" }
         finally {
-            try { recognizer?.close() } finally { metrics?.record(if (cancelled.get()) "interrupted" else "end") }
+            runCatching { recognizer?.close() }.onFailure { android.util.Log.w("KoeMemoASR", "Close failed", it) }
+            metrics?.record(if (cancelled.get()) "interrupted" else "end")
+        }
+        if (!cancelled.get()) {
+            try {
+                ledger.save(state, message)
+                if (state == TaskState.COMPLETE && !cancelled.get()) {
+                    val target = File(scope)
+                    val directory = if (target.isDirectory) target else requireNotNull(target.parentFile)
+                    val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory, watchRun)
+                    if (target.isDirectory && speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
+                    dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker.afterTranscription(this, target, choice, watchRun)
+                }
+            } catch (e: Exception) {
+                if (state != TaskState.COMPLETE) state = TaskState.FAILED
+                message = e.localizedMessage ?: e.javaClass.simpleName
+            }
         }
         main.post {
             if (executing[id] === cancelled) {
                 executing.remove(id)
-                val retry = !cancelled.get() && memoryPressure && (executing.isNotEmpty() || AsrLanes.offlineCapacity < 2)
+                val retries = TranscriptionQueue.tasks(this).find { it.token == id }?.retries ?: 0
+                val retry = !cancelled.get() && memoryPressure && retries < 3
                 jobFinished(params, retry)
                 if (retry) {
                     record(this, statusScope, message.orEmpty(), choice)
+                    TranscriptionQueue.retry(this, id, retries + 1)
                 } else if (!cancelled.get()) {
-                    if (message != null) record(this, statusScope, message, choice)
-                    TranscriptionQueue.remove(this, id)
+                    message?.let { record(this, statusScope, it, choice) }
+                    if (state == TaskState.WAIT_AUDIO && audioVersion != TranscriptionQueue.audioVersion(sourceDir) ||
+                        state == TaskState.WAIT_MODEL && choice.family.installed(this)) state = TaskState.QUEUED
+                    TranscriptionQueue.finish(this, id, state)
                 } else TranscriptionQueue.reconcile(this)
                 notifyChange(null)
             }
@@ -156,9 +194,9 @@ abstract class OfflineTranscriptionJob : JobService() {
         }
     }
 
-    private fun load(choice: AsrChoice, cancelled: AtomicBoolean): PhoneRecognizer = synchronized(modelLoad) {
+    private fun load(choice: AsrChoice, cancelled: AtomicBoolean, metrics: InferenceMetrics?): PhoneRecognizer = synchronized(modelLoad) {
         if (cancelled.get()) throw CancellationException()
-        try { openRecognizer(this, choice, cancelled::get) }
+        try { openRecognizer(this, choice, metrics, cancelled::get) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { throw ModelOpenFailure(e) }
     }

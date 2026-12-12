@@ -45,7 +45,7 @@ import dev.koememo.phone.sessions.infrastructure.localSegments
 import dev.koememo.phone.settings.presentation.showExperiments
 import dev.koememo.phone.sync.infrastructure.RecordingSyncService
 import dev.koememo.phone.sync.infrastructure.SyncCatalogFile
-import dev.koememo.phone.transcription.application.InferenceCapability
+import dev.koememo.phone.transcription.infrastructure.InferenceCapability
 import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily

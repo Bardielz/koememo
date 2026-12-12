@@ -1,5 +1,6 @@
 package dev.koememo.phone.speakers.infrastructure
 
+import dev.koememo.phone.sessions.infrastructure.scopedKey
 import android.content.Context
 import android.util.AtomicFile
 import dev.koememo.phone.sessions.domain.SessionClip
@@ -11,10 +12,10 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class SpeakerStore(context: Context, directory: File, method: SpeakerMethod = SpeakerMethod.DEFAULT) {
+internal class SpeakerStore(context: Context, directory: File, method: SpeakerMethod = SpeakerMethod.DEFAULT, run: String? = null) {
     private val root = File(context.filesDir, "audio").canonicalFile.toPath()
     private val path = directory.canonicalFile.toPath().also { require(it != root && it.startsWith(root)) }
-    private val folder = File(File(context.filesDir, method.storeRoot), root.relativize(path).toString())
+    private val folder = File(File(context.filesDir, method.storeRoot), scopedKey(root.relativize(path).toString(), run))
     private val report = AtomicFile(File(folder, "analysis.json"))
     private val pending = AtomicFile(File(folder, "window.json"))
     private val aliases = AtomicFile(File(folder, "names.json"))

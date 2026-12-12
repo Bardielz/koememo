@@ -138,7 +138,7 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
             if (index >= windows.length()) {
                 val result = recognizer.recognizeWindow(samples, rate)
                 windows.put(result.window(startMs, endMs))
-                writeJson(legacyStore, data)
+                writeJson(store, data)
                 saved()
             }
             startMs = endMs
@@ -146,7 +146,7 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
         }
         check(windows.length() > 0) { "文件没有可解码的音频" }
         data.put("complete", true)
-        writeJson(legacyStore, data)
+        writeJson(store, data)
     }
     companion object {
         fun recognizer(context: Context): OfflineRecognizer {
