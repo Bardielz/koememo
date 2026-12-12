@@ -37,6 +37,21 @@ class SessionTranscriptTest {
             .filterIsInstance<ManuscriptRow.Paragraph>().any { it.parts.first().text == "offline edit" })
     }
 
+    @Test fun verifiedLiveEditReplacesOnlyTheUniqueAlignedWordingInALongerWindow() {
+        val line = LiveLine("sentence", 0, 16000, "三色假签")
+        val fixed = SavedCaption(line, clock().audio(line), "三色价签", null, "")
+        val offline = transcript(0, 0, 2000).copy(original = "三色假签还有库存。")
+        fun rows(source: TranscriptLine) = manuscriptRows(run, listOf(source), listOf(fixed), emptyList(), emptyList())
+        val part = (rows(offline).single() as ManuscriptRow.Paragraph).parts.single()
+        assertEquals("三色价签还有库存。", part.text)
+        assertEquals(offline.original, part.line.original)
+        assertEquals(part.text, part.line.confirmedText)
+        assertEquals(2, rows(offline.copy(original = "三色假签、三色假签")).size)
+        assertEquals(2, rows(offline.copy(start = 200)).size)
+        assertEquals(2, rows(offline.copy(edit = "手工改写离线稿")).size)
+        assertEquals(1, rows(offline.copy(original = "三色价签还有库存。")).size)
+    }
+
     @Test fun blankRecognitionClosesAGapButCannotEraseSpokenTextOrUseUnverifiedAudio() {
         val gap = live.copy(kind = "gap", text = "")
         val extent = listOf(MediaRange(1_000_000, 3_000_000))
