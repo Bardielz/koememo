@@ -1,5 +1,7 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.TaskStatusText
+import dev.koememo.phone.transcription.presentation.TranscriptionLabel
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.InsetDrawable
@@ -35,6 +37,12 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
         fontFeatureSettings = "tnum"
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
     }
+    private var boundKey: String? = null
+    private val taskStatus = TaskStatusText(context).apply {
+        setTextAppearance(R.style.KoeMeta)
+        visibility = GONE
+        fontFeatureSettings = "tnum"
+    }
     private val summary = TextView(context).apply {
         setTextAppearance(R.style.KoeBody)
         maxLines = 1
@@ -62,8 +70,9 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
         text.addView(summary)
         detail.setPaddingRelative(0, dp(2), 0, 0)
         text.addView(detail)
+        text.addView(taskStatus)
         addView(text, LayoutParams(0, -2, 1f))
-        listOf(title, summary, detail).forEach { it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+        listOf(title, summary, detail, taskStatus).forEach { it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
     }
 
     private val rule = View(context).apply {
@@ -84,7 +93,12 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
         addView(rule, LayoutParams(-1, 1).apply { marginStart = dp(20); marginEnd = dp(20) })
     }
 
-    fun bind(item: BrowserRow, dayLabel: String?, endsDay: Boolean, time: DateTimeFormatter, open: (play: Boolean) -> Unit) {
+    fun bind(item: BrowserRow, dayLabel: String?, endsDay: Boolean, time: DateTimeFormatter,
+             task: TranscriptionLabel? = null, open: (play: Boolean) -> Unit) {
+        if (boundKey != item.key) taskStatus.setMark(null)
+        boundKey = item.key
+        taskStatus.showStatus(task?.text, task?.mark)
+        taskStatus.visibility = if (task == null) GONE else VISIBLE
         rule.visibility = if (endsDay) GONE else VISIBLE
         day.text = dayLabel
         day.visibility = if (dayLabel == null) View.GONE else View.VISIBLE
@@ -101,7 +115,7 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
         summary.visibility = if (item.summary == null) GONE else VISIBLE
         val nameAndDate = listOfNotNull(item.customName, item.title).distinct().joinToString(" · ")
         target.contentDescription = context.getString(R.string.session_row_description, nameAndDate,
-            listOfNotNull(item.summary, item.subtitle).joinToString(" · "))
+            listOfNotNull(item.summary, item.subtitle, task?.text).joinToString(" · "))
         target.setOnClickListener { open(false) }
         play.visibility = if (item.hasAudio) VISIBLE else GONE
         play.contentDescription = context.getString(R.string.library_play, nameAndDate)

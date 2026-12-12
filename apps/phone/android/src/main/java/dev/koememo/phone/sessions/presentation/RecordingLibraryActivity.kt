@@ -1,5 +1,11 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.transcription.presentation.TranscriptionLabel
+import dev.koememo.phone.transcription.infrastructure.offline.OfflineTranscriptionJob
+import dev.koememo.phone.transcription.presentation.transcriptionLabels
+import dev.koememo.phone.sync.infrastructure.SyncPhase
+import dev.koememo.phone.presentation.TaskMark
+import dev.koememo.phone.presentation.TaskStatusText
 import dev.koememo.phone.presentation.revealSwitch
 import dev.koememo.phone.recording.infrastructure.label
 import android.content.Intent
@@ -129,7 +135,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var anchorTop = 0
     private var recentWatchAction: MaterialButton? = null
     private var recentWatchRow: BrowserRow? = null
-    private lateinit var status: TextView
+    private lateinit var status: TaskStatusText
     private lateinit var heading: TextView
     private lateinit var syncAction: MenuItem
     private lateinit var pausePending: MenuItem
@@ -140,6 +146,20 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var searchAction: MenuItem? = null
     private var clearFilters: View? = null
     private val adapter = Rows()
+    private var taskLabels = emptyMap<String, TranscriptionLabel>()
+    private val tasksChanged: (File?) -> Unit = { file ->
+        // Per-window transcript writes carry a file. Only task/clip changes affect the library.
+        if (file == null && acceptsLibraryEvents) refreshTasks()
+    }
+
+    private fun refreshTasks() {
+        val next = transcriptionLabels(TranscriptionQueue.entries(this))
+        if (next != taskLabels) {
+            taskLabels = next
+            adapter.notifyDataSetChanged()
+        }
+    }
+
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -322,7 +342,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 }
             }
         } else layout.addView(search)
-        status = TextView(this).apply {
+        status = TaskStatusText(this).apply {
             setPadding(dp(16), dp(4), dp(16), dp(4))
             visibility = View.GONE
         }
@@ -595,11 +615,22 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         syncAction.title = when { stopping -> getString(R.string.sync_pausing); running -> getString(R.string.sync_pause); pending -> getString(R.string.sync_retry); else -> getString(R.string.sync_watch) }
         pausePending.isVisible = pending && !running
         val saved = syncState.getString("status", "").orEmpty()
+        val phase = syncState.getString(RecordingSyncService.PHASE, null)
+        val interrupted = syncState.getBoolean("active", false) && !running
+        val mark = when {
+            interrupted -> TaskMark.INTERRUPTED
+            stopping || phase == SyncPhase.PAUSED.name -> TaskMark.PAUSED
+            phase == SyncPhase.FAILED.name || phase == SyncPhase.WAITING.name -> TaskMark.INTERRUPTED
+            running && phase == SyncPhase.DISCOVER.name -> TaskMark.PREPARING
+            running -> TaskMark.SYNC
+            phase == SyncPhase.COMPLETE.name -> TaskMark.COMPLETE
+            else -> null
+        }
         message(when {
             running && saved.isNotBlank() -> getString(R.string.sync_all_dates, saved)
-            syncState.getBoolean("active", false) && !running -> getString(R.string.sync_interrupted)
+            interrupted -> getString(R.string.sync_interrupted)
             else -> saved
-        })
+        }, mark)
         showRecentWatchAction()
     }
 
@@ -614,8 +645,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         action.text = getString(R.string.open_recent_watch, dates.heading(row, null), start.format(dates.time))
         action.visibility = View.VISIBLE
     }
-    private fun message(value: String) {
-        status.text = value
+    private fun message(value: String, mark: TaskMark? = null) {
+        status.showStatus(value, mark)
         status.visibility = if (value.isBlank()) View.GONE else View.VISIBLE
     }
     override fun onStart() {
@@ -625,6 +656,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         syncState.registerOnSharedPreferenceChangeListener(syncListener)
         recordingNames.overviews.registerOnSharedPreferenceChangeListener(overviewListener)
         if (directory == null) {
+            OfflineTranscriptionJob.listeners.add(tasksChanged)
+            refreshTasks()
             inputs.start()
             if (!returningFromSession && !RecordingSyncService.running && syncState.contains(RecordingSyncService.PENDING))
                 startForegroundService(Intent(this, SyncService::class.java).setAction(RecordingSyncService.RESUME))
@@ -636,6 +669,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         refresh()
     }
     override fun onStop() {
+        OfflineTranscriptionJob.listeners.remove(tasksChanged)
         if (directory == null) inputs.stop()
         refreshHandler.removeCallbacks(tick)
         recordingNames.overviews.unregisterOnSharedPreferenceChangeListener(overviewListener)
@@ -792,7 +826,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 val row = convertView as? SessionListRow ?: SessionListRow(this@RecordingLibraryActivity)
                 val next = shown.getOrNull(position + 1)
                 row.bind(item, dates.heading(item, shown.getOrNull(position - 1)),
-                    next == null || next.archiveDay != item.archiveDay, dates.time) { play ->
+                    next == null || next.archiveDay != item.archiveDay, dates.time, taskLabels[item.key]) { play ->
                     search.clearFocus()
                     enterSession(item.file, item, play)
                 }

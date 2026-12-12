@@ -1,5 +1,7 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.TaskMark
+import dev.koememo.phone.presentation.TaskStatusText
 import dev.koememo.phone.presentation.SWITCH_MILLIS
 import dev.koememo.phone.presentation.canAnimateSwitch
 import dev.koememo.phone.presentation.switchCurve
@@ -28,7 +30,7 @@ internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) 
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         setPaddingRelative(0, dp(8), 0, 0)
     }
-    private val source = TextView(context).apply {
+    private val source = TaskStatusText(context).apply {
         setTextAppearance(R.style.KoeMeta)
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
         setPaddingRelative(dp(6), 0, 0, 0)
@@ -92,6 +94,6 @@ internal class RecordingOverviewPanel(context: Context) : LinearLayout(context) 
         keywords.text = tags.joinToString("   ·   ")
         keywords.visibility = if (keywords.text.isEmpty()) GONE else VISIBLE
         source.visibility = heading.visibility
-        source.setText(note)
+        source.showStatus(context.getString(note), TaskMark.COMPLETE)
     }
 }

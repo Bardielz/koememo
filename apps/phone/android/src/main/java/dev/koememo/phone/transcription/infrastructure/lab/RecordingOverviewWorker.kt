@@ -148,12 +148,14 @@ class RecordingOverviewWorker(context: Context, params: WorkerParameters) : Work
     companion object {
         internal fun available(context: Context) = PhoneExperiments.enabled(context) && TranscriptModel.BASE.installed(context)
         internal fun workName(dir: File) = "recording-overview/" + stableDigest(dir.canonicalPath)
+        internal fun taskTag(dir: File, run: String?) = "overview-status/" + stableDigest(scopedKey(dir.path, run))
         internal fun enqueue(context: Context, target: File, choice: AsrChoice, run: String? = null,
                              automatic: Boolean = true, afterEdit: Boolean = false): java.util.UUID? {
             val dir = if (target.isDirectory) target else target.parentFile ?: return null
             if (afterEdit) RecordingNames(context).invalidate(dir, run)
             if (!available(context)) return null
             val job = OneTimeWorkRequestBuilder<RecordingOverviewWorker>()
+                .addTag(taskTag(dir, run))
                 .setInputData(workDataOf("target" to target.path, "engine" to choice.key, "run" to run, "automatic" to automatic))
             if (automatic) job.setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
             if (afterEdit) job.setInitialDelay(8, TimeUnit.SECONDS)

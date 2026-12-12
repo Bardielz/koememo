@@ -245,7 +245,8 @@ class TranscriptReadingTest {
                 inst.runOnMainSync {
                     val preview = views(detail).filterIsInstance<TextView>().firstOrNull { it.text.startsWith("A recorded sentence") }
                     previewState = "lines=${preview?.lineCount}, file=${player.currentFile}, expected=$source"
-                    if (preview?.lineCount == 2 && player.currentFile == source) {
+                    // Text can be laid out before Android draws the new player background.
+                    if (preview?.lineCount == 2 && player.currentFile == source && !player.background.bounds.isEmpty) {
                         assertTrue(preview.layout.getEllipsisCount(1) > 0)
                         val band = player.background as android.graphics.drawable.LayerDrawable
                         val outer = band.getDrawable(0)

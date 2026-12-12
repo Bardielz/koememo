@@ -1,5 +1,7 @@
 package dev.koememo.phone
 
+import dev.koememo.phone.presentation.TaskMark
+import dev.koememo.phone.presentation.TaskStatusText
 import android.content.Intent
 import android.graphics.Color
 import android.os.SystemClock
@@ -65,6 +67,7 @@ class LiveRecordingDockTest {
                 viewport = (dock.controls.parent as ViewGroup).getChildAt(1) as LiveCaptionViewport
                 dock.recordingState(true, true)
                 dock.update(LiveCaption(lines, draft))
+                assertEquals(TaskMark.TRANSCRIBING, (viewport.getChildAt(0) as TaskStatusText).taskMark)
             }
             layoutPass()
             inst.runOnMainSync {
@@ -123,6 +126,7 @@ class LiveRecordingDockTest {
                 val baseline = text.paddingTop + layout.getLineBaseline(layout.lineCount - 1) - viewport.scrollY
                 assertTrue("Active line should sit within the reading area", baseline in viewport.height / 3..viewport.height * 2 / 3)
                 dock.update(LiveCaption(lines, draft))
+                assertNull((viewport.getChildAt(0) as TaskStatusText).taskMark)
                 dock.collapse()
             }
             layoutPass()

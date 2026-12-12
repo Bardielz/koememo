@@ -1,5 +1,7 @@
 package dev.koememo.phone.transcription.presentation
 
+import dev.koememo.phone.presentation.TaskMark
+import dev.koememo.phone.presentation.TaskStatusText
 import io.github.bardielz.fieldsignalkit.android.inference.candidates
 import io.github.bardielz.fieldsignalkit.runtime.TaskState
 import dev.koememo.phone.sessions.infrastructure.scopedKey
@@ -120,7 +122,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private var reviewJobs: LiveData<List<WorkInfo>>? = null
     private var speakerRunning = false
     private lateinit var target: File
-    private lateinit var status: TextView
+    private lateinit var status: TaskStatusText
     private lateinit var action: MaterialButton
     private var actionItemsMenu: android.view.MenuItem? = null
     private lateinit var originalCaptions: android.view.MenuItem
@@ -227,7 +229,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         if (target.isDirectory && intent.getBooleanExtra("recordingDetail", false)) {
             healthPanel = RecordingHealthPanel(this) { adapter.notifyDataSetChanged() }
             recording = RecordingReaderDetails(this, target, watchRun, { player }, { choice }, io,
-                { text -> status.text = text }, { file, offset, hash ->
+                { text -> status.showStatus(text) }, { file, offset, hash ->
                     io.execute {
                         catalog?.clips?.firstOrNull { it.file == file && it.hash == hash }?.let { playVerified(it, offset) }
                     }
@@ -285,7 +287,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (PhoneExperiments.enabled(this@TranscriptActivity))
                 action(getString(R.string.review_menu)) { reviewMenu() }
         })
-        status = TextView(this).apply { setPadding(dp(16), dp(4), dp(16), dp(4)) }
+        status = TaskStatusText(this).apply { setPadding(dp(16), dp(4), dp(16), dp(4)) }
         status.setTextAppearance(MaterialR.style.TextAppearance_Material3_BodyMedium)
         status.setTextColor(MaterialColors.getColor(status, MaterialR.attr.colorOnSurfaceVariant))
         status.addTextChangedListener(object : TextWatcher {
@@ -316,6 +318,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         val transcription = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            recording?.summaryStatus?.let { addView(it) }
             addView(status)
             addView(action, LinearLayout.LayoutParams(-1, -2).apply {
                 setMargins(dp(6), dp(2), dp(6), dp(8))
@@ -798,7 +801,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     if (redraw) rebuild()
                     controls()
                 }
-            } catch (e: Exception) { ui { status.text = "无法读取文字稿 · ${e.localizedMessage}" } }
+            } catch (e: Exception) { ui { status.showStatus("无法读取文字稿 · ${e.localizedMessage}", TaskMark.INTERRUPTED) } }
         }
     }
     private fun rebuild() {
@@ -867,7 +870,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
 
     private fun onMissingActionAudio() {
-        status.setText(R.string.live_audio_missing)
+        status.showStatus(getString(R.string.live_audio_missing), TaskMark.INTERRUPTED)
         Toast.makeText(this, R.string.live_audio_missing, Toast.LENGTH_LONG).show()
     }
 
@@ -1020,8 +1023,12 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setItems(lines.map { time(it) + "　" + it.text }.toTypedArray()) { _, i -> editOrReview(lines[i]) }.show()
     }
     private fun controls() {
-        val queue = TranscriptionQueue.tasks(this)
-        val task = queue.firstOrNull { it.covers(target.path, watchRun) && it.matches(choice) }
+        val entries = TranscriptionQueue.entries(this)
+        val queue = entries.filter { it.pending }
+        val matching = entries.filter { it.covers(target.path, watchRun) && it.matches(choice) }
+        val task = matching.firstOrNull { it.pending }
+        val recent = task ?: matching.lastOrNull()
+        val label = recent?.let { transcriptionLabel(it) }
         val mine = task != null
         val admitted = TranscriptionQueue.plan(this, queue)
         val waiting = task != null && task.state == TaskState.QUEUED && task !in admitted
@@ -1054,8 +1061,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
             task?.state == TaskState.WAIT_MODEL -> getString(R.string.live_model_missing)
             waiting -> getString(R.string.batch_position, queue.filterNot { it in admitted }.indexOf(task) + 1)
             task != null && !OfflineTranscriptionJob.running(task.token) -> getString(if (task.charging) R.string.batch_wait_charger else R.string.batch_scheduled)
-            mine || last.isEmpty() -> last
-            last.startsWith("正在转写") || last == "等待系统调度" || last.startsWith("系统暂缓") -> "任务已中断，可继续转写"
+            task != null -> getString(R.string.batch_running)
+            recent?.state == TaskState.PAUSED -> getString(R.string.task_paused)
+            recent?.state == TaskState.FAILED -> last.ifBlank { getString(R.string.task_failed) }
+            recent?.state == TaskState.COMPLETE || last.isEmpty() -> ""
+            last.startsWith("正在转写") || last == "等待系统调度" || last.startsWith("系统暂缓") -> getString(R.string.task_interrupted)
             else -> "上次任务 · $last"
         }
         val progress = when {
@@ -1069,10 +1079,19 @@ abstract class TranscriptActivity : AppCompatActivity() {
             manuscript.isEmpty() -> getString(if (complete) R.string.reader_no_speech else R.string.reader_no_transcript)
             else -> null
         }
-        status.text = listOfNotNull(detail.takeIf { it.isNotEmpty() && (!complete || mine) },
+        val text = listOfNotNull(detail.takeIf { it.isNotEmpty() && (!complete || mine) },
             pages.values.firstNotNullOfOrNull { it.error }?.let { "读取失败 · $it" },
             getString(R.string.live_read_error).takeIf { captionReadFailed }, progress).joinToString("\n")
-
+        status.showStatus(text, when {
+            captionReadFailed || pages.values.any { it.error != null } -> TaskMark.INTERRUPTED
+            missingRunTimeline -> TaskMark.PAUSED
+            !ready || repairing -> TaskMark.PREPARING
+            mine -> label?.mark
+            pages.isEmpty() || (watchRun != null && complete && pages.size < expectedWatchClips) -> TaskMark.PAUSED
+            complete -> TaskMark.COMPLETE
+            recent?.state == TaskState.COMPLETE -> null
+            else -> label?.mark
+        })
     }
     private val backends by lazy { AndroidInference.capabilities(this) }
 
@@ -1127,7 +1146,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             if (task != null && (task.state != TaskState.QUEUED || task in TranscriptionQueue.plan(this, queue))) TranscriptionQueue.remove(this, task.token)
             else if (choice.family.installed(this)) OfflineTranscriptionJob.start(this, target, choice, watchRun)
             else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
-        } catch (e: Exception) { status.text = e.localizedMessage }
+        } catch (e: Exception) { status.showStatus(e.localizedMessage, TaskMark.INTERRUPTED) }
     }
     @Deprecated("Uses platform document picker")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
@@ -1157,10 +1176,10 @@ abstract class TranscriptActivity : AppCompatActivity() {
                         Toast.makeText(this, R.string.asr_ready, Toast.LENGTH_SHORT).show()
                     } else if (gap == null) {
                         runCatching { OfflineTranscriptionJob.start(this, target, choice, watchRun) }
-                            .onFailure { status.text = it.localizedMessage }
+                            .onFailure { status.showStatus(it.localizedMessage, TaskMark.INTERRUPTED) }
                     }
                     else captions.find { CaptionNotes.key(it.line) == gap }?.let(::repairGap)
-                }.onFailure { status.text = it.localizedMessage }
+                }.onFailure { status.showStatus(it.localizedMessage, TaskMark.INTERRUPTED) }
             }
         }
     }
@@ -1172,7 +1191,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 CaptionNotes(target).update(caption.line, "edit", text)
                 RecordingOverviewWorker.enqueue(this, target, choice, run = watchRun, afterEdit = true)
             }
-            ui { result.onSuccess { load() }.onFailure { status.text = it.localizedMessage } }
+            ui { result.onSuccess { load() }.onFailure { status.showStatus(it.localizedMessage, TaskMark.INTERRUPTED) } }
         }
         MaterialAlertDialogBuilder(this).setTitle(R.string.edit_caption)
             .setMessage(caption.repair ?: caption.line.text).setView(input)
@@ -1210,7 +1229,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             ui {
                 repairing = false
                 controls()
-                result.onSuccess { load() }.onFailure { status.text = getString(R.string.fill_gap_failed, it.localizedMessage) }
+                result.onSuccess { load() }.onFailure { status.showStatus(getString(R.string.fill_gap_failed, it.localizedMessage), TaskMark.INTERRUPTED) }
             }
         }
     }
@@ -1224,7 +1243,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val audio = run?.locateFrame(line.start * run.rate / LiveCaptionSession.RATE) as? MarkPosition.Audio
             val clip = catalog?.clips?.firstOrNull { it.file.name == audio?.file && it.hash == audio.hash }
             if (audio != null && clip != null) playVerified(clip, audio.offsetMs)
-            else ui { status.setText(R.string.live_audio_missing) }
+            else ui { status.showStatus(getString(R.string.live_audio_missing), TaskMark.INTERRUPTED) }
         }
     }
 
@@ -1235,7 +1254,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         io.execute { playVerified(line.clip, line.start) }
     }
 
-    private fun playVerified(clip: SessionClip, offset: Int, missing: () -> Unit = { status.text = "原音缺失或校验失败，请重新同步" }) {
+    private fun playVerified(clip: SessionClip, offset: Int, missing: () -> Unit = { status.showStatus("原音缺失或校验失败，请重新同步", TaskMark.INTERRUPTED) }) {
         val valid = runCatching { !clip.hashMismatch && clip.file.sha256() == clip.hash }.getOrDefault(false)
         ui {
             if (valid) {
@@ -1284,7 +1303,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 val name = input.text.toString()
                 io.execute {
                     val result = runCatching { SpeakerStore(this, sessionSpeakers.directory, method, watchRun).rename(id, name) }
-                    ui { result.onSuccess { load() }.onFailure { status.text = it.localizedMessage } }
+                    ui { result.onSuccess { load() }.onFailure { status.showStatus(it.localizedMessage, TaskMark.INTERRUPTED) } }
                 }
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
@@ -1394,7 +1413,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        ui { result.onSuccess { load(line.clip.file) }.onFailure { status.text = it.localizedMessage } }
+                        ui { result.onSuccess { load(line.clip.file) }.onFailure { status.showStatus(it.localizedMessage, TaskMark.INTERRUPTED) } }
                     }
                 }
             }.show()
@@ -1409,7 +1428,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     LocalTranscription(this, line.clip, selectedModel).correct(line.start, replacement, line.original, line.end)
                     RecordingOverviewWorker.enqueue(this, line.clip.file, selectedModel, run = watchRun, afterEdit = true)
                 }
-                ui { outcome.onSuccess { load(line.clip.file) }.onFailure { status.text = "保存校订失败 · ${it.localizedMessage}" } }
+                ui { outcome.onSuccess { load(line.clip.file) }.onFailure { status.showStatus("保存校订失败 · ${it.localizedMessage}", TaskMark.INTERRUPTED) } }
             }
         }
         MaterialAlertDialogBuilder(this).setTitle("校订文字").setMessage("识别原文　" + line.original).setView(input)

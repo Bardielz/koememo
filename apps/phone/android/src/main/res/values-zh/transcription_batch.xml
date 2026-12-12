@@ -17,4 +17,12 @@
     <string name="batch_position">等待队列第 %1$d 位</string>
     <string name="batch_pause_session">暂停整场转写</string>
     <string name="batch_start_priority">优先开始转写</string>
+    <string name="task_transcribing">正在转写 · %1$d/%2$d</string>
+    <string name="task_paused">转写已暂停</string>
+    <string name="task_failed">转写失败</string>
+    <string name="task_completed">上次转写已完成</string>
+    <string name="task_wait_audio">等待音频</string>
+    <string name="task_wait_model">等待模型</string>
+    <string name="overview_queued">等待生成摘要</string>
+    <string name="task_interrupted">转写已中断，可继续转写</string>
 </resources>

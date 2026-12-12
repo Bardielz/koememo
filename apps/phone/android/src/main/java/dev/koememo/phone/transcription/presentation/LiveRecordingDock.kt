@@ -1,5 +1,8 @@
 package dev.koememo.phone.transcription.presentation
 
+import dev.koememo.phone.transcription.domain.CaptionStatus
+import dev.koememo.phone.presentation.TaskMark
+import dev.koememo.phone.presentation.TaskStatusText
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
@@ -110,7 +113,13 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
         val active = if (speaking) draft.ifEmpty { line?.label(context).orEmpty() } else ""
         val start = if (draft.isEmpty()) line?.start else line?.end ?: 0L
         captions.display(words, expanded, if (active.isEmpty()) 0 else words.length - active.length,
-            if (speaking) start else null)
+            if (speaking) start else null, when {
+                !recording || words.isEmpty() -> null
+                caption.notice == CaptionStatus.LOADING -> TaskMark.PREPARING
+                caption.notice == CaptionStatus.FAILED -> TaskMark.INTERRUPTED
+                caption.notice == null && draft.isNotBlank() && !expanded -> TaskMark.TRANSCRIBING
+                else -> null
+            })
     }
 
     private fun upward(event: MotionEvent): Boolean {
@@ -180,7 +189,7 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
 
 /** Measure the whole text, then scroll the viewport after Android has laid out the new lines. */
 internal class LiveCaptionViewport(context: Context) : NestedScrollView(context) {
-    private val words = TextView(context).apply {
+    private val words = TaskStatusText(context).apply {
         setTextAppearance(R.style.KoeSummary)
         setPaddingRelative(dp(16), 0, dp(16), dp(6))
     }
@@ -199,7 +208,7 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
     }
     private var expanded = false
     private var follow = true
-    private data class Passage(val text: String, val activeStart: Int, val sentence: Long?)
+    private data class Passage(val text: String, val activeStart: Int, val sentence: Long?, val mark: TaskMark? = null)
     private var latest = Passage("", 0, null)
     private var shown: Passage? = null
     private var slideOnLayout = false
@@ -207,14 +216,15 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
 
     init { addView(words) }
 
-    fun display(text: String, showExpanded: Boolean, activeStart: Int, sentence: Long?) {
-        latest = Passage(text, activeStart, sentence)
+    fun display(text: String, showExpanded: Boolean, activeStart: Int, sentence: Long?, mark: TaskMark? = null) {
+        latest = Passage(text, activeStart, sentence, mark)
         if (expanded != showExpanded) {
             follow = true
             returnToLive.visibility = GONE
             expanded = showExpanded
             shown = null
             stopSlide()
+            words.setMark(null)
             words.setTextAppearance(if (expanded) R.style.KoeLive
                 else R.style.KoeSummary)
             words.setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
@@ -235,6 +245,7 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
         words.text = if (latest.activeStart == 0) latest.text else SpannableString(latest.text).apply {
             setSpan(ForegroundColorSpan(earlierColor), 0, latest.activeStart, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        words.setMark(latest.mark)
         shown = latest
     }
 

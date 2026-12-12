@@ -29,9 +29,12 @@ import java.util.concurrent.TimeoutException
 
 private class WatchUnavailable : IOException("手表暂不可达")
 
+internal enum class SyncPhase { DISCOVER, TRANSFER, WAITING, PAUSED, FAILED, COMPLETE }
+
 abstract class RecordingSyncService : JobService() {
     companion object {
         const val RESUME = "dev.koememo.phone.RESUME_PENDING"
+        internal const val PHASE = "sync_phase"
         const val PENDING = "pending_session"
         internal val libraryChanged = androidx.lifecycle.MutableLiveData<Unit>()
         const val PAUSE = "dev.koememo.phone.PAUSE_SYNC"
@@ -120,7 +123,7 @@ abstract class RecordingSyncService : JobService() {
             }
             val id = pending ?: UUID.randomUUID().toString()
             if (pending == null && !prefs.edit().putString(PENDING, id).commit()) {
-                publish("无法保存同步任务")
+                publish("无法保存同步任务", SyncPhase.FAILED)
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -149,7 +152,7 @@ abstract class RecordingSyncService : JobService() {
         owner = this
         createChannel()
         val message = if (restored) "正在恢复同步" else "正在查找手表"
-        publish(message)
+        publish(message, SyncPhase.DISCOVER)
         Log.i("KoeMemoSync", "session=$id side=phone restored=$restored scheduled=${!foreground}")
         worker.execute(::transfer)
     }
@@ -165,16 +168,16 @@ abstract class RecordingSyncService : JobService() {
         return watchSyncNotification(this, message, completedEntries, if (stage == "receive") catalogSize else 0, open, pause.takeUnless { stopping })
     }
 
-    private fun publish(message: String) {
+    private fun publish(message: String, phase: SyncPhase) {
         getSharedPreferences("sync_state", MODE_PRIVATE).edit().putString("status", message)
-            .putBoolean("active", running).apply()
+            .putString(PHASE, phase.name).putBoolean("active", running).apply()
         if (running) notifications.notify(1, notification(message))
     }
 
-    private fun progressMessage(message: String) {
+    private fun progressMessage(message: String, phase: SyncPhase = SyncPhase.TRANSFER) {
         val token = stopped
         main.post {
-            if (owner === this && stopped === token && token.count != 0L) publish(message)
+            if (owner === this && stopped === token && token.count != 0L) publish(message, phase)
         }
     }
 
@@ -182,7 +185,7 @@ abstract class RecordingSyncService : JobService() {
     private fun pauseRequested() {
         prefs.edit().remove(PENDING).commit()
         stopTransfer()
-        publish(getString(if (running) R.string.sync_pausing else R.string.sync_paused))
+        publish(getString(if (running) R.string.sync_pausing else R.string.sync_paused), SyncPhase.PAUSED)
         Log.i("KoeMemoSync", "side=phone reason=user_pause")
     }
 
@@ -203,13 +206,15 @@ abstract class RecordingSyncService : JobService() {
         stopTransfer()
         if (owner === this) {
             owner = null
-            publish(getString(if (prefs.contains(PENDING)) R.string.sync_wait_background else R.string.sync_paused))
+            if (prefs.contains(PENDING)) publish(getString(R.string.sync_wait_background), SyncPhase.WAITING)
+            else publish(getString(R.string.sync_paused), SyncPhase.PAUSED)
         }
         super.onDestroy()
     }
 
     private fun transfer() {
         var message = getString(R.string.sync_paused)
+        var completed = false
         var retainTask = false
         for (attempt in 0..3) {
             val metrics = if (PhoneExperiments.collectMetrics(this)) SyncMetrics(this, "phone", session) else null
@@ -220,6 +225,7 @@ abstract class RecordingSyncService : JobService() {
                 segment = "-"
                 bytes = 0
                 val count = receive(session, metrics, attempt)
+                completed = true
                 outcome = "completed"
                 message = "同步完成，已校验 ${count} 段"
                 Log.i("KoeMemoSync", "session=$session side=phone reason=completed count=$count")
@@ -242,7 +248,7 @@ abstract class RecordingSyncService : JobService() {
                     message = if (retry) getString(R.string.sync_wait_background) else "同步失败，可重试：" + (cause.message ?: reason)
                     break
                 }
-                progressMessage("连接中断，正在等待重试（${attempt+1}/3）")
+                progressMessage("连接中断，正在等待重试（${attempt+1}/3）", SyncPhase.WAITING)
                 metrics?.enter("backoff")
                 if (stopped.await(2L shl attempt, TimeUnit.SECONDS)) {
                     outcome = "paused"
@@ -266,7 +272,12 @@ abstract class RecordingSyncService : JobService() {
                 val retry = stillPending && (retainTask || stopped.count == 0L)
                 if (stillPending && !retry) prefs.edit().remove(PENDING).commit()
                 owner = null
-                publish(if (retry) getString(R.string.sync_wait_background) else if (stopped.count == 0L) getString(R.string.sync_paused) else message)
+                when {
+                    retry -> publish(getString(R.string.sync_wait_background), SyncPhase.WAITING)
+                    stopped.count == 0L -> publish(getString(R.string.sync_paused), SyncPhase.PAUSED)
+                    completed -> publish(message, SyncPhase.COMPLETE)
+                    else -> publish(message, SyncPhase.FAILED)
+                }
                 val params = job
                 job = null
                 if (params != null) jobFinished(params, retry)
