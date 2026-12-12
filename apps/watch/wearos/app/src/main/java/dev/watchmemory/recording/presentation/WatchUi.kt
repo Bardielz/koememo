@@ -17,21 +17,23 @@ import android.widget.TextView
 
 internal object WatchUi {
     val Bg = Color.BLACK
-    val Surface = Color.rgb(23, 31, 37)
-    val SurfaceElevated = Color.rgb(36, 51, 61)
-    val Border = Color.rgb(55, 69, 78)
-    val Mint = Color.rgb(126, 220, 200)
-    val MintSoft = Color.rgb(19, 49, 43)
-    val MintText = Color.rgb(6, 33, 27)
-    val TextPrimary = Color.rgb(241, 245, 249)
-    val TextSecondary = Color.rgb(181, 195, 204)
-    val TextMuted = Color.rgb(100, 116, 139)
-    val Amber = Color.rgb(251, 191, 36)
-    val AmberSoft = Color.rgb(56, 40, 12)
-    val Coral = Color.rgb(255, 151, 134)
-    val CoralSoft = Color.rgb(52, 22, 26)
+    val Surface = 0xFF1B1B23.toInt()
+    val SurfaceElevated = 0xFF2B2C39.toInt()
+    val Border = 0xFF41414E.toInt()
+    val Accent = 0xFFC9C5FF.toInt()
+    val AccentSoft = 0xFF333059.toInt()
+    val AccentText = 0xFF252153.toInt()
+    val TextPrimary = 0xFFF4F3FA.toInt()
+    val TextSecondary = 0xFFC1C0CD.toInt()
+    val TextMuted = 0xFF999AA9.toInt()
+    val Amber = 0xFFFFCA7A.toInt()
+    val AmberSoft = 0xFF452F15.toInt()
+    val Coral = 0xFFFF9187.toInt()
+    val CoralSoft = 0xFF482323.toInt()
 
-    enum class ButtonTone { PRIMARY, SECONDARY, DANGER, ACTIVE_MINT }
+    val Level = 0xFF91D7C1.toInt()
+
+    enum class ButtonTone { RECORD, PRIMARY, SECONDARY, DANGER, ACCENT }
 
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
@@ -60,7 +62,8 @@ internal object WatchUi {
         action: () -> Unit
     ): Button = Button(context).apply {
         this.text = text
-        textSize = 13.5f
+        textSize = 14f
+        letterSpacing = 0f
         isAllCaps = false
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         minHeight = dp(context, 48)
@@ -75,9 +78,13 @@ internal object WatchUi {
     fun applyButtonTone(button: Button, tone: ButtonTone) {
         val ctx = button.context
         when (tone) {
+            ButtonTone.RECORD -> {
+                button.setTextColor(0xFF490F0D.toInt())
+                button.background = pillBackground(ctx, Coral)
+            }
             ButtonTone.PRIMARY -> {
-                button.setTextColor(MintText)
-                button.background = pillBackground(ctx, Mint)
+                button.setTextColor(AccentText)
+                button.background = pillBackground(ctx, Accent)
             }
             ButtonTone.SECONDARY -> {
                 button.setTextColor(TextPrimary)
@@ -85,11 +92,11 @@ internal object WatchUi {
             }
             ButtonTone.DANGER -> {
                 button.setTextColor(Coral)
-                button.background = pillBackground(ctx, CoralSoft, Color.rgb(92, 36, 42))
+                button.background = pillBackground(ctx, CoralSoft, 0xFF793B38.toInt())
             }
-            ButtonTone.ACTIVE_MINT -> {
-                button.setTextColor(Mint)
-                button.background = pillBackground(ctx, MintSoft, Mint)
+            ButtonTone.ACCENT -> {
+                button.setTextColor(Accent)
+                button.background = pillBackground(ctx, AccentSoft, Accent)
             }
         }
     }
@@ -106,7 +113,7 @@ internal object WatchUi {
         this.text = text
         textSize = 12f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(Mint)
+        setTextColor(Accent)
         setPadding(dp(context, 4), dp(context, 10), dp(context, 4), dp(context, 4))
     }
 
@@ -121,7 +128,7 @@ internal object WatchUi {
     fun statusBadge(context: Context, text: String, textColor: Int, bgColor: Int, strokeColor: Int? = null): TextView =
         TextView(context).apply {
             this.text = text
-            textSize = 11.5f
+            textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(textColor)
             gravity = Gravity.CENTER
@@ -137,7 +144,7 @@ internal object WatchUi {
 /** Lightweight horizontal dBFS level meter for live microphone feedback. */
 internal class LevelMeterView(context: Context) : View(context) {
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WatchUi.SurfaceElevated }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WatchUi.Mint }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WatchUi.Level }
     private val rect = RectF()
     private var level = 0f
 
@@ -146,7 +153,7 @@ internal class LevelMeterView(context: Context) : View(context) {
         fillPaint.color = when {
             db > -10.0 -> WatchUi.Coral
             db > -22.0 -> WatchUi.Amber
-            else -> WatchUi.Mint
+            else -> WatchUi.Level
         }
         invalidate()
     }

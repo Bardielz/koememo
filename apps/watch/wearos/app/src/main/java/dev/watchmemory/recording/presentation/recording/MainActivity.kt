@@ -77,7 +77,8 @@ open class MainActivity : Activity() {
         column.addView(stateBadge, LinearLayout.LayoutParams(-2, -2))
 
         clock = TextView(this).apply {
-            textSize = 28f
+            textSize = 29f
+            letterSpacing = -0.015f
             if (resources.configuration.screenHeightDp >= 220) setPadding(0, dp(4), 0, dp(6))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             fontFeatureSettings = "tnum"
@@ -90,8 +91,8 @@ open class MainActivity : Activity() {
         levelMeter = LevelMeterView(this)
         levelText = TextView(this).apply {
             text = "-- dBFS"
-            textSize = 10.5f
-            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            fontFeatureSettings = "tnum"
             setTextColor(WatchUi.TextSecondary)
             gravity = Gravity.CENTER
         }
@@ -109,16 +110,16 @@ open class MainActivity : Activity() {
 
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         column.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        main = WatchUi.button(this, "开始记录", WatchUi.ButtonTone.PRIMARY) {
+        main = WatchUi.button(this, "开始记录", WatchUi.ButtonTone.RECORD) {
             main.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             shareRequest = null
             if (graph.state.busy) send(RecordingCommand.PAUSE) else requestStart()
         }
-        share = addButton("同意手机录音请求", WatchUi.ButtonTone.ACTIVE_MINT) {
+        share = addButton("同意手机录音请求", WatchUi.ButtonTone.ACCENT) {
             shareRequest = WatchLiveAudio.pending()
             if (shareRequest != null) requestStart()
         }
-        mark = WatchUi.button(this, "标记", WatchUi.ButtonTone.ACTIVE_MINT) {
+        mark = WatchUi.button(this, "标记", WatchUi.ButtonTone.ACCENT) {
             mark.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             send(RecordingCommand.MARK)
             Toast.makeText(this, "已标记时间点", Toast.LENGTH_SHORT).show()
@@ -212,7 +213,7 @@ open class MainActivity : Activity() {
         if (badgeTone != lastBadgeKey) {
             lastBadgeKey = badgeTone
             val (fg, bg, stroke) = when (badgeTone) {
-                "recording" -> Triple(WatchUi.Mint, WatchUi.MintSoft, WatchUi.Mint)
+                "recording" -> Triple(WatchUi.Coral, WatchUi.CoralSoft, WatchUi.Coral)
                 "amber" -> Triple(WatchUi.Amber, WatchUi.AmberSoft, WatchUi.Amber)
                 "saving" -> Triple(WatchUi.TextPrimary, WatchUi.SurfaceElevated, WatchUi.Border)
                 else -> Triple(WatchUi.TextSecondary, WatchUi.Surface, WatchUi.Border)
@@ -253,7 +254,7 @@ open class MainActivity : Activity() {
         }
         if (main.tag != icon) {
             main.tag = icon
-            WatchUi.applyButtonTone(main, if (active) WatchUi.ButtonTone.SECONDARY else WatchUi.ButtonTone.PRIMARY)
+            WatchUi.applyButtonTone(main, if (active) WatchUi.ButtonTone.SECONDARY else WatchUi.ButtonTone.RECORD)
             main.iconLabel(icon, title)
             if (active && !saving) main.contentDescription = "暂停录音"
         }
@@ -306,7 +307,7 @@ open class MainActivity : Activity() {
         if (graph.playback.isPlaying) { stopPlayback(); return }
         val file = latestFile ?: return
         playback.text = "停止试听"
-        WatchUi.applyButtonTone(playback, WatchUi.ButtonTone.ACTIVE_MINT)
+        WatchUi.applyButtonTone(playback, WatchUi.ButtonTone.ACCENT)
         graph.playback.play(file) { error ->
             playback.text = "试听最新片段"
             WatchUi.applyButtonTone(playback, WatchUi.ButtonTone.SECONDARY)
