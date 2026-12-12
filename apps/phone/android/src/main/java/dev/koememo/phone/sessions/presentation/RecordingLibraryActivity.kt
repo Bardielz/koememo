@@ -67,10 +67,14 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private val recordingIndex = WatchRecordingIndex()
     private val runId get() = intent.getStringExtra("watchRun")
     private val refreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    // A preference write on a worker may already have queued a callback on the
+    // main looper when onStop unregisters us. onStart reloads the latest state.
+    private val acceptsLibraryEvents get() =
+        !isFinishing && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     private var refreshPending = false
     private val refreshAfterTransfer = Runnable {
         refreshPending = false
-        refresh()
+        if (acceptsLibraryEvents) refresh()
     }
     private val root get() = File(filesDir, "audio")
     private val captureState by lazy { getSharedPreferences(PhoneCaptureService.STATE, MODE_PRIVATE) }
@@ -85,6 +89,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private var importingLiveModel = false
     private var download: WorkInfo? = null
     private val captureListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (!acceptsLibraryEvents) return@OnSharedPreferenceChangeListener
         if (directory == null) {
             renderCapture()
             if (key == "active" && !PhoneCaptureService.running) refresh()
@@ -92,6 +97,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     }
     private val syncState by lazy { getSharedPreferences("sync_state", MODE_PRIVATE) }
     private val syncListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (!acceptsLibraryEvents) return@OnSharedPreferenceChangeListener
         if (directory == null) renderSync()
         if (key == "active" && !RecordingSyncService.running) refresh()
     }
@@ -109,7 +115,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
     private val dates by lazy { SessionDates(this) }
     private val recordingNames by lazy { RecordingNames(this) }
     private val overviewListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        if (directory == null) {
+        if (directory == null && acceptsLibraryEvents) {
             refreshHandler.removeCallbacks(refreshAfterTransfer)
             refreshHandler.postDelayed(refreshAfterTransfer, 250)
         }
