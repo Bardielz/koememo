@@ -23,6 +23,7 @@ import android.widget.*
 open class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var stateBadge: TextView
+    private lateinit var clock: TextView
     private lateinit var levelBox: LinearLayout
     private lateinit var levelMeter: LevelMeterView
     private lateinit var levelText: TextView
@@ -66,13 +67,25 @@ open class MainActivity : Activity() {
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(26), dp(24), dp(26), dp(36))
+            setBackgroundColor(WatchUi.Bg)
+            setPadding(dp(24), dp(22), dp(24), dp(36))
         }
         val scroll = RotaryScrollView(this).apply { isFillViewport = true; addView(column) }
         setContentView(scroll)
 
         stateBadge = WatchUi.statusBadge(this, "准备记录", WatchUi.TextSecondary, WatchUi.Surface, WatchUi.Border)
         column.addView(stateBadge, LinearLayout.LayoutParams(-2, -2))
+
+        clock = TextView(this).apply {
+            textSize = 28f
+            if (resources.configuration.screenHeightDp >= 220) setPadding(0, dp(4), 0, dp(6))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
+            setTextColor(WatchUi.TextPrimary)
+            visibility = View.GONE
+            gravity = Gravity.CENTER
+        }
+        column.addView(clock, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
 
         levelMeter = LevelMeterView(this)
         levelText = TextView(this).apply {
@@ -84,7 +97,7 @@ open class MainActivity : Activity() {
         }
         levelBox = WatchUi.card(this, WatchUi.Surface, WatchUi.Border).apply {
             visibility = View.GONE
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             addView(levelMeter, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
             addView(levelText, LinearLayout.LayoutParams(-1, -2))
         }
@@ -94,7 +107,9 @@ open class MainActivity : Activity() {
                 column.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             }
 
-        main = addButton("开始记录", WatchUi.ButtonTone.PRIMARY) {
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        column.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        main = WatchUi.button(this, "开始记录", WatchUi.ButtonTone.PRIMARY) {
             main.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             shareRequest = null
             if (graph.state.busy) send(RecordingCommand.PAUSE) else requestStart()
@@ -103,19 +118,28 @@ open class MainActivity : Activity() {
             shareRequest = WatchLiveAudio.pending()
             if (shareRequest != null) requestStart()
         }
-        mark = addButton("标记此刻", WatchUi.ButtonTone.ACTIVE_MINT) {
+        mark = WatchUi.button(this, "标记", WatchUi.ButtonTone.ACTIVE_MINT) {
             mark.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             send(RecordingCommand.MARK)
             Toast.makeText(this, "已标记时间点", Toast.LENGTH_SHORT).show()
         }
-        column.addView(levelBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        mark.contentDescription = "标记此刻"
+        for (control in listOf(main, mark)) {
+            control.minWidth = 0
+            control.minimumWidth = 0
+            control.setPadding(dp(6), dp(8), dp(6), dp(8))
+            actions.addView(control, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (control == mark) marginStart = dp(6)
+            })
+        }
+        column.addView(levelBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         finish = addButton("结束本次记录", WatchUi.ButtonTone.DANGER) {
             AlertDialog.Builder(this).setTitle("结束记录")
                 .setMessage("保存并结束本次记录？已有录音会保留。")
                 .setPositiveButton("结束") { _, _ -> send(RecordingCommand.FINISH) }
                 .setNegativeButton("取消", null).show()
         }
-        finish.setCompoundDrawablesRelativeWithIntrinsicBounds(dev.watchmemory.R.drawable.ic_record_finish, 0, 0, 0)
+        finish.iconLabel(dev.watchmemory.R.drawable.ic_record_finish, "结束本次记录")
         playback = addButton("试听最新片段", WatchUi.ButtonTone.SECONDARY) { playLatest() }
         settingsButton = addButton("设置", WatchUi.ButtonTone.SECONDARY) {
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -177,7 +201,7 @@ open class MainActivity : Activity() {
         val statusText = if (active) graph.state.status else saved.status
         stateBadge.updateText(statusText)
 
-        val saving = graph.state.status == "正在保存…"
+        val saving = active && graph.state.status == "正在保存…"
         val badgeTone = when {
             active && graph.state.muted -> "amber"
             active && statusText.contains("静音") -> "amber"
@@ -201,40 +225,45 @@ open class MainActivity : Activity() {
             }
         }
 
-        levelBox.visibility = if (active) View.VISIBLE else View.GONE
-        if (active) {
+        val elapsed = UiText.recordingSeconds(active && !saving, graph.state.frames, graph.state.startedAt,
+            SystemClock.elapsedRealtime())
+        clock.visibility = if (active && !saving) View.VISIBLE else View.GONE
+        levelBox.visibility = clock.visibility
+        if (elapsed != null) {
+            clock.updateText(DateUtils.formatElapsedTime(elapsed))
             levelMeter.updateDb(graph.state.db)
             levelText.updateText("收音电平 %.0f dBFS".format(graph.state.db))
+        } else if (active && !saving) {
+            clock.updateText("--:--")
+            levelMeter.updateDb(-90.0)
+            levelText.updateText("-- dBFS")
         }
 
-        val first = WatchLiveAudio.current?.firstFrame ?: 0
-        val elapsed = if (first > 0) DateUtils.formatElapsedTime((SystemClock.elapsedRealtime() - first) / 1000) else null
         val title = when {
             saving -> graph.state.status
-            active -> elapsed ?: "准备录音"
+            active -> "暂停"
             hasSession -> "继续记录"
             else -> "开始记录"
         }
-        main.updateText(title)
-        main.contentDescription = if (active && !saving) "暂停录音 · $title" else title
         val icon = when {
+            saving -> 0
             active -> dev.watchmemory.R.drawable.ic_record_pause
             hasSession -> dev.watchmemory.R.drawable.ic_record_resume
             else -> dev.watchmemory.R.drawable.ic_record_start
         }
         if (main.tag != icon) {
-            main.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
             main.tag = icon
             WatchUi.applyButtonTone(main, if (active) WatchUi.ButtonTone.SECONDARY else WatchUi.ButtonTone.PRIMARY)
+            main.iconLabel(icon, title)
+            if (active && !saving) main.contentDescription = "暂停录音"
         }
         main.isEnabled = !saving
         main.alpha = if (main.isEnabled) 1f else 0.45f
-        mark.visibility = if (active) View.VISIBLE else View.GONE
+        mark.visibility = if (active && !saving) View.VISIBLE else View.GONE
         mark.isEnabled = main.isEnabled
         finish.visibility = if (hasSession) View.VISIBLE else View.GONE
         finish.isEnabled = main.isEnabled
         finish.alpha = if (finish.isEnabled) 1f else 0.45f
-        playback.visibility = if (active) View.GONE else View.VISIBLE
 
         if (!active && SystemClock.elapsedRealtime() - lastScan > 5000) {
             val library = graph.sessions.library()
@@ -249,8 +278,24 @@ open class MainActivity : Activity() {
         }
         detail.updateText(deviceStats +
             if (active) "实时收音监测中" else fileSummary)
-        playback.isEnabled = latestFile != null
-        playback.alpha = if (playback.isEnabled) 1f else 0.45f
+        playback.visibility = if (!active && latestFile != null) View.VISIBLE else View.GONE
+    }
+
+    // Keep the icon next to its label even when the pill spans the full watch face.
+    private fun Button.iconLabel(icon: Int, label: String) {
+        contentDescription = label
+        if (icon == 0) {
+            text = label
+            return
+        }
+        val glyph = requireNotNull(context.getDrawable(icon)).mutate().apply {
+            setTint(currentTextColor)
+            setBounds(0, 0, intrinsicWidth, intrinsicHeight)
+        }
+        text = android.text.SpannableString("\uFFFC\u00A0$label").apply {
+            setSpan(android.text.style.ImageSpan(glyph, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     private fun TextView.updateText(value: String) {

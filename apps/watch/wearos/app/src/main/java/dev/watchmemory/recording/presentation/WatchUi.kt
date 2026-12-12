@@ -16,19 +16,19 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 internal object WatchUi {
-    val Bg = Color.rgb(7, 11, 18)
-    val Surface = Color.rgb(17, 25, 38)
-    val SurfaceElevated = Color.rgb(24, 35, 52)
-    val Border = Color.rgb(35, 51, 73)
-    val Mint = Color.rgb(126, 226, 198)
+    val Bg = Color.BLACK
+    val Surface = Color.rgb(23, 31, 37)
+    val SurfaceElevated = Color.rgb(36, 51, 61)
+    val Border = Color.rgb(55, 69, 78)
+    val Mint = Color.rgb(126, 220, 200)
     val MintSoft = Color.rgb(19, 49, 43)
     val MintText = Color.rgb(6, 33, 27)
     val TextPrimary = Color.rgb(241, 245, 249)
-    val TextSecondary = Color.rgb(148, 163, 184)
+    val TextSecondary = Color.rgb(181, 195, 204)
     val TextMuted = Color.rgb(100, 116, 139)
     val Amber = Color.rgb(251, 191, 36)
     val AmberSoft = Color.rgb(56, 40, 12)
-    val Coral = Color.rgb(248, 113, 113)
+    val Coral = Color.rgb(255, 151, 134)
     val CoralSoft = Color.rgb(52, 22, 26)
 
     enum class ButtonTone { PRIMARY, SECONDARY, DANGER, ACTIVE_MINT }
@@ -63,8 +63,8 @@ internal object WatchUi {
         textSize = 13.5f
         isAllCaps = false
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        minHeight = dp(context, 46)
-        minimumHeight = dp(context, 46)
+        minHeight = dp(context, 48)
+        minimumHeight = dp(context, 48)
         stateListAnimator = null
         elevation = 0f
         setPadding(dp(context, 14), dp(context, 8), dp(context, 14), dp(context, 8))
