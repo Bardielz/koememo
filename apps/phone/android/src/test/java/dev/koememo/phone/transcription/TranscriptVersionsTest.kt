@@ -20,7 +20,8 @@ class TranscriptVersionsTest {
         val dir = tmp.newFolder()
         val first = BrowserRow(dir, "12-01", "", "", runId = "1")
         val second = first.copy(title = "12-02", runId = "2")
-        val rows = listOf(first, second, first, second.copy(runId = "3", hasAudio = false))
+        val rows = listOf(first, second, first, second.copy(runId = "3", hasAudio = false),
+            first.copy(runId = null, archiveOnly = true))
         assertEquals(listOf(first, second), batchRows(rows))
         assertEquals(listOf(second), batchRows(rows.filter { it.matches("12-02") }))
         assertNotEquals(versionPreference(dir.path, first.runId), versionPreference(dir.path, second.runId))

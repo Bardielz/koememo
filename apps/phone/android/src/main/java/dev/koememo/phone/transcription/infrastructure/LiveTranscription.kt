@@ -35,5 +35,6 @@ internal class LiveTranscription(context: Context, dir: File, publish: (LiveCapt
         }
     }
 
+    fun finishInput() { session?.finishInput() }
     override fun close() { session?.close() }
 }

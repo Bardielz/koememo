@@ -88,19 +88,23 @@ abstract class PhoneCaptureService : Service() {
             .remove("status").remove(PLAYABLE_SESSION).apply()
         Thread({
             var captions: LiveTranscription? = null
+            var captured: File? = null
             val error = try {
-                try {
-                    withPhoneInput(manager, input, { stopping }) { device ->
-                        val source = if (PhoneMicrophone.bluetooth(device.type)) MediaRecorder.AudioSource.VOICE_COMMUNICATION
-                            else MediaRecorder.AudioSource.MIC
-                        capture(input, device, source) { dir ->
-                            if (transcribe) LiveTranscription(this, dir).also { captions = it } else null
-                        }
+                withPhoneInput(manager, input, { stopping }) { device ->
+                    val source = if (PhoneMicrophone.bluetooth(device.type)) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                        else MediaRecorder.AudioSource.MIC
+                    capture(input, device, source) { dir ->
+                        captured = dir
+                        if (transcribe) LiveTranscription(applicationContext, dir) { caption ->
+                            main.post {
+                                if (notice === notification && !stopping) LiveTranscription.display.value = caption
+                            }
+                        }.also { captions = it } else null
                     }
-                    if (captions != null) prefs.edit().putString("state", FINISHING_CAPTIONS).apply()
-                } finally { captions?.close() }
+                }
                 null
             } catch (e: Exception) { e.localizedMessage ?: getString(R.string.record_error) }
+            captions?.finishInput()
             main.post {
                 notice?.detach()
                 notice = null
@@ -109,10 +113,12 @@ abstract class PhoneCaptureService : Service() {
                     .putString("detail", error).apply()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
-                if (captions != null && error == null) prefs.getString(PLAYABLE_SESSION, null)?.let { session ->
-                    dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker.enqueue(this,
-                        File(filesDir, "audio/$PHONE_SOURCE/$session"), defaultAsr())
-                }
+            }
+            // No service or microphone state below this point. A new recording may already be running.
+            captions?.close()
+            if (captions != null && error == null) captured?.let { dir ->
+                dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker.enqueue(
+                    applicationContext, dir, applicationContext.defaultAsr())
             }
         }, "KoeMemoPhoneMic").start()
         return START_NOT_STICKY
@@ -131,7 +137,10 @@ abstract class PhoneCaptureService : Service() {
         checkSpace()
         val journal = File(dir, TimelineJournal.FILE)
         fun event(type: String, fields: Map<String, Any>) {
-            journal.appendText(JSONObject(fields).put("event", type).toString() + "\n")
+            java.io.FileOutputStream(journal, true).use {
+                it.write((JSONObject(fields).put("event", type).toString() + "\n").toByteArray())
+                if (type == "run_started" || type == "segment_closed") it.fd.sync()
+            }
         }
         val describeBackend = PhoneExperiments.enabled(this)
         val observer = object : CaptureObserver {

@@ -59,7 +59,10 @@ open class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         shareRequest = savedInstanceState?.getString("shareRequest")
-        if (!graph.state.busy) graph.sessions.recoverAfterProcessDeath { graph.processExitEvidence() }
+        if (!graph.state.busy) {
+            graph.sessions.recoverAfterProcessDeath { graph.processExitEvidence() }
+            Thread({ graph.repository.recoverTails { !graph.state.busy } }, "KoeMemoRecovery").start()
+        }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL

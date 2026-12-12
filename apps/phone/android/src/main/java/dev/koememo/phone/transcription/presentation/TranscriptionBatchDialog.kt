@@ -10,7 +10,8 @@ import dev.koememo.phone.sessions.presentation.sessionTitle
 import dev.koememo.phone.sessions.presentation.BrowserRow
 import java.io.File
 
-internal fun batchRows(shown: List<BrowserRow>) = shown.filter { it.hasAudio }.distinctBy { it.file to it.runId }
+internal fun batchRows(shown: List<BrowserRow>) = shown.filter { it.hasAudio && !it.archiveOnly }
+    .distinctBy { it.file to it.runId }
 
 internal fun AppCompatActivity.pickTranscriptionBatch(shown: List<BrowserRow>) {
     val recordings = batchRows(shown)

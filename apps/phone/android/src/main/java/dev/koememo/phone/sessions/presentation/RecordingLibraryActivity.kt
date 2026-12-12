@@ -148,6 +148,16 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 return
             }
         }
+        io.execute {
+            for (pending in File(filesDir, "phone-capture-pending").listFiles().orEmpty()) {
+                if (PhoneCaptureService.running) break
+                if (!pending.isDirectory) continue
+                val journal = File(root, "$PHONE_SOURCE/${pending.name}/${TimelineJournal.FILE}")
+                runCatching {
+                    dev.koememo.recovery.RecordingRecovery.reconcile(journal, pending) { !PhoneCaptureService.running }
+                }.onFailure { android.util.Log.w("RecordingRecovery", "Phone tail pending", it) }
+            }
+        }
         RecordingSyncService.libraryChanged.observe(this) {
             if (!refreshPending) {
                 refreshPending = true
@@ -659,7 +669,8 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                                 val digest = recordingNames.overview(session, null)?.value
                                 val name = recordingNames.manualName(session) ?: digest?.title ?: if (session.isPhoneSession()) null else getString(R.string.watch_archive)
                                 rows + sessionRow(session, "$source · $availability", locale, name, keywords = digest?.keywords.orEmpty(),
-                                    summary = digest?.summary).copy(hasAudio = local.isNotEmpty())
+                                    summary = digest?.summary).copy(hasAudio = local.isNotEmpty(),
+                                        archiveOnly = !session.isPhoneSession())
                             }
                         }.sortedWith(compareByDescending<BrowserRow> { it.archiveDay }.thenByDescending { it.recordedAt }.thenBy { it.key })
                 } else {

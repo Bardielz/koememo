@@ -110,6 +110,9 @@ abstract class OfflineTranscriptionJob : JobService() {
                     val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory)
                     if (speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
                     dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker.afterTranscription(this, target, choice)
+                } else if (run != null && clips.size == run.files.size && !cancelled.get()) {
+                    dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker.enqueue(
+                        this, directory, choice, run.id)
                 }
                 getString(if (run != null && clips.size < run.files.size) R.string.run_wait_remaining else R.string.run_transcription_complete)
             }

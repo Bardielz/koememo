@@ -14,6 +14,8 @@ import java.io.*
 class AudioTransferSession(private val context: Context, private val diagnosticsEnabled: Boolean,
     private val telemetry: TelemetrySource) {
     private fun catalog(): List<Pair<Segment,File>> = buildList {
+        val graph = dev.watchmemory.bootstrap.AppGraph.get(context)
+        graph.repository.recoverTails { !graph.state.busy }
         for (dir in File(context.filesDir, "recordings").listFiles().orEmpty().sortedBy { it.name }) {
             val events = File(dir, "events.jsonl")
             if (!events.isFile) continue
