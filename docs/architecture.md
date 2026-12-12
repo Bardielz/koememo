@@ -35,9 +35,9 @@
 | 手机找录音、跨端对齐和回听 | [sessions](../apps/phone/android/src/main/java/dev/koememo/phone/sessions) 读取会话、构建录音列表并匹配两端时间。[playback](../apps/phone/android/src/main/java/dev/koememo/phone/playback) 处理播放队列、解码和进度。 |
 | 手表到手机的同步 | [共享协议](https://github.com/Bardielz/FieldSignalKit/blob/master/contracts/README.md) 定义字段、校验和回执。[手表 transfer](../apps/watch/wearos/transfer) 管理通道；[手机 sync](../apps/phone/android/src/main/java/dev/koememo/phone/sync) 管理已知清单和待接收文件。 |
 | 实时字幕、离线转写和发言人 | 转写的 [infrastructure/offline](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/offline) 管理离线模型和进度，[infrastructure/lab](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/lab) 提供纪要和检索后端。自然分段规则在领域层，段落导航在 [presentation/reading](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/presentation/reading)。[speakers](../apps/phone/android/src/main/java/dev/koememo/phone/speakers) 下的领域层匹配发言人身份，基础设施层对接引擎并保存结果，界面层支持回听与命名。 |
-| 新设备能力 | [手机推理装配](../apps/phone/android/src/main/java/dev/koememo/phone/bootstrap/PhoneInference.kt) 注册任务后端，[高通适配器](../apps/phone/android/src/main/java/dev/koememo/phone/transcription/infrastructure/qualcomm) 管理专用配置。手表的[三星适配器](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/infrastructure/samsung) 通过应用层接口提供探测与传感器能力，[SDK 模块](../apps/watch/wearos/vendor/samsung-performance) 隔离可选分发依赖。 |
+| 新设备能力 | [平台推理](https://github.com/Bardielz/FieldSignalKit/tree/fad8181/android/inference-android)负责候选筛选、后端启动和回执。[设备模块](https://github.com/Bardielz/FieldSignalKit/tree/fad8181/devices)分别提供音频路由、佩戴与运动心率、性能探测。KoeMemo 负责何时启用、授权与存储。 |
 
-手机 [AndroidComponents.kt](../apps/phone/android/src/main/java/dev/koememo/phone/AndroidComponents.kt) 保留 [AndroidManifest.xml](../apps/phone/android/src/main/AndroidManifest.xml) 登记的类名。系统通过这些类打开页面、派发通知和恢复已调度的转写任务，具体实现位于各功能的界面层或基础设施层。手机通过 [ASR 扩展模块](https://github.com/Bardielz/FieldSignalKit/tree/c6b6a78/android/asr-extensions) 使用 Fun VAD，JNI 绑定和工作进程由[基座原生构建](https://github.com/Bardielz/FieldSignalKit/tree/c6b6a78/engines)统一维护。
+手机 [AndroidComponents.kt](../apps/phone/android/src/main/java/dev/koememo/phone/AndroidComponents.kt) 保留 [AndroidManifest.xml](../apps/phone/android/src/main/AndroidManifest.xml) 登记的类名。系统通过这些类打开页面、派发通知和恢复已调度的转写任务，具体实现位于各功能的界面层或基础设施层。手机通过 [ASR 扩展模块](https://github.com/Bardielz/FieldSignalKit/tree/fad8181/android/asr-extensions) 使用 Fun VAD，JNI 绑定和工作进程由[基座原生构建](https://github.com/Bardielz/FieldSignalKit/tree/fad8181/engines)统一维护。
 
 手表 Tile 和表盘复杂功能的界面在 [recording/presentation/surfaces](../apps/watch/wearos/app/src/main/java/dev/watchmemory/recording/presentation/surfaces)。Wear OS 通过 [SurfaceComponents.kt](../apps/watch/wearos/app/src/main/java/dev/watchmemory/surfaces/SurfaceComponents.kt) 中已有的组件名找到用户固定的入口。传输接口定义在 [transfer/contract](../apps/watch/wearos/transfer/contract)，实际读取并发送手表文件的代码位于 [transfer/infrastructure](../apps/watch/wearos/app/src/main/java/dev/watchmemory/transfer/infrastructure)。
 
@@ -59,7 +59,7 @@
 
 手机基础设施层通过 `InferenceCapabilities` 查询当前任务可用的选项。用例只按任务类型申请执行资源。实时编码、离线 ASR 解码、生成纪要和计算文字向量分别声明能力。设置页只显示该任务的候选项。录音、回听、转写检查点和历史数据的身份均独立于设备型号。
 
-要为另一款芯片添加实现，在手机的 `transcription/infrastructure` 实现 `InferenceProvider`，只为实际支持的任务提供启动参数。在 `bootstrap/PhoneInference` 注册候选适配器，通用 ARM64 CPU 实现排在最后。库路径、驱动名和设备检查留在适配器及其装配处。通用离线 ASR 单独链接可移植 CPU 运行库，在没有高通 OpenCL 的环境中也能启动。同一个任务可以用替身适配器测试能力独立性、执行失败和取消。
+要为另一款芯片添加实现，在 FieldSignalKit 的 `:android:inference-android` 中实现 `InferenceProvider`，只为实际支持的任务提供启动参数。在基座的 `AndroidInference` 注册候选适配器，通用 ARM64 CPU 实现排在最后。库路径、驱动名和设备检查留在适配器及其装配处。通用离线 ASR 单独链接可移植 CPU 运行库，在没有高通 OpenCL 的环境中也能启动。同一个任务可以用替身适配器测试能力独立性、执行失败和取消。
 
 机型匹配只意味着可以尝试，原生工作进程还会核对所选加速器的实际层分配。显式选择的离线处理器失败时，用户可改选 CPU。自动选择的实时编码器在初始化失败时可以换回原版，纪要和索引可在提交结果前重试。各自保留来源位置和结果身份。
 
