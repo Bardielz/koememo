@@ -29,7 +29,7 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
         val context = applicationContext
         val target = File(requireNotNull(inputData.getString("target"))).canonicalFile
         val directory = if (target.isDirectory) target else requireNotNull(target.parentFile)
-        val choice = AsrChoice.from(inputData.getString("engine"))
+        val choice = AsrChoice.known(inputData.getString("engine")) ?: return Result.failure()
         val contextual = inputData.getBoolean("context", true)
         val auto = contextual && inputData.getBoolean("automatic", false)
         val metrics = if (PhoneExperiments.inferenceMetrics(context))

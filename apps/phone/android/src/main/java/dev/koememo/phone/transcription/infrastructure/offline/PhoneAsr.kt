@@ -24,13 +24,19 @@ internal enum class AsrFamily(val label: String, val modelId: String, val encode
         "f92f91d01a24fbed6c863495b2ee8c6a6788144a02858b75743f0946668de8a2", "819f385dc0e035dccc3d9e7edaf6b7b044b8ba7ace63cbcbf84c7e397eecbf27"),
     QWEN_SMALL("Qwen3-ASR-0.6B", "qwen3-asr-0.6b-q8", "mmproj-Qwen3-ASR-0.6B-Q8_0.gguf", "Qwen3-ASR-0.6B-Q8_0.gguf",
         "3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d", "05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d"),
+    YOUDAO("NetEase Youdao Confucius4-R2T2", "confucius4-r2t2-q8",
+        "mmproj-Confucius4-R2T2-Q8_0.gguf", "Confucius4-R2T2-Q8_0.gguf",
+        "8dc2c67e6a0484114928142d098db7ad94ae9f34c78948ef9d37a9678418cb65", "151097e43957a19984ea7de66e8144ce69b95039eb31c93da4f58db367e455c3"),
     QWEN("Qwen3-ASR-1.7B", "qwen3-asr-1.7b-q8", "mmproj-Qwen3-ASR-1.7B-Q8_0.gguf", "Qwen3-ASR-1.7B-Q8_0.gguf",
         "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883", "cd5f5ce9d7c9c03ff47d54d7f2726e63a39e61e3001640c5d08b6e4d3aed1e6d");
 
+    fun displayName(context: Context) = if (this == YOUDAO) context.getString(R.string.youdao_r2t2) else label
+
     fun directory(context: Context) = File(context.filesDir, modelId)
+    val weights get() = if (this == SENSE) AsrModel.files else mapOf(encoder to encoderSha, decoder to decoderSha)
+    fun installed(context: Context) = modelReady(directory(context), weights.keys)
     fun install(context: Context, tree: Uri) {
-        if (this == SENSE) AsrModel.import(context, tree)
-        else importModel(context, tree, modelId, mapOf(encoder to encoderSha, decoder to decoderSha))
+        importModel(context, tree, modelId, weights)
     }
 }
 
@@ -64,12 +70,15 @@ internal fun <T> startOfflineBackend(candidates: List<AsrProcessor>, failed: (As
 internal data class AsrChoice(val family: AsrFamily, val processor: AsrProcessor) {
     val key get() = if (family == AsrFamily.SENSE) AsrModel.ID else family.modelId + "-" + processor.name.lowercase()
     val label get() = family.label + " · " + processor.label
+    fun displayName(context: Context) = family.displayName(context) + " · " +
+        if (processor == AsrProcessor.AUTO) context.getString(R.string.asr_auto_backend) else processor.label
     companion object {
         val legacy = AsrChoice(AsrFamily.SENSE, AsrProcessor.CPU)
         val choices = listOf(legacy) + AsrFamily.entries.filter { it != AsrFamily.SENSE }.flatMap { family ->
             AsrProcessor.entries.map { AsrChoice(family, it) }
         }
-        fun from(key: String?) = if (key == null) legacy else choices.first { it.key == key }
+        fun known(key: String?) = if (key == null) legacy else choices.find { it.key == key }
+        fun from(key: String?) = known(key) ?: legacy
     }
 }
 
@@ -84,6 +93,7 @@ internal fun PhoneRecognizer.recognizeWindow(samples: FloatArray, rate: Int): Re
     if (samples.all { it == 0f }) RecognitionResult("") else recognize(samples, rate)
 
 internal fun openRecognizer(context: Context, choice: AsrChoice, cancelled: () -> Boolean = { false }): PhoneRecognizer {
+    check(choice.family.installed(context)) { context.getString(R.string.live_model_missing) }
     if (choice.family != AsrFamily.SENSE) {
         if (choice.processor != AsrProcessor.AUTO) return NativeAsr(context, choice)
         val options = choice.processor.candidates(PhoneInference.capabilities(context))
@@ -121,7 +131,7 @@ internal fun openRecognizer(context: Context, choice: AsrChoice, cancelled: () -
 
 internal fun AsrFamily.ggufFamily() = when (this) {
     AsrFamily.FUN -> GgufAsrFamily.FUN
-    AsrFamily.QWEN_SMALL, AsrFamily.QWEN -> GgufAsrFamily.QWEN
+    AsrFamily.QWEN_SMALL, AsrFamily.QWEN, AsrFamily.YOUDAO -> GgufAsrFamily.QWEN
     AsrFamily.SENSE -> error("SenseVoice uses the ONNX recognizer")
 }
 

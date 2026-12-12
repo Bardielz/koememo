@@ -18,6 +18,7 @@ import dev.koememo.phone.transcription.domain.LiveCaption
 import dev.koememo.phone.transcription.infrastructure.LiveAsrEngine
 import dev.koememo.phone.transcription.infrastructure.LiveModel
 import dev.koememo.phone.transcription.infrastructure.LiveTranscription
+import dev.koememo.phone.transcription.infrastructure.offline.defaultAsr
 import dev.koememo.sync.TimelineJournal
 import dev.watchmemory.recording.application.*
 import dev.watchmemory.recording.domain.*
@@ -109,9 +110,8 @@ abstract class PhoneCaptureService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 if (captions != null && error == null) prefs.getString(PLAYABLE_SESSION, null)?.let { session ->
-                    val selected = getSharedPreferences("asr-model", MODE_PRIVATE).getString("selected", null)
                     dev.koememo.phone.transcription.infrastructure.lab.RecordingOverviewWorker.enqueue(this,
-                        File(filesDir, "audio/$PHONE_SOURCE/$session"), dev.koememo.phone.transcription.infrastructure.offline.AsrChoice.from(selected))
+                        File(filesDir, "audio/$PHONE_SOURCE/$session"), defaultAsr())
                 }
             }
         }, "KoeMemoPhoneMic").start()

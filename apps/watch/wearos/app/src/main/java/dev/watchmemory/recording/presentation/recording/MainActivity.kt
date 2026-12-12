@@ -68,17 +68,8 @@ open class MainActivity : Activity() {
         val scroll = RotaryScrollView(this).apply { isFillViewport = true; addView(column) }
         setContentView(scroll)
 
-        column.addView(TextView(this).apply {
-            text = "KOEMEMO"
-            textSize = 11f
-            letterSpacing = 0.14f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(WatchUi.Mint)
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
-
         stateBadge = WatchUi.statusBadge(this, "准备记录", WatchUi.TextSecondary, WatchUi.Surface, WatchUi.Border)
-        column.addView(stateBadge, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(10) })
+        column.addView(stateBadge, LinearLayout.LayoutParams(-2, -2))
 
         levelMeter = LevelMeterView(this)
         levelText = TextView(this).apply {
@@ -94,7 +85,6 @@ open class MainActivity : Activity() {
             addView(levelMeter, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
             addView(levelText, LinearLayout.LayoutParams(-1, -2))
         }
-        column.addView(levelBox, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         fun addButton(text: String, tone: WatchUi.ButtonTone, action: () -> Unit): Button =
             WatchUi.button(this, text, tone, action).also {
@@ -115,6 +105,7 @@ open class MainActivity : Activity() {
             send(RecordingCommand.MARK)
             Toast.makeText(this, "已标记时间点", Toast.LENGTH_SHORT).show()
         }
+        column.addView(levelBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         finish = addButton("结束本次记录", WatchUi.ButtonTone.DANGER) {
             AlertDialog.Builder(this).setTitle("结束记录")
                 .setMessage("保存并结束本次记录？已有录音会保留。")
