@@ -184,7 +184,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             syncAction = toolbar.action(getString(R.string.sync_watch), true) { if (RecordingSyncService.running) pauseSync() else startSync() }
             syncAction.setIcon(R.drawable.ic_sync_recordings)
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
-            toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown.filter { it.hasAudio }.map { it.file }.distinct()) }
+            toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown) }
             toolbar.action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
             toolbar.action(getString(R.string.experimental)) {
                 showExperiments(this, if (PhoneInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)

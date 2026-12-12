@@ -52,7 +52,7 @@ class RecordingOverviewWorker(context: Context, params: WorkerParameters) : Work
             val dir = if (target.isDirectory) target else requireNotNull(target.parentFile)
             val root = File(context.filesDir, "audio").canonicalFile.toPath()
             require(dir.isDirectory && dir.toPath() != root && dir.toPath().startsWith(root))
-            val choice = AsrChoice.from(inputData.getString("engine"))
+            val choice = AsrChoice.known(inputData.getString("engine")) ?: return Result.failure()
             val runs = if (dir.isPhoneSession()) emptyList() else WatchRecordingIndex().runs(dir)
             val selected = inputData.getString("run")
             val scopes: List<WatchRecordingRun?> = when {

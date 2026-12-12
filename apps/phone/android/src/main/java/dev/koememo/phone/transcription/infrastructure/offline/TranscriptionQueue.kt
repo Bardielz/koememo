@@ -20,6 +20,8 @@ import java.util.UUID
 
 internal fun transcriptionScope(path: String, watchRun: String?) = watchRun?.let { "$path#$it" } ?: path
 
+internal data class TranscriptionTarget(val file: File, val watchRun: String?)
+
 internal data class TranscriptionTask(val job: Int, val token: String, val path: String, val engine: String,
                                       val charging: Boolean, val priority: Boolean = false, val watchRun: String? = null) {
     val statusScope get() = transcriptionScope(path, watchRun)
@@ -62,7 +64,7 @@ internal object TranscriptionQueue {
         if (request != token) return emptyList()
         val path = e.getString("scope") ?: return emptyList()
         return listOf(TranscriptionTask(42017, token, File(path).canonicalPath,
-            AsrChoice.from(e.getString("engine")).key, legacy.isRequireCharging))
+            e.getString("engine") ?: AsrModel.ID, legacy.isRequireCharging, watchRun = e.getString("watch_run")))
     }
 
     // Some Android builds remove the JobInfo during an APK update. Older installs kept the
@@ -93,7 +95,8 @@ internal object TranscriptionQueue {
     }
 
     fun plan(c: Context, tasks: List<TranscriptionTask>) =
-        transcriptionPlan(tasks, AsrLanes.offlineCapacity, c.getSystemService(BatteryManager::class.java).isCharging)
+        transcriptionPlan(tasks.filter { AsrChoice.known(it.engine) != null }, AsrLanes.offlineCapacity,
+            c.getSystemService(BatteryManager::class.java).isCharging)
 
     fun reconcile(c: Context) {
         if (app == null) {
@@ -126,10 +129,13 @@ internal object TranscriptionQueue {
         }
     }
 
-    fun enqueue(c: Context, files: List<File>, choice: AsrChoice, priority: Boolean, watchRun: String? = null): Int {
+    fun enqueue(c: Context, files: List<File>, choice: AsrChoice, priority: Boolean, watchRun: String? = null) =
+        enqueueTargets(c, files.map { TranscriptionTarget(it, watchRun) }, choice, priority)
+
+    fun enqueueTargets(c: Context, targets: List<TranscriptionTarget>, choice: AsrChoice, priority: Boolean): Int {
         val queue = tasks(c).toMutableList()
         val count = queue.size
-        for (file in files) {
+        for ((file, watchRun) in targets) {
             val path = file.canonicalPath
             var index = queue.indexOfFirst { it.engine == choice.key && it.covers(path, watchRun) }
             if (index < 0) {

@@ -24,7 +24,7 @@ abstract class OfflineTranscriptionJob : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         val scope = params.extras.getString(SCOPE) ?: return false
-        val choice = AsrChoice.from(params.extras.getString("engine"))
+        val choice = AsrChoice.known(params.extras.getString("engine")) ?: return false
         val id = params.extras.getString("id") ?: return false
         TranscriptionQueue.reconcile(this)
         if (TranscriptionQueue.plan(this, TranscriptionQueue.tasks(this)).none { it.token == id }) return false
@@ -64,6 +64,13 @@ abstract class OfflineTranscriptionJob : JobService() {
             val clips = loadAudioSession(directory, target.takeUnless { it == directory }, run).clips
             check(clips.isNotEmpty()) { "没有已同步的音频" }
             val failures = mutableListOf<String>()
+            var remembered = false
+            fun rememberVersion() {
+                if (!remembered) {
+                    rememberTranscript(scope, watchRun, choice)
+                    remembered = true
+                }
+            }
             var previousContext: AcousticContext? = null
             for ((index, clip) in clips.withIndex()) {
                 if (cancelled.get()) throw CancellationException()
@@ -85,9 +92,13 @@ abstract class OfflineTranscriptionJob : JobService() {
                             val context = if (prior != null && contiguousFiles(prior, clip) && data.getJSONArray("windows").length() == 0) {
                                 inherited ?: restoreContext(prior, choice, PhoneExperiments.distantSpeech(this), cancelled)
                             } else null
-                            previousContext = transcript.run(data, engine, cancelled::get, context) { publish(null, clip.file) }
+                            previousContext = transcript.run(data, engine, cancelled::get, context) {
+                                rememberVersion()
+                                publish(null, clip.file)
+                            }
                             transcribed = true
                         }
+                        rememberVersion()
                     } catch (e: CancellationException) { throw e }
                     catch (e: ModelOpenFailure) { throw e }
                     catch (e: Exception) { failures.add("${clip.file.name} · ${e.localizedMessage}") }
@@ -175,7 +186,7 @@ abstract class OfflineTranscriptionJob : JobService() {
             prefs(context).edit().putBoolean("charging_only", value).apply()
         fun active(context: Context): String? = TranscriptionQueue.tasks(context).firstOrNull()?.path
         internal fun choice(context: Context, target: File, watchRun: String? = null): AsrChoice? =
-            TranscriptionQueue.tasks(context).firstOrNull { it.covers(target.canonicalPath, watchRun) }?.let { AsrChoice.from(it.engine) }
+            TranscriptionQueue.tasks(context).firstOrNull { it.covers(target.canonicalPath, watchRun) }?.let { AsrChoice.known(it.engine) }
         private fun messageKey(scope: String, choice: AsrChoice) =
             if (choice == AsrChoice.legacy) "message:$scope" else "message:${choice.key}:$scope"
         internal fun status(context: Context, scope: String, choice: AsrChoice) =

@@ -8,6 +8,7 @@ import dev.koememo.phone.transcription.application.InferenceCapability
 import dev.koememo.phone.transcription.application.InferenceUnavailable
 import dev.koememo.phone.transcription.application.StreamingDecoder
 import dev.koememo.phone.transcription.application.withPortableFallback
+import dev.koememo.phone.transcription.infrastructure.offline.modelReady
 import java.io.File
 
 internal object LiveModel {
@@ -28,7 +29,7 @@ internal object LiveModel {
         "joiner.int8.onnx" to "aedb7fa697b2ab43f20499826fff7c997eea7d67db77be97769aeeeb726e63b3",
         "tokens.txt" to "b818a60878b9aae978cbb8ad594acbd403d76d1af2e31ef4197c84e2dbdba27c"
     )
-    fun installed(context: Context) = File(context.filesDir, ID).isDirectory
+    fun installed(context: Context) = modelReady(File(context.filesDir, ID), weights.keys)
     fun open(context: Context): StreamingDecoder {
         val dir = File(context.filesDir, ID)
         fun path(name: String) = File(dir, name).absolutePath

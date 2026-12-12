@@ -73,6 +73,10 @@ import dev.koememo.phone.transcription.domain.sourceTime
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptBackend
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptModel
 import dev.koememo.phone.transcription.infrastructure.offline.AsrChoice
+import dev.koememo.phone.transcription.infrastructure.offline.defaultAsr
+import dev.koememo.phone.transcription.infrastructure.offline.rememberTranscript
+import dev.koememo.phone.transcription.infrastructure.offline.savedChoice
+import dev.koememo.phone.transcription.infrastructure.offline.versionPreference
 import dev.koememo.phone.transcription.infrastructure.offline.AsrFamily
 import dev.koememo.phone.transcription.infrastructure.offline.candidates
 import dev.koememo.phone.transcription.infrastructure.offline.AsrProcessor
@@ -148,6 +152,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private var bookmarkedRows: Map<ManuscriptRow, Set<String>> = emptyMap()
     private lateinit var modelAction: android.view.MenuItem
     private var choice = AsrChoice.legacy
+    private var discoverVersion = false
     private val modelSettings by lazy { getSharedPreferences("asr-model", MODE_PRIVATE) }
     private lateinit var search: EditText
     private lateinit var player: RecordingPlayer
@@ -226,7 +231,11 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     }
                 }, state)
         }
-        choice = OfflineTranscriptionJob.choice(this, target, watchRun) ?: AsrChoice.from(modelSettings.getString("selected", null))
+        val saved = OfflineTranscriptionJob.choice(this, target, watchRun)
+            ?: state?.getString("reader_engine")?.let { AsrChoice.known(it) }
+            ?: modelSettings.getString(versionPreference(target.path, watchRun), null)?.let { AsrChoice.known(it) }
+        discoverVersion = saved == null
+        choice = saved ?: defaultAsr()
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusableInTouchMode = true }
         layout.setOnApplyWindowInsetsListener { view, insets ->
             val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
@@ -482,6 +491,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         recording?.save(state)
         state.putBoolean("pending_archive_position", pendingArchivePosition)
         state.putString("pending_gap", pendingGap)
+        state.putString("reader_engine", choice.key)
         if (::search.isInitialized) {
             state.putString("query", search.text.toString())
             state.putString("before_search_key", beforeSearchKey)
@@ -652,6 +662,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
 
     private fun load(changedFile: File? = null) {
         val selectedModel = choice
+        val discover = discoverVersion && changedFile == null
         val runId = watchRun
         val previewAudio = runId != null && changedFile == null && recording != null && player.currentFile == null
         val previewCaptions = runId == null && !ready && captions.isEmpty() && target.isDirectory && changedFile == null
@@ -736,11 +747,20 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 val changedHash = session.clips.firstOrNull { it.file == changedFile }?.hash
                 val selected = session.clips.filter { (target == directory || it.file == target) &&
                     (changedFile == null || it.hash == changedHash) }
+                val restored = if (discover) savedChoice(filesDir, selected, selectedModel) else null
                 val result = selected.associate { clip -> clip.file to try {
-                    manuscriptPage(clip, selectedModel, speakerData, speakerNames, session.runs.singleOrNull())
+                    manuscriptPage(clip, restored ?: selectedModel, speakerData, speakerNames, session.runs.singleOrNull())
                 } catch (e: Exception) { ManuscriptPage(false, emptyList(), "${clip.file.name} · ${e.localizedMessage}") } }
                 ui {
                     if (selectedModel != choice) return@ui
+                    if (discover && selected.isNotEmpty()) discoverVersion = false
+                    if (restored != null && restored != choice) {
+                        choice = restored
+                        if (watchRun == null) observeReview()
+                    }
+                    if (result.values.any { it.complete || it.lines.isNotEmpty() }) {
+                        rememberTranscript(target.path, runId, choice)
+                    }
                     val previousSize = pages[changedFile]?.lines?.size ?: 0
                     val redraw = changedFile == null || result.any { (file, page) -> pages[file] != page }
                     clockRun = session.runs.singleOrNull()
@@ -1029,8 +1049,19 @@ abstract class TranscriptActivity : AppCompatActivity() {
     private fun selectModel() {
         val processors = AsrProcessor.entries.filter { it.candidates(backends).isNotEmpty() }
         val families = AsrFamily.entries.filter { it == AsrFamily.SENSE || processors.isNotEmpty() }
-        MaterialAlertDialogBuilder(this).setTitle("转写模型")
-            .setSingleChoiceItems(families.map { it.displayName(this) }.toTypedArray(), families.indexOf(choice.family)) { dialog, index ->
+        val labels = families.map {
+            val state = when {
+                it.installed(this) -> R.string.asr_ready
+                it.directory(this).exists() -> R.string.asr_repair
+                else -> R.string.asr_not_installed
+            }
+            "${it.displayName(this)} · ${getString(state)}"
+        }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.asr_title)
+            .setNeutralButton(R.string.asr_reimport) { _, _ ->
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 3)
+            }
+            .setSingleChoiceItems(labels.toTypedArray(), families.indexOf(choice.family)) { dialog, index ->
                 dialog.dismiss()
                 val family = families[index]
                 if (family == AsrFamily.SENSE) changeModel(AsrChoice.legacy)
@@ -1045,9 +1076,13 @@ abstract class TranscriptActivity : AppCompatActivity() {
     }
     private fun changeModel(selected: AsrChoice) {
         if (choice == selected) return
+        discoverVersion = false
         choice = selected
         if (watchRun == null) observeReview()
-        modelSettings.edit().putString("selected", choice.key).apply()
+        modelSettings.edit().apply {
+            if (choice.family == AsrFamily.YOUDAO) remove("selected").putString("selected_v2", choice.key)
+            else remove("selected_v2").putString("selected", choice.key)
+        }.apply()
         pages.clear()
         ready = false
         actionItemsMenu?.isEnabled = false
@@ -1060,7 +1095,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val queue = TranscriptionQueue.tasks(this)
             val task = queue.firstOrNull { it.covers(target.path, watchRun) && it.engine == choice.key }
             if (task != null && task in TranscriptionQueue.plan(this, queue)) TranscriptionQueue.remove(this, task.token)
-            else if (choice.family.directory(this).isDirectory) OfflineTranscriptionJob.start(this, target, choice, watchRun)
+            else if (choice.family.installed(this)) OfflineTranscriptionJob.start(this, target, choice, watchRun)
             else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
         } catch (e: Exception) { status.text = e.localizedMessage }
     }
@@ -1075,7 +1110,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             }
             return
         }
-        if (request != 1) return
+        if (request != 1 && request != 3) return
         if (result != RESULT_OK) { pendingGap = null; return }
         val tree = data?.data ?: return
         importing = true
@@ -1088,7 +1123,9 @@ abstract class TranscriptActivity : AppCompatActivity() {
                 pendingGap = null
                 controls()
                 outcome.onSuccess {
-                    if (gap == null) {
+                    if (request == 3) {
+                        Toast.makeText(this, R.string.asr_ready, Toast.LENGTH_SHORT).show()
+                    } else if (gap == null) {
                         runCatching { OfflineTranscriptionJob.start(this, target, choice, watchRun) }
                             .onFailure { status.text = it.localizedMessage }
                     }
@@ -1120,7 +1157,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             .setNeutralButton(R.string.review_listen) { _, _ -> playCaption(caption.line) }
         if (caption.audio.isNotEmpty() && caption.line.end > caption.line.start && !repairing) {
             dialog.setPositiveButton(R.string.fill_gap) { _, _ ->
-                if (!choice.family.directory(this).isDirectory) {
+                if (!choice.family.installed(this)) {
                     pendingGap = CaptionNotes.key(caption.line)
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 1)
                 } else repairGap(caption)

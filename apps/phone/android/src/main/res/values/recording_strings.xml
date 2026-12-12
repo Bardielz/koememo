@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="asr_title">Transcription model</string>
+    <string name="asr_ready">Ready</string>
+    <string name="asr_repair">Import again</string>
+    <string name="asr_not_installed">Not installed</string>
+    <string name="asr_unsupported">Unsupported model · paused</string>
+    <string name="asr_reimport">Reimport current model</string>
     <string name="sync_wait_background">Waiting to reconnect. If progress stalls, reopen the recording library to continue.</string>
     <string name="watch_day_archive">View day archive</string>
     <string name="watch_day_title">%1$s · Watch recordings</string>

@@ -159,7 +159,7 @@ python3 tools/audio/audit.py /path/to/new-export/files/recordings
 
 有文稿时，播放器默认收在底边，位于段落刻度的另一侧。小条可以直接播放或暂停，点展开键或上滑可使用前后 15 秒等控制，下滑即可收起。纯音频录音默认显示可拖动的进度条。
 
-在手机文字稿中点模型名，可选 SenseVoice、Fun-ASR-Nano、Qwen3-ASR-0.6B 或 Qwen3-ASR-1.7B。Fun-ASR 与两个 Qwen 模型均可在兼容的骁龙手机上选择 CPU、Adreno GPU 或 Hexagon NPU。每种模型与处理器组合分别保存转写进度和校订。[手机模型与处理器](apps/phone/README.md#选择端侧转写模型)
+手机文字稿支持 SenseVoice、Fun-ASR-Nano、Qwen3-ASR-0.6B、Qwen3-ASR-1.7B 和网易有道 Confucius4-R2T2。每次录音记住已保存的文稿版本。同一模型的新稿在 CPU、GPU、NPU 和自动选择之间共用进度和校订。批量选择手表录音时只处理勾选的录制轮次。[手机模型与处理器](apps/phone/README.md#选择端侧转写模型)
 
 文字稿按会话共用发言人时间线。点「发言人」可分析、启用本场自动分人或切换分析方法，点人物标签可回听和命名。更换转写模型会保留当前时间线和名字。若后端返回可与原文逐项匹配的时间信息，文字可按发言轮次拆开；时间证据不足的多人窗口会列出所有重叠的声音。[模型导入与使用](apps/phone/README.md#区分发言人)
 

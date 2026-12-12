@@ -1,5 +1,7 @@
 package dev.koememo.phone.transcription.infrastructure
 
+import dev.koememo.phone.transcription.infrastructure.offline.publishModel
+
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.Data
@@ -52,7 +54,7 @@ class LiveModelDownload(context: Context, parameters: WorkerParameters) : Worker
                 check(stage.mkdir())
                 unpack(archive, stage)
                 check(!isStopped)
-                check(stage.renameTo(File(ctx.filesDir, LiveModel.ID)) || LiveModel.installed(ctx))
+                publishModel(stage, File(ctx.filesDir, LiveModel.ID), LiveModel.weights.keys)
             }
             check(ctx.getSharedPreferences(PhoneCaptureService.STATE, Context.MODE_PRIVATE)
                 .edit().putBoolean(LiveModel.ENABLED, true).commit())

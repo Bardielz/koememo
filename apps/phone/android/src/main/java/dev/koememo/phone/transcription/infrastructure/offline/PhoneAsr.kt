@@ -33,9 +33,10 @@ internal enum class AsrFamily(val label: String, val modelId: String, val encode
     fun displayName(context: Context) = if (this == YOUDAO) context.getString(R.string.youdao_r2t2) else label
 
     fun directory(context: Context) = File(context.filesDir, modelId)
+    val weights get() = if (this == SENSE) AsrModel.files else mapOf(encoder to encoderSha, decoder to decoderSha)
+    fun installed(context: Context) = modelReady(directory(context), weights.keys)
     fun install(context: Context, tree: Uri) {
-        if (this == SENSE) AsrModel.import(context, tree)
-        else importModel(context, tree, modelId, mapOf(encoder to encoderSha, decoder to decoderSha))
+        importModel(context, tree, modelId, weights)
     }
 }
 
@@ -76,7 +77,8 @@ internal data class AsrChoice(val family: AsrFamily, val processor: AsrProcessor
         val choices = listOf(legacy) + AsrFamily.entries.filter { it != AsrFamily.SENSE }.flatMap { family ->
             AsrProcessor.entries.map { AsrChoice(family, it) }
         }
-        fun from(key: String?) = if (key == null) legacy else choices.first { it.key == key }
+        fun known(key: String?) = if (key == null) legacy else choices.find { it.key == key }
+        fun from(key: String?) = known(key) ?: legacy
     }
 }
 
@@ -91,6 +93,7 @@ internal fun PhoneRecognizer.recognizeWindow(samples: FloatArray, rate: Int): Re
     if (samples.all { it == 0f }) RecognitionResult("") else recognize(samples, rate)
 
 internal fun openRecognizer(context: Context, choice: AsrChoice, cancelled: () -> Boolean = { false }): PhoneRecognizer {
+    check(choice.family.installed(context)) { context.getString(R.string.live_model_missing) }
     if (choice.family != AsrFamily.SENSE) {
         if (choice.processor != AsrProcessor.AUTO) return NativeAsr(context, choice)
         val options = choice.processor.candidates(PhoneInference.capabilities(context))

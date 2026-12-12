@@ -10,17 +10,43 @@ import java.security.MessageDigest
 
 internal object AsrModel {
     const val ID = "sensevoice-20240717-int8"
-    private val files = mapOf(
+    val files = mapOf(
         "model.int8.onnx" to "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
         "tokens.txt" to "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
     )
     fun directory(context: Context) = File(context.filesDir, ID)
-    fun import(context: Context, tree: Uri) = importModel(context, tree, ID, files)
+}
+
+// Existing sideloaded models have no receipt. Never hash multi-GB files on the UI thread.
+private const val RECEIPT = ".verified-sizes"
+private fun sizes(dir: File, names: Set<String>) =
+    names.sorted().joinToString("\n") { "$it=${File(dir, it).length()}" }
+
+internal fun modelReady(dir: File, names: Set<String>): Boolean {
+    if (!names.all { File(dir, it).let { f -> f.isFile && f.length() > 0 } }) return false
+    val receipt = File(dir, RECEIPT)
+    return !receipt.exists() || runCatching { receipt.readText() == sizes(dir, names) }.getOrDefault(false)
+}
+
+// Only publish a complete, SHA-verified stage. Restore the prior directory if publication fails.
+@Synchronized internal fun publishModel(stage: File, destination: File, names: Set<String>) {
+    check(modelReady(stage, names))
+    File(stage, RECEIPT).writeText(sizes(stage, names))
+    val backup = File(destination.parentFile, destination.name + ".previous")
+    if (backup.exists() && !destination.exists()) check(backup.renameTo(destination))
+    if (destination.exists()) {
+        check(!backup.exists() || backup.deleteRecursively())
+        check(destination.renameTo(backup))
+    }
+    if (!stage.renameTo(destination)) {
+        if (backup.exists()) check(backup.renameTo(destination))
+        error("Cannot publish model")
+    }
+    backup.deleteRecursively()
 }
 
 @Synchronized internal fun importModel(context: Context, tree: Uri, id: String, files: Map<String, String>) {
     val destination = File(context.filesDir, id)
-    if (destination.isDirectory) return
     val stage = File(context.filesDir, "$id.import")
     stage.deleteRecursively()
     check(stage.mkdir())
@@ -38,7 +64,7 @@ internal object AsrModel {
             }
         }
         check(files.keys.all { File(stage, it).isFile }) { context.getString(R.string.model_missing, files.keys.joinToString(", ")) }
-        check(stage.renameTo(destination)) { context.getString(R.string.model_save_failed) }
+        publishModel(stage, destination, files.keys)
     } finally { stage.deleteRecursively() }
 }
 internal fun ByteArray.hex() = joinToString("") { "%02x".format(it) }

@@ -35,16 +35,12 @@ internal fun writeJson(file: AtomicFile, json: JSONObject) = synchronized(transc
 
 internal class LocalTranscription(context: Context, val clip: SessionClip, choice: AsrChoice = AsrChoice.legacy) {
     private val app = context.applicationContext
-    private val modelKey = choice.key
-    private val legacyStore = AtomicFile(File(context.filesDir, "transcripts/$modelKey-15s-v1-${clip.hash}.json"))
-    private val source = clip.file.canonicalFile.toPath().let { path ->
-        val root = File(context.filesDir, "audio").canonicalFile.toPath()
-        require(path.startsWith(root)) { "找不到原音来源" }
-        root.relativize(path).toString()
-    }
-    private val store = AtomicFile(File(context.filesDir, "transcripts/stream-v1/$source.${clip.hash}.$modelKey.json"))
-    private val edits = AtomicFile(File(context.filesDir, "transcript-edits/$source.${clip.hash}.$modelKey-15s-v1.json"))
-    private val review = AtomicFile(File(context.filesDir, "transcript-review/$source.${clip.hash}.$modelKey.json"))
+    private val paths = TranscriptFiles.forClip(context.filesDir, clip)
+    private val modelKey = paths.version(choice)
+    private val legacyStore = AtomicFile(paths.legacy(modelKey))
+    private val store = AtomicFile(paths.stream(modelKey))
+    private val edits = AtomicFile(paths.edits(modelKey))
+    private val review = AtomicFile(paths.review(modelKey))
     fun reviews() = readJson(review, ::JSONObject)
     fun reviewed(start: Int, key: String) = reviews().optJSONObject(start.toString())?.optString("key") == key
 

@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="asr_title">转写模型</string>
+    <string name="asr_ready">已就绪</string>
+    <string name="asr_repair">需重新导入</string>
+    <string name="asr_not_installed">未安装</string>
+    <string name="asr_unsupported">当前版本不支持此模型，已暂停</string>
+    <string name="asr_reimport">重新导入当前模型</string>
     <string name="sync_wait_background">等待重新连接。若进度长时间停住，可返回录音库续传。</string>
     <string name="watch_day_archive">查看当日归档</string>
     <string name="watch_day_title">%1$s · 手表录音</string>

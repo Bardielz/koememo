@@ -25,9 +25,7 @@ internal object LiveAsrEngine {
     }
     fun installed(context: Context, choice: AsrChoice? = selected(context)): Boolean {
         if (choice == null) return LiveModel.installed(context)
-        val family = choice.family
-        val dir = family.directory(context)
-        return File(dir, family.encoder).isFile && File(dir, family.decoder).isFile
+        return choice.family.installed(context)
     }
     fun open(context: Context, emit: (AsrUpdate) -> Unit, choice: AsrChoice? = selected(context)): PcmTranscriptStream {
         val stream = if (choice == null) OnlineCaptionStream(LiveModel.open(context), emit)
