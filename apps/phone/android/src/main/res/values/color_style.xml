@@ -1,0 +1,44 @@
+<resources>
+    <style name="PhoneTheme.Color" parent="PhoneTheme">
+        <item name="materialButtonStyle">@style/ColorButton</item>
+        <item name="android:colorBackground">@color/cloud_canvas</item>
+        <item name="android:windowBackground">@color/cloud_canvas</item>
+        <item name="colorSurface">@color/cloud_canvas</item>
+        <item name="colorSurfaceContainerLowest">@color/cloud_card</item>
+        <item name="colorSurfaceContainerLow">@color/cloud_card</item>
+        <item name="colorSurfaceContainer">@color/cloud_panel</item>
+        <item name="colorSurfaceContainerHigh">@color/cloud_panel</item>
+        <item name="colorSurfaceContainerHighest">@color/cloud_raised</item>
+        <item name="colorPrimary">@color/cloud_action</item>
+        <item name="colorPrimaryContainer">@color/cloud_selection</item>
+        <item name="colorControlActivated">@color/cloud_action</item>
+        <item name="android:colorAccent">@color/cloud_action</item>
+        <item name="android:colorControlActivated">@color/cloud_action</item>
+        <item name="bottomSheetDialogTheme">@style/ColorSheet</item>
+    </style>
+    <style name="ColorSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/ColorSheetPanel</item>
+    </style>
+    <style name="ColorSheetPanel" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">@color/cloud_card</item>
+        <item name="shapeAppearanceOverlay">@style/ColorSheetCorners</item>
+    </style>
+    <style name="ColorSheetCorners" parent="">
+        <item name="cornerSizeTopLeft">30dp</item>
+        <item name="cornerSizeTopRight">30dp</item>
+    </style>
+    <style name="ColorButton" parent="PhoneButton">
+        <item name="shapeAppearanceOverlay">@style/ColorPill</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+    <style name="ColorPill" parent="">
+        <item name="cornerSize">50%</item>
+    </style>
+    <style name="ColorLibrary" parent="KoeLibrary">
+        <item name="android:textSize">29sp</item>
+        <item name="android:textFontWeight">650</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="SystemAccent" parent=""/>
+</resources>

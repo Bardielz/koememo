@@ -4,7 +4,7 @@ import dev.koememo.phone.sessions.infrastructure.requireRun
 import android.content.Intent
 import android.os.Bundle
 import android.widget.*
-import androidx.appcompat.app.AppCompatActivity
+import dev.koememo.phone.presentation.PhoneActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.koememo.phone.R
@@ -23,7 +23,7 @@ import dev.koememo.sync.sha256
 import java.io.File
 import java.util.concurrent.Executors
 
-abstract class SpeakerLabelsActivity : AppCompatActivity() {
+abstract class SpeakerLabelsActivity : PhoneActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var session: SessionSpeakers
     private lateinit var directory: File

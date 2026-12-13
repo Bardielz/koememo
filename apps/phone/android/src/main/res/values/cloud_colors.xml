@@ -1,0 +1,8 @@
+<resources>
+    <color name="cloud_canvas">#F1F3F6</color>
+    <color name="cloud_card">#FCFDFE</color>
+    <color name="cloud_panel">#E9EDF3</color>
+    <color name="cloud_raised">#DDE3EB</color>
+    <color name="cloud_action">#285CA1</color>
+    <color name="cloud_selection">#E0EBFA</color>
+</resources>

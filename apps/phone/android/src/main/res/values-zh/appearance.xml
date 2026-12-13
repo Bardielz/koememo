@@ -1,0 +1,16 @@
+<resources>
+    <string name="appearance_title">外观与交互</string>
+    <string name="appearance_style">界面风格</string>
+    <string name="appearance_auto">跟随系统</string>
+    <string name="appearance_tone">主题</string>
+    <string name="appearance_light">浅色</string>
+    <string name="appearance_dark">深色</string>
+    <string name="appearance_effects">交互效果</string>
+    <string name="appearance_accent">系统强调色</string>
+    <string name="appearance_blur">ColorOS 半屏面板背景模糊</string>
+    <string name="appearance_haptic">选择时触觉反馈</string>
+    <string name="appearance_reduced">减少动态效果</string>
+    <string name="appearance_apply">应用</string>
+    <string name="share_to_notes">分享摘要到笔记</string>
+    <string name="share_needs_summary">请先生成本次录音的摘要。</string>
+</resources>

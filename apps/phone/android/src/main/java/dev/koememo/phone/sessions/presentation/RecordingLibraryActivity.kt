@@ -1,5 +1,9 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.settings.presentation.showAppearance
+import dev.koememo.phone.presentation.colorStyle
+import dev.koememo.phone.presentation.selectionFeedback
+
 import dev.koememo.phone.transcription.presentation.TranscriptionLabel
 import dev.koememo.phone.transcription.infrastructure.offline.OfflineTranscriptionJob
 import dev.koememo.phone.transcription.presentation.transcriptionLabels
@@ -16,7 +20,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
-import androidx.appcompat.app.AppCompatActivity
+import dev.koememo.phone.presentation.PhoneActivity
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dev.koememo.phone.transcription.infrastructure.LiveModelDownload
@@ -70,7 +74,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-abstract class RecordingLibraryActivity : AppCompatActivity() {
+abstract class RecordingLibraryActivity : PhoneActivity() {
     private val recordingIndex = WatchRecordingIndex()
     private val runId get() = intent.getStringExtra("watchRun")
     private val refreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -212,7 +216,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
         if (dir == null) {
             toolbar.setContentInsetsRelative(toolbar.dp(20), toolbar.dp(4))
             toolbar.titleMarginStart = 0
-            toolbar.setTitleTextAppearance(this, R.style.KoeLibrary)
+            toolbar.setTitleTextAppearance(this, if (colorStyle) R.style.ColorLibrary else R.style.KoeLibrary)
         }
         layout.addView(toolbar)
         if (dir != null) {
@@ -225,6 +229,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             pausePending = toolbar.action(getString(R.string.pause_pending)) { pauseSync() }
             toolbar.action(getString(R.string.batch_pick)) { pickTranscriptionBatch(shown) }
             toolbar.action(getString(R.string.batch_queue)) { showTranscriptionQueue() }
+            toolbar.action(getString(R.string.appearance_title)) { showAppearance() }
             toolbar.action(getString(R.string.experimental)) {
                 showExperiments(this, if (AndroidInference.capabilities(this).offers(InferenceCapability.LIVE_SINGLE_CPU)) ::chooseLiveEncoder else null, ::chooseLiveModel)
             }
@@ -256,7 +261,7 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
                 insetTop = 0
                 insetBottom = 0
                 isAllCaps = false
-                setOnClickListener { phoneRecording() }
+                setOnClickListener { selectionFeedback(); phoneRecording() }
             }
             actions.addView(recordAction)
             inputAction = ImageButton(this).apply {
@@ -376,6 +381,19 @@ abstract class RecordingLibraryActivity : AppCompatActivity() {
             isFastScrollEnabled = true
             itemsCanFocus = true
             if (dir == null) { divider = null; isVerticalScrollBarEnabled = false }
+        }
+        if (dir == null && colorStyle) {
+            // Keep the toolbar height stable so scrolling never changes the list anchor.
+            var compact = false
+            list.setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(view: AbsListView, state: Int) = Unit
+                override fun onScroll(view: AbsListView, first: Int, visible: Int, count: Int) {
+                    val scrolled = first > 0 || (view.getChildAt(0)?.top ?: 0) < -view.dp(12)
+                    if (compact == scrolled) return
+                    compact = scrolled
+                    toolbar.setTitleTextAppearance(view.context, if (compact) R.style.KoeHeading else R.style.ColorLibrary)
+                }
+            })
         }
         empty = TextView(this).apply { gravity = Gravity.CENTER; text = getString(R.string.loading) }
         val emptyState = LinearLayout(this).apply {

@@ -1,0 +1,16 @@
+<resources>
+    <string name="appearance_title">Appearance and interaction</string>
+    <string name="appearance_style">Interface style</string>
+    <string name="appearance_auto">Automatic</string>
+    <string name="appearance_tone">Theme</string>
+    <string name="appearance_light">Light</string>
+    <string name="appearance_dark">Dark</string>
+    <string name="appearance_effects">Effects</string>
+    <string name="appearance_accent">System accent color</string>
+    <string name="appearance_blur">Blur behind ColorOS sheets</string>
+    <string name="appearance_haptic">Selection haptics</string>
+    <string name="appearance_reduced">Reduce motion</string>
+    <string name="appearance_apply">Apply</string>
+    <string name="share_to_notes">Share summary to notes</string>
+    <string name="share_needs_summary">Generate a summary before sharing.</string>
+</resources>

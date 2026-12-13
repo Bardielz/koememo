@@ -9,7 +9,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.AtomicFile
 import android.widget.*
-import androidx.appcompat.app.AppCompatActivity
+import dev.koememo.phone.presentation.PhoneActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.koememo.phone.R
@@ -40,7 +40,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import org.json.JSONObject
 
-abstract class TranscriptToolsActivity : AppCompatActivity() {
+abstract class TranscriptToolsActivity : PhoneActivity() {
     private lateinit var directory: File
     private lateinit var engine: AsrChoice
     private lateinit var status: TextView

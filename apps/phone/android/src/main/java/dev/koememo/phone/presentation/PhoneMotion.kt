@@ -9,7 +9,7 @@ internal const val SWITCH_MILLIS = 180L
 internal val switchCurve = PathInterpolator(0.2f, 0f, 0f, 1f)
 
 internal fun View.canAnimateSwitch() = isAttachedToWindow && isLaidOut && isShown &&
-    ValueAnimator.areAnimatorsEnabled() &&
+    !context.look.reduced && ValueAnimator.areAnimatorsEnabled() &&
     !context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
 
 /** Commit the destination first. A second gesture can immediately replace this motion. */
@@ -25,5 +25,5 @@ internal fun View.revealSwitch(offsetX: Float = 0f, offsetY: Float = 0f) {
     translationX = offsetX
     translationY = offsetY
     animate().alpha(1f).translationX(0f).translationY(0f)
-        .setDuration(SWITCH_MILLIS).setInterpolator(switchCurve).start()
+        .setDuration(if (context.colorStyle) 240L else SWITCH_MILLIS).setInterpolator(switchCurve).start()
 }
