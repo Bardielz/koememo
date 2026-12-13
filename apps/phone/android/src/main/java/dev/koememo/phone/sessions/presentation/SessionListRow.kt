@@ -1,5 +1,7 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.colorStyle
+
 import dev.koememo.phone.presentation.TaskStatusText
 import dev.koememo.phone.transcription.presentation.TranscriptionLabel
 import android.content.Context
@@ -21,6 +23,8 @@ import java.time.format.DateTimeFormatter
 
 /** The heading is part of its first row so list positions remain stable when returning from a session. */
 internal class SessionListRow(context: Context) : LinearLayout(context) {
+    private val grouped = context.colorStyle
+    private val groupBody = LinearLayout(context)
     private val day = TextView(context).apply {
         setTextAppearance(R.style.KoeSection)
         setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
@@ -85,7 +89,7 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
         target.background = RippleDrawable(ColorStateList.valueOf(ripple), null, roundedSurface(MaterialR.attr.colorSurface, 16))
         orientation = VERTICAL
         addView(day)
-        addView(LinearLayout(context).apply {
+        addView(groupBody.apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(target, LayoutParams(0, -2, 1f))
             addView(play, LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(6) })
@@ -99,7 +103,14 @@ internal class SessionListRow(context: Context) : LinearLayout(context) {
         boundKey = item.key
         taskStatus.showStatus(task?.text, task?.mark)
         taskStatus.visibility = if (task == null) GONE else VISIBLE
-        rule.visibility = if (endsDay) GONE else VISIBLE
+        if (grouped) {
+            val top = if (dayLabel != null) dp(22).toFloat() else 0f
+            val bottom = if (endsDay) dp(22).toFloat() else 0f
+            groupBody.background = roundedSurface(MaterialR.attr.colorSurfaceContainerLowest, 0).apply {
+                cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
+            }
+        }
+        rule.visibility = if (endsDay || grouped) GONE else VISIBLE
         day.text = dayLabel
         day.visibility = if (dayLabel == null) View.GONE else View.VISIBLE
         val clock = item.recordedAt?.let { start ->

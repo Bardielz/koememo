@@ -200,8 +200,8 @@ python3 tools/sync/test-device-recovery.py --phone "$PHONE_SERIAL"
 在仓库根目录执行以下命令导出 debug 包的日志。若发生轮换，还可按相同方式导出上一份，一起交给脚本。
 
 ```sh
-adb -s "$PHONE_SERIAL" exec-out run-as dev.watchmemory cat files/diagnostics/sync.jsonl > phone-sync.jsonl
-adb -s "$WATCH_SERIAL" exec-out run-as dev.watchmemory cat files/diagnostics/sync.jsonl > watch-sync.jsonl
+adb -s "$PHONE_SERIAL" exec-out run-as dev.koememo cat files/diagnostics/sync.jsonl > phone-sync.jsonl
+adb -s "$WATCH_SERIAL" exec-out run-as dev.koememo cat files/diagnostics/sync.jsonl > watch-sync.jsonl
 python3 tools/sync/performance.py phone-sync.jsonl watch-sync.jsonl
 ```
 
@@ -215,11 +215,11 @@ python3 tools/sync/performance.py phone-sync.jsonl watch-sync.jsonl
 在录制或同步测试前后分别保存以下输出，按设备和当前用户的 UID 匹配 `Estimated power use (mAh)` 里的应用行。保留统计起始时间，只有同设备、同 UID、同一系统统计窗口的两份快照才适合做差。包名过滤仍可能包含其他 UID 的整机汇总。该命令为只读，使用它不需要重置全机统计。
 
 ```sh
-adb -s "$SERIAL" shell cmd package list packages -U --user 0 dev.watchmemory
-adb -s "$SERIAL" shell dumpsys batterystats dev.watchmemory
+adb -s "$SERIAL" shell cmd package list packages -U --user 0 dev.koememo
+adb -s "$SERIAL" shell dumpsys batterystats dev.koememo
 ```
 
-系统给 UID 的 CPU、audio 等分类为归因估算，可能包含录音和同步并行的消耗。框架代为执行的工作也可能计入其他 UID。用应用的阶段耗时、CPU 时间、字节和系统统计交叉分析。调试内存可用 `adb -s "$SERIAL" shell dumpsys meminfo dev.watchmemory` 获取进程 PSS。系统统计字段和硬件电量监测能力依设备而异。
+系统给 UID 的 CPU、audio 等分类为归因估算，可能包含录音和同步并行的消耗。框架代为执行的工作也可能计入其他 UID。用应用的阶段耗时、CPU 时间、字节和系统统计交叉分析。调试内存可用 `adb -s "$SERIAL" shell dumpsys meminfo dev.koememo` 获取进程 PSS。系统统计字段和硬件电量监测能力依设备而异。
 
 重连时手机先处理带断点的分段，再接收缺失文件，最后核对本地完整文件。支持回执目录的手表会报告当前手机已确认的哈希。手机重新校验本地 SHA-256 后可以复用对应回执；文件缺失或校验失败时仍会接收。旧设备继续使用原通道逐段确认。界面中的序号表示本次处理顺序。
 

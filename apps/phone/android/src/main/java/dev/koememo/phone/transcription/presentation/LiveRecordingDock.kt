@@ -1,5 +1,9 @@
 package dev.koememo.phone.transcription.presentation
 
+import dev.koememo.phone.presentation.colorStyle
+import dev.koememo.phone.presentation.look
+import dev.koememo.phone.presentation.styleSheet
+
 import dev.koememo.phone.transcription.domain.CaptionStatus
 import dev.koememo.phone.presentation.TaskMark
 import dev.koememo.phone.presentation.TaskStatusText
@@ -72,13 +76,13 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
-        radius = dp(30).toFloat()
+        radius = dp(if (context.colorStyle) 32 else 30).toFloat()
         cardElevation = dp(2).toFloat()
         outlineAmbientShadowColor = context.getColor(R.color.koe_shadow)
         outlineSpotShadowColor = outlineAmbientShadowColor
-        strokeWidth = dp(1)
+        strokeWidth = if (context.colorStyle) 0 else dp(1)
         strokeColor = ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant), 120)
-        setCardBackgroundColor(ColorUtils.setAlphaComponent(MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh), 238))
+        setCardBackgroundColor(ColorUtils.setAlphaComponent(MaterialColors.getColor(this, if (context.colorStyle) MaterialR.attr.colorSurfaceContainerLowest else MaterialR.attr.colorSurfaceContainerHigh), 238))
         controls.addView(grip, LinearLayout.LayoutParams(dp(32), dp(4)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             bottomMargin = dp(4)
@@ -157,7 +161,8 @@ internal class LiveRecordingDock(context: Context) : MaterialCardView(context) {
     fun expand() {
         if (expanded || expandButton.visibility != VISIBLE || !isAttachedToWindow) return
         val dialog = BottomSheetDialog(context)
-        val animate = ValueAnimator.areAnimatorsEnabled()
+        dialog.styleSheet(context)
+        val animate = !context.look.reduced && ValueAnimator.areAnimatorsEnabled()
         if (!animate) dialog.window?.setWindowAnimations(R.style.LiveSheetNoMotion)
         val restoreFocus = expandButton.isFocused
         sheet = dialog
@@ -276,7 +281,7 @@ internal class LiveCaptionViewport(context: Context) : NestedScrollView(context)
         if (slideOnLayout) {
             slideOnLayout = false
             val distance = scrollY - oldScroll
-            if (pin && distance in 1..(words.lineHeight + 1) && ValueAnimator.areAnimatorsEnabled() &&
+            if (pin && distance in 1..(words.lineHeight + 1) && !context.look.reduced && ValueAnimator.areAnimatorsEnabled() &&
                 !context.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled) {
                 words.translationY = minOf(distance, words.lineHeight).toFloat()
                 words.animate().translationY(0f).setDuration(180).start()

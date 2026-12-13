@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.os.Build
+import dev.koememo.phone.platform.PhonePlatform
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -35,8 +36,7 @@ internal class RecordingLiveNotification(private val context: Context, private v
                                          private val captionInTitle: Boolean = usesColorOsCard()) {
     companion object {
         // ColorOS displays the promoted card title alongside the system timer, omitting both body fields.
-        private fun usesColorOsCard() = Build.VERSION.SDK_INT >= 36 &&
-            listOf("OnePlus", "OPPO", "realme").any { it.equals(Build.BRAND, ignoreCase = true) }
+        private fun usesColorOsCard() = PhonePlatform.current.titleCaptions
 
         const val ID = 3
         const val CHANNEL = "phone_microphone"

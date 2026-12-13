@@ -11,8 +11,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--phone", required=True)
     parser.add_argument("--adb", default="adb")
+    parser.add_argument("--package", choices=["dev.koememo", "dev.watchmemory"], default="dev.koememo")
     args = parser.parse_args()
-    pkg = "dev.watchmemory"
+    pkg = args.package
 
     def shell(*command):
         return subprocess.check_output(
@@ -57,7 +58,7 @@ def main():
 
     def restarted():
         services = shell("dumpsys", "activity", "services", pkg)
-        match = re.search(r'app=ProcessRecord\{\S+ (\d+):dev\.watchmemory/', services)
+        match = re.search(r'app=ProcessRecord\{\S+ (\d+):' + re.escape(pkg) + r'/', services)
         return match and match[1] != old_pid and "isForeground=true" in services
 
     until(restarted, 120)

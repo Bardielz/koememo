@@ -1,5 +1,7 @@
 package dev.koememo.phone.sessions.presentation
 
+import dev.koememo.phone.presentation.styleSheet
+
 import dev.koememo.phone.presentation.revealSwitch
 import android.text.TextUtils
 import android.view.Gravity
@@ -93,7 +95,7 @@ internal class RecordingTranscriptPanel(
         if (expanded || screen.isFinishing || screen.isDestroyed) return
         val host = header.parent as LinearLayout
         val detailScroll = scrollY
-        val dialog = BottomSheetDialog(screen)
+        val dialog = BottomSheetDialog(screen).apply { styleSheet(screen) }
         val restoreFocus = preview.hasFocus()
         sheet = dialog
         host.removeView(header)

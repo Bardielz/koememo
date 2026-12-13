@@ -30,7 +30,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.widget.*
-import androidx.appcompat.app.AppCompatActivity
+import dev.koememo.phone.presentation.PhoneActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.koememo.phone.R
@@ -115,7 +115,7 @@ import java.util.Date
 import java.util.concurrent.Executors
 import org.json.JSONObject
 
-abstract class TranscriptActivity : AppCompatActivity() {
+abstract class TranscriptActivity : PhoneActivity() {
     private lateinit var sessionSpeakers: SessionSpeakers
     private lateinit var speakerStatus: TextView
     private lateinit var reviewStatus: TextView
@@ -261,6 +261,20 @@ abstract class TranscriptActivity : AppCompatActivity() {
             originalCaptions.isVisible = false
             if (target.isDirectory && watchRun == null) {
                 actionItemsMenu = action(getString(R.string.action_items)) { showActionItems() }.apply { isEnabled = false }
+            }
+            if (target.isDirectory) action(getString(R.string.share_to_notes)) {
+                val screen = this@TranscriptActivity
+                val names = RecordingNames(screen)
+                val summary = names.overview(target, watchRun)?.value
+                if (summary == null) {
+                    android.widget.Toast.makeText(screen, R.string.share_needs_summary, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val label = names.manualName(target, watchRun) ?: summary.title
+                    val content = listOf(label, summary.summary, summary.keywords.joinToString(" · ")).joinToString("\n\n")
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, label).putExtra(Intent.EXTRA_TEXT, content)
+                    startActivity(Intent.createChooser(send, getString(R.string.share_to_notes)))
+                }
             }
             modelAction = action(getString(R.string.transcript_model)) { selectModel() }
             action(getString(R.string.reader_bookmarks)) { transcriptPanel?.open(); showBookmarks() }
@@ -1479,7 +1493,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
         }
         if (!jump && view != null && view.top + localY in 0..(list.height - (label?.lineHeight ?: 0))) return
         val top = list.height / 4 - localY
-        if (jump || exploring || !ValueAnimator.areAnimatorsEnabled() ||
+        if (jump || exploring || appearance.reduced || !ValueAnimator.areAnimatorsEnabled() ||
             position !in firstManuscriptPosition - 1..(list.lastVisiblePosition - list.headerViewsCount) + 1)
             list.setSelectionFromTop(position + list.headerViewsCount, top)
         else list.smoothScrollToPositionFromTop(position + list.headerViewsCount, top, 180)
@@ -1584,7 +1598,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             val last = paragraph.last()
             if (last.line === animate && visible && ((shown.getOrNull(position + 1) as? ManuscriptRow.Paragraph)?.parts?.firstOrNull()?.line !== last.line)) {
                 animate = null
-                if (cue?.row != position && ValueAnimator.areAnimatorsEnabled() && !getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
+                if (cue?.row != position && !appearance.reduced && ValueAnimator.areAnimatorsEnabled() && !getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
                     row.alpha = 0.82f
                     row.animate().alpha(1f).setDuration(160).start()
                 }
