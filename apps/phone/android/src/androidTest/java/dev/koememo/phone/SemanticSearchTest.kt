@@ -44,6 +44,10 @@ class SemanticSearchTest {
                 db.build(scope, "asr", model, edited, { encoded++; assertEquals("title: none | text: corrected", it); vector(2) }, {})
                 assertEquals(1, encoded)
                 assertEquals(listOf(2000, 0), query(edited))
+                val shifted = listOf(line(4000, "river"), line(6000, "corrected"))
+                db.build(scope, "asr", model, shifted, { error("only audio offsets changed") }, {})
+                assertEquals(listOf(6000, 4000), query(shifted))
+                assertTrue(query(edited).isEmpty())
             } finally { db.writableDatabase.delete("document", "session=?", arrayOf(scope)) }
         }
     }
