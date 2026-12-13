@@ -39,6 +39,7 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
             InferenceMetrics(context, "gemma-e2b-review-" + if (contextual) "context" else "single", id.toString()) else null
         if (!InferenceCoordinator.tryAcquire(Workload.REVIEW)) return Result.retry()
         metrics?.record("start")
+        var deferred = false
         return try {
             val speakers = SpeakerStore(context, directory, SessionSpeakers(context, directory, run).method(), run)
             val analysis = speakers.analysis()
@@ -73,7 +74,10 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
             val worker = TextEngine(context, TranscriptModel.BASE, Workload.REVIEW) { isStopped }.also { active = it }
             for ((i, line) in lines.withIndex()) {
                 if (isStopped) return Result.failure()
-                if (InferenceCoordinator.liveWaiting || SystemClock.elapsedRealtime() >= deadline) return Result.retry()
+                if (InferenceCoordinator.liveWaiting || SystemClock.elapsedRealtime() >= deadline) {
+                    deferred = true
+                    return Result.retry()
+                }
                 if (line.edit != null) continue
                 val prompts = reviewPrompts(line.original,
                     lines.subList(maxOf(0, i - 3), i).map { it.confirmedText },
@@ -107,22 +111,33 @@ class TranscriptReviewWorker(context: Context, params: WorkerParameters) : Worke
                 }
                 setProgressAsync(workDataOf("done" to i + 1, "total" to lines.size)).get()
             }
-            if (auto && !isStopped) RecordingOverviewWorker.enqueue(context, target, choice, run, afterEdit = true)
             Result.success()
         } catch (e: Exception) {
             Result.failure(workDataOf("error" to (e.localizedMessage ?: e.javaClass.simpleName).take(256)))
-        } finally { active?.close(); active = null; InferenceCoordinator.release(Workload.REVIEW); metrics?.record("end") }
+        } finally {
+            active?.close()
+            active = null
+            InferenceCoordinator.release(Workload.REVIEW)
+            metrics?.record("end")
+            // Also summarize the available text on terminal review failure. Keep the previous
+            // digest so a review without accepted changes can skip the entire model call.
+            if (auto && !isStopped && !deferred) RecordingOverviewWorker.enqueue(context, target, choice, run)
+        }
     }
     companion object {
         internal fun name(target: File, choice: AsrChoice, run: String? = null) = "text-review/" + stableDigest(scopedKey(target.path, run) + "/" + choice.family.modelId)
         internal fun afterTranscription(context: Context, target: File, choice: AsrChoice, run: String? = null) {
-            RecordingOverviewWorker.enqueue(context, target, choice, run)
-            if (!PhoneExperiments.enabled(context) || !enabled(context)) return
+            if (!PhoneExperiments.enabled(context) || !enabled(context)) {
+                RecordingOverviewWorker.enqueue(context, target, choice, run)
+                return
+            }
             val session = if (target.isDirectory) target else target.parentFile ?: return
             val hasTerms = context.getSharedPreferences("confirmed-transcript-terms", Context.MODE_PRIVATE)
                 .getStringSet(scopedKey(session.canonicalPath, run), emptySet()).orEmpty().isNotEmpty()
             if (hasTerms || TranscriptModel.BASE.installed(context))
-                start(context, target, choice, contextual = true, automatic = true, run = run)
+                start(context, target, choice, contextual = true, automatic = true,
+                    policy = ExistingWorkPolicy.APPEND_OR_REPLACE, run = run)
+            else RecordingOverviewWorker.enqueue(context, target, choice, run)
         }
         internal fun enabled(context: Context) = PhoneExperiments.prefs(context).getBoolean("auto_review", true)
         internal fun start(context: Context, target: File, choice: AsrChoice, contextual: Boolean, automatic: Boolean = false,

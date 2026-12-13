@@ -62,6 +62,7 @@ abstract class OfflineTranscriptionJob : JobService() {
             }
         }
         var invalidated = false
+        var parallelSpeakers = false
         var message = try {
             if (cancelled.get()) throw CancellationException()
             val target = File(scope)
@@ -80,6 +81,15 @@ abstract class OfflineTranscriptionJob : JobService() {
             ledger.sealed = run == null || run.endMs != null || run.interrupted || session.runs.singleOrNull()?.captureUs != null
             if (clips.isEmpty()) throw MissingAudio()
             ledger.save(TaskState.QUEUED, null)
+            // Speakers need verified audio, not text. Both jobs still acquire the shared inference budget.
+            parallelSpeakers = target.isDirectory && ledger.sealed && clips.none { it.hashMismatch } &&
+                clips.mapTo(hashSetOf()) { it.file.name }.containsAll(ledger.expected) && runCatching {
+                    val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory, watchRun)
+                    if (speakers.automatic && speakers.method().directory(this).isDirectory) {
+                        speakers.start(sharePcm = true)
+                        true
+                    } else false
+                }.getOrDefault(false)
             val failures = mutableListOf<String>()
             var remembered = false
             fun rememberVersion() {
@@ -109,7 +119,7 @@ abstract class OfflineTranscriptionJob : JobService() {
                             val context = if (prior != null && contiguousFiles(prior, clip) && data.getJSONArray("windows").length() == 0) {
                                 inherited ?: restoreContext(prior, choice, PhoneExperiments.distantSpeech(this), cancelled)
                             } else null
-                            previousContext = transcript.run(data, engine, cancelled::get, context) {
+                            previousContext = transcript.run(data, engine, cancelled::get, context, share = parallelSpeakers) {
                                 if (!invalidated) {
                                     dev.koememo.phone.sessions.infrastructure.RecordingNames(this).invalidate(directory, watchRun)
                                     invalidated = true
@@ -156,7 +166,7 @@ abstract class OfflineTranscriptionJob : JobService() {
                     val target = File(scope)
                     val directory = if (target.isDirectory) target else requireNotNull(target.parentFile)
                     val speakers = dev.koememo.phone.speakers.infrastructure.SessionSpeakers(this, directory, watchRun)
-                    if (target.isDirectory && speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
+                    if (!parallelSpeakers && target.isDirectory && speakers.automatic && speakers.method().directory(this).isDirectory) speakers.start()
                     dev.koememo.phone.transcription.infrastructure.lab.TranscriptReviewWorker.afterTranscription(this, target, choice, watchRun)
                 }
             } catch (e: Exception) {

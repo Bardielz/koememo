@@ -88,7 +88,7 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
     }
 
     fun run(data: JSONObject, recognizer: PhoneRecognizer, cancelled: () -> Boolean,
-            prefix: AcousticContext? = null, saved: () -> Unit): AcousticContext? {
+            prefix: AcousticContext? = null, share: Boolean = false, saved: () -> Unit): AcousticContext? {
         val rows = data.getJSONArray("windows")
         if (rows.length() > 0 && !data.has("stream_version")) {
             runLegacy(data, recognizer, cancelled, saved)
@@ -96,7 +96,7 @@ internal class LocalTranscription(context: Context, val clip: SessionClip, choic
         }
         val enhanced = data.optBoolean(PhoneExperiments.DISTANT_SPEECH, PhoneExperiments.distantSpeech(app))
         data.put(PhoneExperiments.DISTANT_SPEECH, enhanced).put("stream_version", 1)
-        val carry = transcribeFile(clip, data, enhanced, recognizer, cancelled, prefix) { update ->
+        val carry = transcribeFile(clip, data, enhanced, recognizer, cancelled, prefix, share) { update ->
             val result = RecognitionResult(update.text, update.words.map { TimedText(it.text, it.startMs, it.endMs) })
             rows.put(result.window(update.startSample / 16, update.endSample / 16)
                 .put("start_frame", update.startSample).put("end_frame", update.endSample)

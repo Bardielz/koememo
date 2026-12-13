@@ -36,7 +36,7 @@ private class Tail {
 }
 
 private fun readConditioned(clip: SessionClip, enhanced: Boolean, cancelled: () -> Boolean,
-                            gap: () -> Unit, resumeFrame: Long = 0, started: (Long) -> Unit = {},
+                            gap: () -> Unit, resumeFrame: Long = 0, started: (Long) -> Unit = {}, share: Boolean = false,
                             consume: (FloatArray) -> Unit) {
     val span = clip.span
     val breaks = if (span == null) emptyList() else clip.run?.discontinuitiesUs().orEmpty()
@@ -46,7 +46,7 @@ private fun readConditioned(clip: SessionClip, enhanced: Boolean, cancelled: () 
     fun enhancer() = if (enhanced) DistantSpeechEnhancer(UtteranceStream.RATE) else null
     var processor = enhancer()
     readRecordingPcm(clip, finished = { if (cancelled()) throw CancellationException() else false },
-        resumeFrame16k = if (enhanced) 0 else resumeFrame, onStartFrame = { start ->
+        share = share, resumeFrame16k = if (enhanced) 0 else resumeFrame, onStartFrame = { start ->
             frame = start
             boundary = breaks.indexOfFirst { it >= start }.let { if (it < 0) breaks.size else it }
             started(start)
@@ -82,7 +82,7 @@ internal fun savedContext(clip: SessionClip, data: JSONObject, enhanced: Boolean
 }
 
 internal fun transcribeFile(clip: SessionClip, data: JSONObject, enhanced: Boolean, recognizer: PhoneRecognizer,
-                            cancelled: () -> Boolean, prefix: AcousticContext?, save: (AsrUpdate) -> Unit): AcousticContext? {
+                            cancelled: () -> Boolean, prefix: AcousticContext?, share: Boolean = false, save: (AsrUpdate) -> Unit): AcousticContext? {
     val rows = data.getJSONArray("windows")
     val last = rows.optJSONObject(rows.length() - 1)
     val resume = last?.getLong("end_frame") ?: 0L
@@ -112,7 +112,7 @@ internal fun transcribeFile(clip: SessionClip, data: JSONObject, enhanced: Boole
             tail.clear()
             lastGap = frame
         }, resumeFrame = if ((last?.optInt("carry_frames") ?: 0) == 0) (resume - 1).coerceAtLeast(0) else 0,
-            started = { frame = it }) { pcm ->
+            share = share, started = { frame = it }) { pcm ->
             val skip = (resume - frame).coerceIn(0, pcm.size.toLong()).toInt()
             if (skip > 0) {
                 tail.append(if (skip == pcm.size) pcm else pcm.copyOf(skip))
