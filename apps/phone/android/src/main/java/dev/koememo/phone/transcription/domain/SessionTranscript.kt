@@ -94,10 +94,48 @@ internal fun manuscriptRows(run: RunTimeline?, lines: List<TranscriptLine>, capt
         val coverage = if (caption.line.kind == "sentence" || caption.repair != null) speech else processedAudio
         caption.edited != null || extent == null || !coverage.contains(extent)
     }
+    // Project a hand edit onto a longer recognition window only when both the audio
+    // boundary and the wording agree. Keep the stored ASR and caption records intact.
+    val projected = mutableSetOf<SavedCaption>()
+    val edits = retained.filter { it.edited != null && it.line.kind == "sentence" && it.range != null }
+    val resolved = if (edits.isEmpty()) lines else {
+        val starts = edits.groupBy { it.range!!.from }
+        val ends = edits.groupBy { it.range!!.until }
+        lines.map { line ->
+            val span = range(line)
+            if (span == null || line.edit != null || line.changes.any { it.accepted && !it.automatic }) return@map line
+            val left = starts[span.from]?.singleOrNull()?.takeIf { it.range!!.until < span.until }
+            val right = ends[span.until]?.singleOrNull()?.takeIf { it.range!!.from > span.from }
+            if (left == null && right == null) return@map line
+            if (left != null && right != null && left.range!!.until > right.range!!.from) return@map line
+            val text = line.text
+            fun anchor(caption: SavedCaption?, prefix: Boolean): String? {
+                if (caption == null || caption in projected) return null
+                return listOfNotNull(caption.edited, caption.line.text).distinct().sortedByDescending { it.length }
+                    .firstOrNull { word ->
+                        word.isNotBlank() && word.length < text.length &&
+                            (if (prefix) text.startsWith(word) else text.endsWith(word)) &&
+                            text.indexOf(word) == text.lastIndexOf(word)
+                    }
+            }
+            val prefix = anchor(left, true)
+            val suffix = anchor(right, false)
+            if (prefix == null && suffix == null) return@map line
+            val from = prefix?.length ?: 0
+            val until = text.length - (suffix?.length ?: 0)
+            if (from > until) return@map line
+            val merged = buildString {
+                if (prefix != null) { projected.add(requireNotNull(left)); append(left.edited) }
+                append(text, from, until)
+                if (suffix != null) { projected.add(requireNotNull(right)); append(right.edited) }
+            }
+            line.copy(edit = merged)
+        }
+    }
     // Keep a partly refined utterance readable until its replacement covers the whole sentence.
     val retainedSpeech = Coverage(retained.filter { it.line.kind == "sentence" || it.edited != null || it.repair != null }
         .mapNotNull { it.range })
-    val pending = retained.sortedBy { it.range?.from ?: Long.MAX_VALUE }
+    val pending = retained.filterNot { it in projected }.sortedBy { it.range?.from ?: Long.MAX_VALUE }
     val result = mutableListOf<ManuscriptRow>()
     val group = mutableListOf<TranscriptLine>()
     fun flush() {
@@ -105,7 +143,7 @@ internal fun manuscriptRows(run: RunTimeline?, lines: List<TranscriptLine>, capt
         group.clear()
     }
     var i = 0
-    for (line in lines) {
+    for (line in resolved) {
         val extent = range(line)
         if (extent != null && line.edit == null && line.changes.none { it.accepted && !it.automatic } &&
             retainedSpeech.contains(extent)) continue

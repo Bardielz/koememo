@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import dev.koememo.phone.TranscriptionJob
+import dev.koememo.phone.sessions.infrastructure.WatchRecordingIndex
 import dev.koememo.phone.transcription.application.AsrLanes
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,6 +32,9 @@ internal data class TranscriptionTask(val job: Int, val token: String, val path:
     fun wake(event: TaskState) = if (state == event && (state == TaskState.WAIT_AUDIO || state == TaskState.WAIT_MODEL))
         copy(state = TaskState.QUEUED, retries = 0) else this
     val statusScope get() = transcriptionScope(path, watchRun)
+    fun resumeLateAudio(tokens: Set<String>) =
+        if (watchRun != null && state == TaskState.COMPLETE && token in tokens) copy(state = TaskState.QUEUED, retries = 0)
+        else this
     fun covers(target: String, run: String? = null) = watchRun == run && (path == target || (run == null && File(target).parent == path))
     fun overlaps(other: TranscriptionTask) = path == other.path || File(other.path).parent == path || File(path).parent == other.path
 }
@@ -196,6 +200,30 @@ internal object TranscriptionQueue {
         save(c, rows.map { if (it.token == token) it.copy(state = state, priority = false, retries = retries) else it })
         reconcile(c)
         OfflineTranscriptionJob.notifyChange(null)
+    }
+
+    /** Called off the main thread after the verified timeline has been atomically replaced. */
+    fun timelinePublished(context: Context, directory: File) {
+        val c = context.applicationContext
+        published(c, directory)
+        val runs by lazy { WatchRecordingIndex().runs(directory).associateBy { it.id } }
+        val tokens = entries(c).mapNotNullTo(hashSetOf()) { task ->
+            if (task.path != directory.path || task.state != TaskState.COMPLETE || task.watchRun == null)
+                return@mapNotNullTo null
+            val run = runs[task.watchRun] ?: return@mapNotNullTo null
+            val model = AsrChoice.known(task.engine)?.family?.modelId ?: return@mapNotNullTo null
+            val ledger = TaskLedger(c.filesDir, task.statusScope, model, task.token)
+            task.token.takeIf { ledger.hasLateAudio(run.files) }
+        }
+        if (tokens.isNotEmpty()) main.post {
+            val rows = entries(c)
+            val next = rows.map { it.resumeLateAudio(tokens) }
+            if (next != rows) {
+                save(c, next)
+                reconcile(c)
+                OfflineTranscriptionJob.notifyChange(null)
+            }
+        }
     }
 
     // Input publication, never a timer, wakes a missing-input request. Pause and failure remain sticky.

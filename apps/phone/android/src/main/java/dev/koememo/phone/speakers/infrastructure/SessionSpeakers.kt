@@ -35,9 +35,9 @@ internal class SessionSpeakers(val context: Context, val directory: File, val ru
         chosen
     }
     fun select(method: SpeakerMethod) { prefs.edit().putString(key, method.name).apply() }
-    fun start() {
+    fun start(sharePcm: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<SessionSpeakerWorker>()
-            .setInputData(workDataOf("directory" to directory.canonicalPath, "method" to method().name, "run" to run)).build()
+            .setInputData(workDataOf("directory" to directory.canonicalPath, "method" to method().name, "run" to run, "share" to sharePcm)).build()
         WorkManager.getInstance(context).enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request)
     }
     fun stop() { WorkManager.getInstance(context).cancelUniqueWork(workName) }
@@ -78,7 +78,7 @@ class SessionSpeakerWorker(context: Context, parameters: WorkerParameters) : Wor
                     }
                     progress(resume)
                     try {
-                        readSpeakerAudio(clip, { isStopped }) { pcm, offset ->
+                        readSpeakerAudio(clip, { isStopped }, inputData.getBoolean("share", false)) { pcm, offset ->
                             if (offset >= resume) {
                                 turns += engine.window(pcm, offset, profiles) { isStopped }
                                 if (isStopped) throw CancellationException()

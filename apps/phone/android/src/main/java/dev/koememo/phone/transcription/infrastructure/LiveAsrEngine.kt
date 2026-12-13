@@ -27,6 +27,7 @@ internal object LiveAsrEngine {
         return choice.family.installed(context)
     }
     fun open(context: Context, emit: (AsrUpdate) -> Unit, choice: AsrChoice? = selected(context)): PcmTranscriptStream {
+        LargeModels.pool.clear()
         val stream = if (choice == null) OnlineCaptionStream(LiveModel.open(context), emit)
         else {
             val worker = choice.openWorker(context, Workload.LIVE, InferenceMetrics.enabled(context, choice.key))

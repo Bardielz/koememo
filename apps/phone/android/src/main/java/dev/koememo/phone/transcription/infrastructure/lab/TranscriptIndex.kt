@@ -28,6 +28,7 @@ internal class TranscriptIndex(context: Context) : SQLiteOpenHelper(context, "tr
         try {
             db.execSQL("CREATE TEMP TABLE IF NOT EXISTS seen(file TEXT, start_ms INTEGER, PRIMARY KEY(file,start_ms))")
             db.execSQL("DELETE FROM seen")
+            db.execSQL("CREATE INDEX IF NOT EXISTS document_text ON document(session,engine,model,text_sha)")
             lines.forEachIndexed { index, line ->
                 if (!line.clip.hashMismatch && line.text.isNotBlank()) {
                     val source = sourceKey(line)
@@ -36,8 +37,13 @@ internal class TranscriptIndex(context: Context) : SQLiteOpenHelper(context, "tr
                     val fresh = db.rawQuery("""SELECT 1 FROM document WHERE session=? AND engine=? AND model=? AND file=?
                         AND start_ms=? AND sha=? AND end_ms=? AND text_sha=?""", key + arrayOf(line.clip.hash, line.end.toString(), digest)).use { it.moveToFirst() }
                     if (!fresh) {
-                        val vector = encode("title: none | text: " + line.text)
-                        embeddingVector(vector)
+                        // Embedding input has no timestamps. Reuse the vector, never the old playback anchor.
+                        val cached = db.rawQuery("""SELECT vector FROM document WHERE session=? AND engine=?
+                            AND model=? AND text_sha=? LIMIT 1""", scope + digest).use { rows ->
+                            if (rows.moveToFirst()) rows.getBlob(0) else null
+                        }
+                        val vector = cached?.takeIf { runCatching { embeddingVector(it) }.isSuccess }
+                            ?: encode("title: none | text: " + line.text).also { embeddingVector(it) }
                         db.insertOrThrowReplacing(ContentValues().apply {
                             put("session", session); put("engine", engine); put("model", modelSpace)
                             put("file", source); put("sha", line.clip.hash)

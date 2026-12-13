@@ -1404,7 +1404,6 @@ abstract class TranscriptActivity : AppCompatActivity() {
                     io.execute {
                         val result = runCatching {
                             LocalTranscription(this, line.clip, selected).decide(line.start, line.original, pair, !pair.accepted)
-                            RecordingOverviewWorker.enqueue(this, line.clip.file, selected, run = watchRun, afterEdit = true)
                             if (!pair.accepted && pair.after.length >= 2) {
                                 val prefs = getSharedPreferences("confirmed-transcript-terms", MODE_PRIVATE)
                                 val key = scopedKey(sessionSpeakers.directory.path, watchRun)
@@ -1412,6 +1411,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
                                     prefs.edit().putStringSet(key, prefs.getStringSet(key, emptySet()).orEmpty() + pair.after).apply()
                                 }
                             }
+                            TranscriptReviewWorker.afterEdit(this, target, selected, watchRun)
                         }
                         ui { result.onSuccess { load(line.clip.file) }.onFailure { status.showStatus(it.localizedMessage, TaskMark.INTERRUPTED) } }
                     }
@@ -1426,7 +1426,7 @@ abstract class TranscriptActivity : AppCompatActivity() {
             io.execute {
                 val outcome = runCatching {
                     LocalTranscription(this, line.clip, selectedModel).correct(line.start, replacement, line.original, line.end)
-                    RecordingOverviewWorker.enqueue(this, line.clip.file, selectedModel, run = watchRun, afterEdit = true)
+                    TranscriptReviewWorker.afterEdit(this, target, selectedModel, watchRun)
                 }
                 ui { outcome.onSuccess { load(line.clip.file) }.onFailure { status.showStatus("保存校订失败 · ${it.localizedMessage}", TaskMark.INTERRUPTED) } }
             }

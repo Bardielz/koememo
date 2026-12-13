@@ -28,7 +28,7 @@ import dev.koememo.phone.playback.domain.SessionPlayback
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptHit
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptIndex
 import dev.koememo.phone.transcription.infrastructure.lab.TranscriptModel
-import dev.koememo.phone.transcription.infrastructure.lab.TranscriptWorker
+import dev.koememo.phone.transcription.infrastructure.lab.TextEngine
 import dev.koememo.phone.transcription.infrastructure.lab.meetingNotes
 import dev.koememo.phone.transcription.infrastructure.lab.meetingPrompt
 import dev.koememo.phone.transcription.infrastructure.lab.stableDigest
@@ -50,7 +50,7 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     private lateinit var results: LinearLayout
     private lateinit var player: RecordingPlayer
     private val io = Executors.newSingleThreadExecutor()
-    @Volatile private var worker: TranscriptWorker? = null
+    @Volatile private var worker: TextEngine? = null
     @Volatile private var closed = false
     private val watchRun get() = intent.getStringExtra("watchRun")
     private lateinit var session: String
@@ -249,11 +249,11 @@ abstract class TranscriptToolsActivity : AppCompatActivity() {
     }
     private fun withWorker(model: TranscriptModel, call: (TranscriptBackend, (String) -> ByteArray) -> Unit): TranscriptBackend {
         fun execute(backend: TranscriptBackend): TranscriptBackend {
-            var instance: TranscriptWorker? = null
+            var instance: TextEngine? = null
             try {
                 check(!closed)
                 call(backend) { prompt ->
-                    val current = instance ?: TranscriptWorker(this, model, backend, cancelled = { closed }).also {
+                    val current = instance ?: TextEngine(this, model, if (model.embedding) Workload.EMBED else Workload.SUMMARY, backend) { closed }.also {
                         instance = it
                         worker = it
                     }

@@ -37,6 +37,15 @@ class TranscriptionQueueTest {
         assertEquals(2, transcriptionPlan(listOf(pending.wake(TaskState.WAIT_AUDIO), model.wake(TaskState.WAIT_MODEL)), 2).size)
     }
 
+    @Test fun lateAudioOnlyReopensTheCompletedRunWhichOwnedTheMissingFile() {
+        val original = task("/audio/watch").copy(watchRun = "one", state = TaskState.COMPLETE)
+        val tokens = setOf(original.token)
+        assertTrue(original.resumeLateAudio(tokens).pending)
+        assertEquals(original, original.resumeLateAudio(setOf("replacement")))
+        for (other in listOf(original.copy(watchRun = null), original.copy(state = TaskState.PAUSED),
+            original.copy(state = TaskState.FAILED))) assertEquals(other, other.resumeLateAudio(tokens))
+    }
+
     @Test fun prioritiesAndParentScopesShareTwoSlots() {
         val a = task("/audio/a")
         val b = task("/audio/b")

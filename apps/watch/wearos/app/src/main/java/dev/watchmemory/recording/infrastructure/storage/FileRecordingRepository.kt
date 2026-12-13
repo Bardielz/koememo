@@ -14,6 +14,7 @@ import java.util.UUID
 
 class FileRecordingRepository(context: Context) : RecordingRepository {
     private val prefs = context.getSharedPreferences("recording", Context.MODE_PRIVATE)
+    val journals = dev.koememo.sync.SegmentJournal(File(context.cacheDir, "journal-index"))
     private val root = File(context.filesDir, "recordings")
     override fun load() = SavedRecording(prefs.getString("session", null), prefs.getBoolean("recording", false), prefs.getString("status", "准备记录") ?: "准备记录")
     override fun save(value: SavedRecording) {
@@ -27,8 +28,11 @@ class FileRecordingRepository(context: Context) : RecordingRepository {
     @Synchronized override fun append(id: SessionId, event: String, fields: Map<String, Any>) {
         val data = JSONObject().put("event", event).put("wall_ms", System.currentTimeMillis()).put("elapsed_ms", SystemClock.elapsedRealtime())
         fields.forEach { (key, value) -> data.put(key, value) }
-        FileOutputStream(File(directory(id), "events.jsonl"), true).use {
-            it.write((data.toString() + "\n").toByteArray(Charsets.UTF_8))
+        val journal = File(directory(id), "events.jsonl")
+        val eventBytes = (data.toString() + "\n").toByteArray(Charsets.UTF_8)
+        FileOutputStream(journal, true).use {
+            it.write(eventBytes)
+            journals.appended(journal, eventBytes.size)
             if (event == "run_started" || event == "segment_closed") it.fd.sync()
         }
     }
@@ -41,7 +45,14 @@ class FileRecordingRepository(context: Context) : RecordingRepository {
             val stamp = journal.lastModified() to journal.length()
             if (scanned[dir] == stamp) continue
             runCatching {
-                dev.koememo.recovery.RecordingRecovery.reconcile(journal, lock = this, idle = idle)
+                // Only unindexed media can be an orphaned tail. Avoid scanning the same
+                // sensor log again on every ordinary stop.
+                if (journal.isFile) {
+                    val closed = journals.snapshot(journal).segments.mapTo(hashSetOf()) { it.name }
+                    val candidates = dir.list()
+                    if (candidates == null || candidates.any { (it.endsWith(".aac") || it.endsWith(".ogg")) && it !in closed })
+                        dev.koememo.recovery.RecordingRecovery.reconcile(journal, lock = this, idle = idle)
+                }
                 if (idle()) scanned[dir] = stamp
             }.onFailure { android.util.Log.w("RecordingRecovery", "Watch tail pending", it) }
         }

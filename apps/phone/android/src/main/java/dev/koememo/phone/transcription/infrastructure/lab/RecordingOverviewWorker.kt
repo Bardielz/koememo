@@ -90,25 +90,27 @@ class RecordingOverviewWorker(context: Context, params: WorkerParameters) : Work
                 val digest = if (quick) "sample/$key" else "full/$key"
                 val previous = storage.overview(dir, run?.id)?.sourceDigest
                 if (previous == digest || previous == "full/$key") continue
-                val value = if (quick) parseOverview(worker.run(overviewPrompt(excerpt)).decodeToString(), excerpt)
+                val scope = stableDigest(scopedKey(dir.path, run?.id))
+                fun summarize(level: Int, input: OverviewExcerpt): dev.koememo.phone.transcription.domain.RecordingOverview? {
+                    val prompt = overviewPrompt(input)
+                    val part = stableDigest(revisionKey(model.sha, level.toString(), prompt))
+                    val cache = AtomicFile(File(context.cacheDir, "overview-v2/$scope/$part.json"))
+                    val cached = readJson(cache, ::JSONObject)
+                    return parseOverview(cached.optString("answer"), input) ?: run {
+                        val answer = worker.run(prompt).decodeToString()
+                        parseOverview(answer, input)?.also {
+                            writeJson(cache, JSONObject().put("answer", answer))
+                        }
+                    }
+                }
+                val value = if (quick) summarize(-1, excerpt)
                 else {
                     if (session.clips.any { it.hashMismatch } || run?.files?.any { name ->
                             session.clips.none { it.file.name == name }
                         } == true) return Result.failure(workDataOf("error" to context.getString(R.string.run_wait_remaining)))
-                    val scope = stableDigest(scopedKey(dir.path, run?.id))
                     fullOverview(text) { level, block ->
                         if (isStopped || InferenceCoordinator.liveWaiting || SystemClock.elapsedRealtime() >= deadline) throw DeferredOverview()
-                        val input = OverviewExcerpt(block.text, false)
-                        val prompt = overviewPrompt(input)
-                        val part = stableDigest(revisionKey(model.sha, level.toString(), prompt))
-                        val cache = AtomicFile(File(context.cacheDir, "overview-v2/$scope/$part.json"))
-                        val cached = readJson(cache, ::JSONObject)
-                        parseOverview(cached.optString("answer"), input) ?: run {
-                            val answer = worker.run(prompt).decodeToString()
-                            parseOverview(answer, input)?.also {
-                                writeJson(cache, JSONObject().put("answer", answer))
-                            }
-                        }
+                        summarize(level, OverviewExcerpt(block.text, false))
                     }
                 }
                 if (isStopped) return Result.retry()

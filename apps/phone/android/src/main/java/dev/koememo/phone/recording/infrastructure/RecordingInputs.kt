@@ -16,13 +16,12 @@ internal class RecordingInputs(private val context: Context, private val changed
     val waitingForSelectedWatch get() = discovering && prefs.contains("watch")
     fun local() = PhoneMicrophone.available(context)
     val watch get() = prefs.getString("watch", null)?.takeIf { it in watches }
+    val headsetSelected get() = prefs.getBoolean("phone", true) && prefs.contains("headset")
     fun microphone(inputs: List<PhoneMicrophone>): PhoneMicrophone? {
         if (!prefs.getBoolean("phone", true) && watch != null) return null
         val id = prefs.getInt("microphone", -1)
         val headset = prefs.getString("headset", null)
-        return inputs.firstOrNull { it.id == id && it.headset == headset }
-            ?: inputs.singleOrNull { headset != null && it.headset == headset }
-            ?: inputs.firstOrNull { it.headset == null }
+        return selectedMicrophone(inputs, id, headset)
     }
     fun save(mic: PhoneMicrophone?, node: String?) {
         prefs.edit().putBoolean("phone", mic != null).putInt("microphone", mic?.id ?: -1)
@@ -58,3 +57,9 @@ internal class RecordingInputs(private val context: Context, private val changed
         watches = emptyMap()
     }
 }
+
+/** Device IDs can be reassigned after reconnect. Never silently change an explicit source. */
+internal fun selectedMicrophone(inputs: List<PhoneMicrophone>, id: Int, headset: String?): PhoneMicrophone? =
+    inputs.firstOrNull { it.id == id && it.headset == headset }
+        ?: if (headset == null) inputs.firstOrNull { it.headset == null }
+        else inputs.singleOrNull { it.headset == headset }

@@ -61,7 +61,7 @@ internal class SpeakerAnalysis(dir: File) : SpeakerEngine {
     override fun close() { try { extractor.close() } finally { diarizer.close() } }
 }
 
-internal fun readSpeakerAudio(clip: SessionClip, cancelled: () -> Boolean, consume: (FloatArray, Int) -> Unit) {
+internal fun readSpeakerAudio(clip: SessionClip, cancelled: () -> Boolean, share: Boolean = false, consume: (FloatArray, Int) -> Unit) {
     check(!clip.hashMismatch) { "原音校验失败，请重新同步" }
     val rate = 16000
     val buffer = FloatArray(60 * rate)
@@ -73,7 +73,7 @@ internal fun readSpeakerAudio(clip: SessionClip, cancelled: () -> Boolean, consu
         processedMs += used / 16
         used = 0
     }
-    readRecordingPcm(clip) { pcm ->
+    readRecordingPcm(clip, finished = { if (cancelled()) throw CancellationException() else false }, share = share) { pcm ->
         if (cancelled()) throw CancellationException()
         var offset = 0
         while (offset < pcm.size) {

@@ -22,6 +22,11 @@ internal class IdleRecognizerCache<T : Any>(private val timeoutMs: Long, private
         return entry.engine
     }
 
+    fun disposeAsync() {
+        val entry = take() ?: return
+        executor.execute { release(entry) }
+    }
+
     fun put(engine: T) {
         val previous = synchronized(this) {
             val displaced = take()
