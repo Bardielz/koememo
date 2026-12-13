@@ -9,6 +9,8 @@ import io.github.bardielz.fieldsignalkit.runtime.InferenceRequest
 import io.github.bardielz.fieldsignalkit.runtime.Workload
 import dev.koememo.phone.transcription.domain.RecognitionResult
 import android.content.Context
+import dev.koememo.phone.transcription.infrastructure.LargeModels
+import dev.koememo.phone.transcription.infrastructure.WarmModel
 import android.net.Uri
 import io.github.bardielz.fieldsignalkit.android.speech.SenseVoice
 import dev.koememo.asr.streaming.GgufAsrFamily
@@ -70,7 +72,7 @@ internal fun PhoneRecognizer.recognizeWindow(samples: FloatArray, rate: Int): Re
 internal fun openRecognizer(context: Context, choice: AsrChoice, metrics: InferenceMetrics? = null,
                             cancelled: () -> Boolean = { false }): PhoneRecognizer {
     check(choice.family.installed(context)) { context.getString(R.string.live_model_missing) }
-    if (choice.family != AsrFamily.SENSE) return NativeAsr(choice.openWorker(context, Workload.TRANSCRIBE, metrics, cancelled))
+    if (choice.family != AsrFamily.SENSE) return NativeAsr(context.applicationContext, choice, metrics, cancelled)
     verifyForLoad(choice.family.directory(context), choice.family.weights, cancelled)
     val weights = choice.family.directory(context)
     val engine = idleSense.take() ?: SenseVoice(File(weights, "model.int8.onnx"), File(weights, "tokens.txt"))
@@ -114,7 +116,50 @@ internal fun AsrChoice.openWorker(context: Context, kind: Workload, metrics: Inf
     }
 }
 
-private class NativeAsr(private val worker: GgufAsrWorker) : PhoneRecognizer {
-    override fun transcribe(samples: FloatArray, rate: Int) = worker.transcribe(samples, rate)
-    override fun close() = worker.close()
+private class NativeAsr(private val app: Context, private val choice: AsrChoice,
+                        private val metrics: InferenceMetrics?, private val cancelled: () -> Boolean) : PhoneRecognizer {
+    private var warm = false
+    private var lease = open()
+    private var needsRestart = false
+
+    private fun open(): WarmModel<Closeable>.Lease {
+        LargeModels.register(app)
+        val dir = choice.family.directory(app)
+        val stamp = choice.family.weights.keys.joinToString("/") { LargeModels.stamp(File(dir, it)) }
+        val next = LargeModels.pool.Lease("speech/${choice.key}/$stamp", cancelled) { stop ->
+            choice.openWorker(app, Workload.TRANSCRIBE, metrics, stop)
+        }
+        // Keep model failures inside the job's admission and memory-pressure handling.
+        next.useModel { _, cached -> warm = cached }
+        if (warm) metrics?.record("reuse")
+        return next
+    }
+
+    override fun transcribe(samples: FloatArray, rate: Int): String {
+        if (needsRestart) {
+            lease = open()
+            needsRestart = false
+        }
+        val firstWarmCall = warm
+        warm = false
+        fun infer() = try {
+            lease.useModel { engine, _ -> (engine as GgufAsrWorker).transcribe(samples, rate) }
+        } catch (e: Exception) {
+            lease.close()
+            needsRestart = true
+            throw e
+        }
+        return try {
+            infer()
+        } catch (e: Exception) {
+            val brokenPipe = e is java.io.IOException || e.cause is java.io.IOException
+            if (!firstWarmCall || !brokenPipe || cancelled()) throw e
+            lease = open()
+            needsRestart = false
+            warm = false
+            infer()
+        }
+    }
+
+    override fun close() = lease.close()
 }

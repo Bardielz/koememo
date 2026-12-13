@@ -9,6 +9,9 @@ import io.github.bardielz.fieldsignalkit.runtime.Workload
 import io.github.bardielz.fieldsignalkit.runtime.InferenceEngine
 import io.github.bardielz.fieldsignalkit.runtime.InferenceRequest
 import android.content.Context
+import dev.koememo.phone.transcription.infrastructure.LargeModels
+import dev.koememo.phone.transcription.infrastructure.WarmModel
+import io.github.bardielz.fieldsignalkit.android.inference.InferenceUnavailable
 import android.net.Uri
 import io.github.bardielz.fieldsignalkit.android.inference.AndroidInference
 import dev.koememo.phone.transcription.domain.TranscriptLine
@@ -98,15 +101,48 @@ internal fun preferredBackend(context: Context, model: TranscriptModel): Transcr
     return TextProcessor.preferred(AndroidInference.capabilities(context), model.embedding, enabled)
 }
 
-internal class TextEngine(private val context: Context, private val model: TranscriptModel,
-                          private val kind: Workload, private val stopped: () -> Boolean) :
-    InferenceEngine<String, ByteArray> {
-    @Volatile private var active: TranscriptWorker? = null
-    override val placement get() = active?.placement
-    override fun run(input: String): ByteArray {
-        val engine = active ?: TranscriptWorker(context, model, preferredBackend(context, model), kind,
-            allowFallback = true, cancelled = stopped).also { active = it }
-        return engine.run(input)
+internal class TextEngine(context: Context, private val model: TranscriptModel,
+                          private val kind: Workload, private val requested: TranscriptBackend? = null,
+                          private val stopped: () -> Boolean) : InferenceEngine<String, ByteArray> {
+    private val app = context.applicationContext
+    @Volatile private var closed = false
+    @Volatile private var lease: WarmModel<Closeable>.Lease? = null
+    override val placement get() = (lease?.model as? TranscriptWorker)?.placement
+
+    private fun acquire(): WarmModel<Closeable>.Lease {
+        lease?.let { return it }
+        LargeModels.register(app)
+        val backend = requested ?: preferredBackend(app, model)
+        val file = model.file(app)
+        val key = "text/${model.sha}/$backend/${requested == null}/${LargeModels.stamp(file)}"
+        val next = LargeModels.pool.Lease(key, stopped) { cancel ->
+            TranscriptWorker(app, model, backend, kind, allowFallback = requested == null, cancelled = cancel)
+        }
+        synchronized(this) {
+            if (closed) throw java.util.concurrent.CancellationException()
+            lease = next
+        }
+        return next
     }
-    override fun close() { active?.close() }
+
+    override fun run(input: String): ByteArray {
+        var reused = false
+        return try {
+            acquire().useModel { engine, warm ->
+                reused = warm
+                if (warm) InferenceMetrics.enabled(app, model.name)?.record("reuse")
+                (engine as TranscriptWorker).run(input)
+            }
+        } catch (e: InferenceUnavailable) {
+            if (!reused || closed || stopped()) throw e
+            // A suspended worker process may have died between jobs. Retry only the unpublished call.
+            synchronized(this) { lease?.close(); lease = null }
+            acquire().useModel { engine, _ -> (engine as TranscriptWorker).run(input) }
+        }
+    }
+
+    override fun close() {
+        val current = synchronized(this) { closed = true; lease.also { lease = null } }
+        current?.close()
+    }
 }
