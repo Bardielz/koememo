@@ -14,7 +14,7 @@ import java.util.UUID
 
 class FileRecordingRepository(context: Context) : RecordingRepository {
     private val prefs = context.getSharedPreferences("recording", Context.MODE_PRIVATE)
-    val journals = dev.koememo.sync.SegmentJournal()
+    val journals = dev.koememo.sync.SegmentJournal(File(context.cacheDir, "journal-index"))
     private val root = File(context.filesDir, "recordings")
     override fun load() = SavedRecording(prefs.getString("session", null), prefs.getBoolean("recording", false), prefs.getString("status", "准备记录") ?: "准备记录")
     override fun save(value: SavedRecording) {
