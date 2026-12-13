@@ -10,8 +10,8 @@
 
 ## 应用登记
 
-1. 参考 [OPPO 应用创建流程](https://open.oppomobile.com/documentation/page/info?id=10035)，从管理中心的移动应用列表查找或创建 KoeMemo。登记手机应用 ID `dev.watchmemory`。Kotlin 命名空间 `dev.koememo.phone` 仅供构建使用。若同名包已登记，先确认所属应用。创建应用、申请能力和发布商店是三个不同操作。
-2. 如后台要求签名，按对应字段选正式证书的 SHA-256、SHA-1 或 MD5。可用 Android Build Tools 运行 `apksigner verify --print-certs KoeMemo-0.0.1-phone-release.apk`。以实际拟提交的签名 APK 为准。Release 附带的 SHA256SUMS 校验整个文件，不能填到证书栏。勿上传 keystore 或私钥。
+1. 参考 [OPPO 应用创建流程](https://open.oppomobile.com/documentation/page/info?id=10035)，从管理中心的移动应用列表查找或创建 KoeMemo。当前手机应用 ID 为 `dev.koememo`。旧包 `dev.watchmemory` 的服务授权不能直接沿用。Kotlin 命名空间 `dev.koememo.phone` 仅供构建使用。若同名包已登记，先确认所属应用。创建应用、申请能力和发布商店是三个不同操作。
+2. 如后台要求签名，按对应字段选正式证书的 SHA-256、SHA-1 或 MD5。可用 Android Build Tools 运行 `apksigner verify --print-certs phone-release.apk`。以实际拟提交的签名 APK 为准。Release 附带的 SHA256SUMS 校验整个文件，不能填到证书栏。勿上传 keystore 或私钥。
 3. 正式渠道使用稳定签名。开发版联调要先询问能否添加独立测试证书。CI 临时签名不可作为固定登记身份。若平台只能登记正式版签名，用独立测试手机验证正式包，避免卸载日常版清空录音。保留手机和手表配套签名。
 4. 如决定上架，再准备隐私政策、权限说明、商店素材、版本说明和平台要求的资质。仅做外观和系统分享无需接入 OPPO SDK。
 

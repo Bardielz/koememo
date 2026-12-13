@@ -13,13 +13,14 @@ def main():
     parser.add_argument("--phone", required=True, help="Phone adb serial")
     parser.add_argument("--watch", required=True, help="Watch adb serial")
     parser.add_argument("--samples", type=int, default=3)
+    parser.add_argument("--package", choices=["dev.koememo", "dev.watchmemory"], default="dev.koememo")
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("--samples must be positive")
 
     def read(serial, *command):
         return subprocess.check_output(
-            [args.adb, "-s", serial, "shell", shlex.join(["run-as", "dev.watchmemory", *command])],
+            [args.adb, "-s", serial, "shell", shlex.join(["run-as", args.package, *command])],
             text=True,
             timeout=60,
         )

@@ -13,16 +13,17 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('destination', type=Path, help='New destination directory, must not exist')
 parser.add_argument('--adb', default=os.environ.get('ADB', 'adb'))
 parser.add_argument('--serial', help='Watch device serial / IP:connection-port')
+parser.add_argument("--package", choices=["dev.koememo", "dev.watchmemory"], default="dev.koememo")
 args = parser.parse_args()
 adb = [args.adb] + (['-s', args.serial] if args.serial else [])
-settings = subprocess.check_output(adb + ['exec-out', 'run-as', 'dev.watchmemory', 'cat', 'shared_prefs/recording.xml'])
+settings = subprocess.check_output(adb + ['exec-out', 'run-as', args.package, 'cat', 'shared_prefs/recording.xml'])
 xml = ET.fromstring(settings)
 if any(node.attrib.get('name') == 'recording' and node.attrib.get('value') == 'true' for node in xml):
     raise SystemExit('请先在手表暂停或结束录音，等待保存完成。若上次崩溃，请先重新打开应用。')
 args.destination.mkdir(parents=True, exist_ok=False)
 partial = args.destination / 'recordings.tar.part'
 with partial.open('wb') as target:
-    subprocess.run(adb + ['exec-out', 'run-as', 'dev.watchmemory', 'tar', '-cf', '-', 'files/recordings'], stdout=target, check=True)
+    subprocess.run(adb + ['exec-out', 'run-as', args.package, 'tar', '-cf', '-', 'files/recordings'], stdout=target, check=True)
 archive = partial.with_suffix('')
 partial.rename(archive)
 with tarfile.open(archive) as bundle:

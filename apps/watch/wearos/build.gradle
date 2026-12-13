@@ -9,4 +9,6 @@ if (!(dailySequence in 1..99) || code > 2100000000L) {
     throw new GradleException("Android release code must fit the YYYYMMDDNN format and Google Play limit")
 }
 ext.koeMemoVersionCode = Math.toIntExact(code)
+// Both peers must share an application ID for Wear Data Layer.
+ext.koeMemoApplicationId = 'dev.koememo'
 ext.koeMemoVersionName = '0.0.1'

@@ -2,7 +2,9 @@
 
 KoeMemo 用于在手表上记录一天的对话，随后在安卓手机上按会话查找文字、回听原音。手表和手机均可独立录音，手机负责同步、离线转写和校订。两端使用 Kotlin，Galaxy Watch5 是目前的主要验证手表。
 
-首个正式里程碑版本为 **0.0.1**（Android 版本代码 2026112901）。手机和手表 APK 均使用 KoeMemo 专用正式签名。[下载正式版](https://github.com/Bardielz/koememo/releases/tag/v0.0.1)。KoeMemo 是原「随声记 / WatchMemory」项目的新名称；保留应用 ID `dev.watchmemory`，以兼容原有应用数据和更新路径。
+首个正式里程碑版本为 **0.0.1**（Android 版本代码 2026112901）。手机和手表 APK 均使用 KoeMemo 专用正式签名。[下载正式版](https://github.com/Bardielz/koememo/releases/tag/v0.0.1)。该版本使用旧应用 ID `dev.watchmemory`。
+
+**安装注意**  当前源码的手机和手表应用统一使用 `dev.koememo`。与旧版并存安装，无法覆盖升级或自动继承录音、转写和模型。请保留旧版并先备份数据，手机与手表须使用相同应用 ID 和签名才能通过 Wear Data Layer 同步。导出旧调试版手表录音时，给 `tools/audio/export.py` 加上 `--package dev.watchmemory`。
 
 [项目目录](#项目目录) · [构建](#构建) · [手机端使用说明](apps/phone/README.md)
 
